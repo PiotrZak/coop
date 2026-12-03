@@ -6,6 +6,7 @@ use crate::lindle::AgentsHttpClient;
 use crate::mas::MasHttpClient;
 use crate::mcp::LindleMcpClient;
 use crate::peer::A2aPeerClient;
+use crate::procurement::ProcurementOrchestrator;
 use anyhow::{bail, Result};
 use coop_application::{AgentBackendConfig, AgentBackendKind, OrchestratorConfig};
 use coop_domain::Scope;
@@ -18,19 +19,35 @@ fn build_backend(cfg: &AgentBackendConfig) -> Option<Arc<dyn AgentBackend>> {
         AgentBackendKind::Mcp => Some(Arc::new(LindleMcpClient::new(cfg.clone()))),
         AgentBackendKind::A2aPeer => Some(Arc::new(A2aPeerClient::new(cfg.clone()))),
         AgentBackendKind::MasHttp => Some(Arc::new(MasHttpClient::new(cfg.clone()))),
-        AgentBackendKind::LocalOrchestrator => None,
+        AgentBackendKind::LocalOrchestrator => None, // wired after siblings connect
     }
 }
 
 pub async fn connect_backends(orch: &OrchestratorConfig) -> Result<AgentRegistry> {
     let mut connected: Vec<Arc<dyn AgentBackend>> = Vec::new();
+    let mut orchestrators: Vec<AgentBackendConfig> = Vec::new();
 
     for cfg in &orch.backends {
+        if cfg.kind == AgentBackendKind::LocalOrchestrator {
+            orchestrators.push(cfg.clone());
+            continue;
+        }
         let Some(backend) = build_backend(cfg) else {
             continue;
         };
         match backend.ensure_ready().await {
             Ok(()) => connected.push(backend),
+            Err(e) if cfg.required => bail!("required agent `{}` failed: {e}", cfg.id),
+            Err(e) => tracing::warn!(id = %cfg.id, error = %e, "optional agent down"),
+        }
+    }
+
+    // In-hub orchestrator talks to sibling agents only (clear sequence, no domain logic).
+    for cfg in orchestrators {
+        let siblings = AgentRegistry::new(connected.clone());
+        let orch_agent = Arc::new(ProcurementOrchestrator::new(cfg.clone(), siblings));
+        match orch_agent.ensure_ready().await {
+            Ok(()) => connected.push(orch_agent),
             Err(e) if cfg.required => bail!("required agent `{}` failed: {e}", cfg.id),
             Err(e) => tracing::warn!(id = %cfg.id, error = %e, "optional agent down"),
         }

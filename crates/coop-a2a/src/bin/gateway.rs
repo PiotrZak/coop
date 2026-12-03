@@ -40,8 +40,10 @@ async fn main() -> Result<()> {
 
     let args = Args::parse();
     let orch = OrchestratorConfig::from_env()?;
-    if orch.backends.is_empty() {
-        bail!("set AGENTS_SERVICE_URL / LINDLE_MCP_URL / COOP_PEERS_JSON / MAS_BASE_URL");
+    if !orch.has_upstream() {
+        bail!(
+            "set at least one upstream: AGENTS_SERVICE_URL (+ AGENTS_INTERNAL_SECRET), MAS_BASE_URL, COOP_MCP_URL / LINDLE_MCP_URL, or COOP_PEERS_JSON"
+        );
     }
     let agents = connect_backends(&orch).await?;
     let auth = Arc::new(IdentityAuth::from_env().await?);

@@ -22,12 +22,7 @@ const DEFAULT_AGENT_ROUTES: &[(&str, &str, bool, &[&str])] = &[
         &["investigate.read"],
     ),
     ("POST", "/agents/correlate", false, &["correlate.execute"]),
-    (
-        "POST",
-        "/agents/negotiate",
-        false,
-        &["lindle.negotiate"],
-    ),
+    ("POST", "/agents/negotiate", false, &["lindle.negotiate"]),
     (
         "POST",
         "/agents/optimize-portfolio",
@@ -155,10 +150,7 @@ mod tests {
             "contract.read",
             "runs.read",
         ] {
-            assert!(
-                r.iter().any(|x| x.skill == skill),
-                "missing skill {skill}"
-            );
+            assert!(r.iter().any(|x| x.skill == skill), "missing skill {skill}");
         }
     }
 }

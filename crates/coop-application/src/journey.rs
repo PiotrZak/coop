@@ -1,0 +1,271 @@
+//! Procurement journeys from [TODO_PROCUREMENT](../../../docs/TODO_PROCUREMENT.md).
+//!
+//! Two documented paths (not “Flow 1 / Flow 2” labels):
+//!
+//! 1. **Capability journey** — Discover → Analyze → Decide → Negotiate → Act → Audit  
+//! 2. **Contract pipeline** — draft → negotiate → close (human gates between stages)
+//!
+//! Coop only choreographs opaque hops; no RFQ/contract aggregates here.
+//!
+//! ```text
+//! on capability.journey          → full capability hop table
+//! on contract.pipeline.draft     → request → draft → dpa → «review_drafts»
+//! on contract.pipeline.negotiate → negotiate → «approve_terms»
+//! on contract.pipeline.close     → votes → «legal» → «signature»
+//! ```
+//!
+//! `{ "on": "contract.pipeline.draft", "data": {…} }`  
+//! inject: `{ "on": "…", "sequence": [ … ] }`
+
+use anyhow::{bail, Result};
+use serde_json::Value;
+
+/// Domain events that open a documented journey stage.
+pub mod events {
+    /// Capability journey (first signals / pilot hops).
+    pub const CAPABILITY_JOURNEY: &str = "capability.journey";
+    /// Contract pipeline — MSA/DPA drafts + human review.
+    pub const CONTRACT_PIPELINE_DRAFT: &str = "contract.pipeline.draft";
+    /// Contract pipeline — negotiate after drafts approved.
+    pub const CONTRACT_PIPELINE_NEGOTIATE: &str = "contract.pipeline.negotiate";
+    /// Contract pipeline — risk/compliance votes + legal/signature gates.
+    pub const CONTRACT_PIPELINE_CLOSE: &str = "contract.pipeline.close";
+
+    pub fn all() -> &'static [&'static str] {
+        &[
+            CAPABILITY_JOURNEY,
+            CONTRACT_PIPELINE_DRAFT,
+            CONTRACT_PIPELINE_NEGOTIATE,
+            CONTRACT_PIPELINE_CLOSE,
+        ]
+    }
+}
+
+/// Opaque command dispatched to a sibling adapter (or human gate).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SequenceHop {
+    pub id: String,
+    pub target_agent: String,
+    pub skill: String,
+    pub human_gate: bool,
+}
+
+impl SequenceHop {
+    fn cmd(id: &str, target_agent: &str, skill: &str) -> Self {
+        Self {
+            id: id.into(),
+            target_agent: target_agent.into(),
+            skill: skill.into(),
+            human_gate: false,
+        }
+    }
+
+    fn gate(id: &str, skill: &str) -> Self {
+        Self {
+            id: id.into(),
+            target_agent: "human".into(),
+            skill: skill.into(),
+            human_gate: true,
+        }
+    }
+}
+
+/// Stage opened by `on` / `event`.
+pub fn stage_for(event: &str) -> Option<Vec<SequenceHop>> {
+    match normalize(event).as_str() {
+        e if e == events::CAPABILITY_JOURNEY => Some(capability_journey()),
+        e if e == events::CONTRACT_PIPELINE_DRAFT => Some(contract_pipeline_draft()),
+        e if e == events::CONTRACT_PIPELINE_NEGOTIATE => Some(contract_pipeline_negotiate()),
+        e if e == events::CONTRACT_PIPELINE_CLOSE => Some(contract_pipeline_close()),
+        _ => None,
+    }
+}
+
+/// Next pipeline event after a human gate (contract pipeline choreography).
+pub fn next_event(event: &str) -> Option<&'static str> {
+    match normalize(event).as_str() {
+        e if e == events::CONTRACT_PIPELINE_DRAFT => Some(events::CONTRACT_PIPELINE_NEGOTIATE),
+        e if e == events::CONTRACT_PIPELINE_NEGOTIATE => Some(events::CONTRACT_PIPELINE_CLOSE),
+        _ => None,
+    }
+}
+
+pub fn event_names() -> &'static [&'static str] {
+    events::all()
+}
+
+fn normalize(s: &str) -> String {
+    s.trim().to_ascii_lowercase()
+}
+
+// --- Capability journey (TODO hop table) ------------------------------------
+
+/// Exact hop table from TODO_PROCUREMENT “How Coop talks to each agent”.
+fn capability_journey() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("1.discover", "mas", "clutch.read"),
+        SequenceHop::cmd(
+            "2.analyze.investigate",
+            "agents-http",
+            "investigate.execute",
+        ),
+        SequenceHop::cmd("2.analyze.correlate", "agents-http", "correlate.execute"),
+        SequenceHop::cmd("2.analyze.finance", "mas", "finance.read"),
+        SequenceHop::cmd("3.decide", "mas", "vote"),
+        SequenceHop::cmd("4.negotiate.mas", "mas", "negotiate.execute"),
+        SequenceHop::cmd("4.negotiate.lindle", "agents-http", "lindle.negotiate"),
+        SequenceHop::cmd("5.act.contract_request", "agents-http", "contract.request"),
+        SequenceHop::cmd("6.audit.runs", "agents-http", "runs.read"),
+    ]
+}
+
+// --- Contract pipeline (TODO JSON sequences) --------------------------------
+
+fn contract_pipeline_draft() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("1", "agents-http", "contract.request"),
+        SequenceHop::cmd("2", "agents-http", "contract.draft"),
+        SequenceHop::cmd("3", "agents-http", "contract.dpa"),
+        SequenceHop::gate("4", "human.review_drafts"),
+    ]
+}
+
+fn contract_pipeline_negotiate() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("1", "mas", "negotiate.execute"),
+        SequenceHop::cmd("2", "agents-http", "lindle.negotiate"),
+        SequenceHop::gate("3", "human.approve_terms"),
+    ]
+}
+
+fn contract_pipeline_close() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("1", "mas", "vote"),
+        SequenceHop::cmd("2", "mas", "vote"),
+        SequenceHop::gate("3", "human.legal_approval"),
+        SequenceHop::gate("4", "human.signature"),
+    ]
+}
+
+// --- Resolve ----------------------------------------------------------------
+
+pub fn resolve_sequence(payload: &Value) -> Result<ResolvedSequence> {
+    let on = payload
+        .get("on")
+        .or_else(|| payload.get("event"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let mut hops = Vec::new();
+    if let Some(ref event) = on {
+        hops = stage_for(event).ok_or_else(|| {
+            anyhow::anyhow!("unknown event `{event}` — try {}", event_names().join(", "))
+        })?;
+    }
+
+    if let Some(arr) = payload.get("sequence").and_then(|v| v.as_array()) {
+        hops.extend(parse_injected(arr)?);
+    }
+
+    if hops.is_empty() {
+        bail!(
+            "procurement.sequence needs `on` ({}) and/or `sequence[]`",
+            event_names().join(", ")
+        );
+    }
+
+    let next = on.as_deref().and_then(next_event).map(str::to_string);
+    Ok(ResolvedSequence { on, next, hops })
+}
+
+#[derive(Clone, Debug)]
+pub struct ResolvedSequence {
+    pub on: Option<String>,
+    pub next: Option<String>,
+    pub hops: Vec<SequenceHop>,
+}
+
+fn parse_injected(arr: &[Value]) -> Result<Vec<SequenceHop>> {
+    let mut out = Vec::new();
+    for (i, row) in arr.iter().enumerate() {
+        let id = row
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("inject.{}", i + 1));
+        let target = row
+            .get("target_agent")
+            .or_else(|| row.get("target"))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow::anyhow!("sequence[{i}] missing target_agent"))?
+            .to_string();
+        let skill = row
+            .get("skill")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow::anyhow!("sequence[{i}] missing skill"))?
+            .to_string();
+        let human_gate = row
+            .get("human_gate")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        out.push(SequenceHop {
+            id,
+            target_agent: target,
+            skill,
+            human_gate,
+        });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn capability_matches_todo_hop_table() {
+        let h = stage_for(events::CAPABILITY_JOURNEY).unwrap();
+        assert_eq!(h[0].id, "1.discover");
+        assert_eq!(h[0].skill, "clutch.read");
+        assert_eq!(h.last().unwrap().id, "6.audit.runs");
+    }
+
+    #[test]
+    fn draft_matches_todo_json_and_next() {
+        let h = stage_for(events::CONTRACT_PIPELINE_DRAFT).unwrap();
+        assert_eq!(h.len(), 4);
+        assert!(h[3].human_gate);
+        assert_eq!(h[3].skill, "human.review_drafts");
+        assert_eq!(
+            next_event(events::CONTRACT_PIPELINE_DRAFT),
+            Some(events::CONTRACT_PIPELINE_NEGOTIATE)
+        );
+    }
+
+    #[test]
+    fn resolve_on_pipeline_draft() {
+        let r = resolve_sequence(&json!({"on": "contract.pipeline.draft"})).unwrap();
+        assert_eq!(r.on.as_deref(), Some("contract.pipeline.draft"));
+        assert_eq!(r.next.as_deref(), Some(events::CONTRACT_PIPELINE_NEGOTIATE));
+    }
+
+    #[test]
+    fn no_flow_aliases() {
+        assert!(stage_for("flow1").is_none());
+        assert!(stage_for("flow2a").is_none());
+    }
+
+    #[test]
+    fn resolve_inject() {
+        let r = resolve_sequence(&json!({
+            "on": "contract.pipeline.negotiate",
+            "sequence": [{"id":"x","target_agent":"mas","skill":"vote"}]
+        }))
+        .unwrap();
+        assert_eq!(r.hops.len(), 4);
+        assert_eq!(r.hops.last().unwrap().skill, "vote");
+    }
+}

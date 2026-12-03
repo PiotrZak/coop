@@ -11,6 +11,7 @@ pub mod mcp;
 pub mod models;
 pub mod orchestrator_http;
 pub mod peer;
+pub mod procurement;
 
 pub use agent_backend::{AgentBackend, AgentRegistry};
 pub use card::AgentCard;

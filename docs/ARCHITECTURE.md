@@ -1,0 +1,156 @@
+# Coop architecture — team overview
+
+**Audience:** eng + product  
+**Status:** hub live; Fleet + demo sequencer live; Temporal / LangGraph planned  
+**One-liner:** Coop is a **generic A2A auth hub** that brokers calls between agents and backends. It does **not** own procurement domain logic.
+
+---
+
+## Overview (share this)
+
+```mermaid
+flowchart LR
+  subgraph speakers [Who speaks]
+    B[agent-a]
+    V[agent-b]
+    T[Temporal / service]
+  end
+
+  subgraph coop [Coop hub]
+    CARD["Agent Card\n/.well-known/agent.json"]
+    A2A["POST /a2a\nmessage/send"]
+    FLEET["GET /fleets\nroster only"]
+    AUTH[AuthN · Trust · RBAC]
+  end
+
+  subgraph systems [Who is invoked]
+    SEQ[procurement-orchestrator]
+    L[agents-http → Lindle]
+    M[mas → MAS]
+  end
+
+  B --> A2A
+  V --> A2A
+  T --> A2A
+  T -.->|start fleet run| FLEET
+  A2A --> AUTH
+  AUTH --> SEQ
+  AUTH --> L
+  AUTH --> M
+  SEQ --> L
+  SEQ --> M
+  CARD -.-> A2A
+```
+
+### What Coop is
+
+| Coop **is** | Coop **is not** |
+|-------------|-----------------|
+| AuthN/Z + trust for A2A `message/send` | A procurement product / ERP |
+| Skill → adapter routing (`target_agent`) | Owner of RFQ / INS / contract models |
+| Agent Card advertising hub skills | Full A2A SDK (we use an A2A-**shaped** JSON-RPC + card) |
+| Fleet **roster** (who may talk vs who is called) | Durable workflow engine (that’s Temporal) |
+| Demo hop runner (`procurement.sequence`) | LLM graph runtime (that’s LangGraph in Lindle/MAS) |
+
+### Where logic lives
+
+| Concern | System |
+|---------|--------|
+| Insights, contract MSA/DPA, **counterpartyA/B** | **Lindle** (`agents-http`) |
+| Vote / negotiate / research assist | **MAS** (`mas`) |
+| Multi-day human gates, start fleet runs | **Temporal** (planned worker) |
+| Richer draft/negotiate reasoning | **LangGraph** inside Lindle/MAS (planned) |
+| Secure broker between all of the above | **Coop** |
+
+---
+
+## Layers (detail)
+
+```text
+1. Identity     principals — API keys / OIDC / mTLS
+2. Fleet        roster — role: agent (speaks) | system (invoked)
+3. Hub          AuthN → trust → AuthZ → route
+4. Adapters     agents-http · mas · mcp · peers · procurement-orchestrator
+5. Upstream     Lindle · MAS · Temporal worker
+6. Deal data    contracts / counterparties — Lindle only
+```
+
+| Layer | Helps | Does not |
+|-------|-------|----------|
+| Fleet | Temporal knows who to call / who approves | Auth or dispatch |
+| Hub | Secure generic A2A | Domain types |
+| `procurement.sequence` | Demo multi-hop | Durable waits |
+| Temporal | Starts **fleet** + gates/timers | Inside `coop-gateway` |
+| LangGraph | Smarter hop output | Phase orchestration |
+
+---
+
+## Operating model
+
+### 1) Register (environment)
+
+| Register | Config / result |
+|----------|-----------------|
+| Lindle | `AGENTS_SERVICE_URL` → adapter `agents-http` |
+| MAS | `MAS_BASE_URL` → adapter `mas` |
+| Sequencer (demo) | on by default → `procurement-orchestrator` |
+| Speakers | Demo keys `agent-a-demo-key` / `agent-b-demo-key` (+ optional peers) |
+| Fleet | `COOP_FLEETS_JSON` or demo fleet **`procurement`** — see [ENV.md](./ENV.md) |
+
+### 2) Run
+
+**Demo today**
+
+`POST /a2a` → `procurement.sequence` + `sequence[]` → hops to `agents-http` / `mas` → stop on `human_gate` → caller continues with a shorter sequence.
+
+**Production (planned)**
+
+`Temporal.start({ fleetId: "procurement", workflow, contractId, … })` → `GET /fleets/…` → activities via Coop `/a2a` to **system** agents → gate signals from **agent** principals → id `proc:{fleetId}:{contractId}`.
+
+---
+
+## Two workflows — one fleet
+
+Fleet **`procurement`**: speakers `agent-a` / `agent-b`; systems `procurement-orchestrator`, `agents-http`, `mas`.
+
+| Workflow | Job | Main hops |
+|----------|-----|-----------|
+| **Flow 1** — capability | Pilot discover → analyze → decide → act → audit | MAS + Lindle investigate/correlate/… |
+| **Flow 2** — contract | Data → MSA + DPA → gates → negotiate → risk/compliance → legal/signature | Lindle `contract.*` then MAS |
+
+```text
+Register → Flow 1 (signals)
+        → insight needs contract
+        → Flow 2a draft → human review
+        → Flow 2b negotiate → … → signature
+        → readout
+```
+
+Deal **counterparties** only on Lindle contract payloads — never as Fleet “sides”.
+
+---
+
+## A2A surface (what peers see)
+
+| Endpoint | Role |
+|----------|------|
+| `GET /.well-known/agent.json` | Hub **Agent Card** (skills + security schemes) |
+| `POST /a2a` | JSON-RPC `message/send` (`skill`, optional `target_agent`, message parts) |
+| `GET /fleets` · `/fleets/{id}` | Roster (not part of auth) |
+| `GET /whoami` | Auth introspection |
+
+Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK dependency. Skills stay opaque strings; adapters map them to HTTP.
+
+---
+
+## Related docs
+
+| Doc | For |
+|-----|-----|
+| [ENV.md](./ENV.md) | **Necessary vs optional env vars** |
+| [ORCHESTRATOR.md](./ORCHESTRATOR.md) | Skill tables, curl |
+| [FLEET.md](./FLEET.md) | Roster model |
+| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + Flow 1/2 JSON sequences |
+| [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates |
+| [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Hop-level reasoning |
+| [A2A_AUTH_AND_FLOW.md](./A2A_AUTH_AND_FLOW.md) | Auth hop detail |

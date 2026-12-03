@@ -1,14 +1,59 @@
 # Coop
 
-A2A **auth hub**: agents authenticate here, then Coop routes to any registered adapter (AgentsHttp, MCP, peers, …).
+A2A **auth hub**: agents authenticate here; Coop routes to registered adapters (AgentsHttp, MAS, MCP, peers, in-hub sequencer).
 
-```
-Agent A ──┐
-Agent B ──┼──► coop-gateway ──► adapters (by target_agent or skill)
-Agent N ──┘         │ AuthN + trust + RBAC
+```text
+agent-a / agent-b ──┐
+service / Temporal ─┼──► coop-gateway ──► agents-http · mas · …
+                    │      AuthN + trust + RBAC
+                    │      GET /fleets  (roster only)
 ```
 
-More: [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [docs/A2A_AUTH_AND_FLOW.md](docs/A2A_AUTH_AND_FLOW.md)
+**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
+
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md)
+
+## Procurement journeys
+
+Same skill always: `procurement.sequence` → `target_agent: procurement-orchestrator`.  
+Open a stage with `on` (hop tables match the procurement TODO — not “Flow 1 / Flow 2” labels).
+
+### Capability journey (first signals)
+
+```json
+{ "on": "capability.journey", "dry_run": true, "data": { } }
+```
+
+Runs Discover → Analyze → Decide → Negotiate → Act → Audit in one go (no mid-run human gate).
+
+### Contract pipeline (draft → negotiate → close)
+
+Human gates stop the run; response includes `next`. Continue with that event after approval.
+
+```text
+contract.pipeline.draft       → request → draft → dpa → «review_drafts»
+        └─ next ────────────► contract.pipeline.negotiate → … → «approve_terms»
+        └─ next ────────────► contract.pipeline.close → votes → «legal» → «signature»
+```
+
+```bash
+# Draft stage (dry run)
+curl -s -X POST http://127.0.0.1:7090/a2a \
+  -H 'Authorization: Bearer agent-a-demo-key' \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":"1","method":"message/send","params":{
+    "skill":"procurement.sequence",
+    "target_agent":"procurement-orchestrator",
+    "message":{"role":"user","parts":[{"kind":"data","data":{
+      "dry_run":true,
+      "on":"contract.pipeline.draft",
+      "data":{"counterpartyA":"BuyerCo","counterpartyB":"VendorCo"}
+    }}]}
+  }}'
+```
+
+Optional: `"sequence":[…]` injects extra hops after a stage, or stands alone as a fully custom run.  
+Recipes: [`journey.rs`](crates/coop-application/src/journey.rs).
 
 ## RBAC
 
@@ -23,9 +68,9 @@ Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key`
 ```bash
 export AGENTS_SERVICE_URL=http://127.0.0.1:8080
 export AGENTS_INTERNAL_SECRET=…   # never commit
-# optional: COOP_MCP_URL + MCP_SERVER_SECRET
-# optional: COOP_PEERS_JSON='[{"id":"agent-a","url":"http://127.0.0.1:7091","secret":"…"}]'
-# optional: MAS_BASE_URL=http://127.0.0.1:8000   # MultiAgentSystem FastAPI
+# optional: MAS_BASE_URL=http://127.0.0.1:8000
+# optional: COOP_FLEETS_JSON='[…]'   # else demo fleet "procurement" when sequencer on
+# optional: COOP_PROCUREMENT_ORCHESTRATOR=0  # disable in-hub sequencer
 
 cargo run -p coop-a2a --bin coop-gateway
 cargo run -p coop-a2a --bin coop-demo
@@ -35,10 +80,10 @@ cargo run -p coop-a2a --bin coop-demo
 
 | Crate | Role |
 |-------|------|
-| `coop-domain` | RBAC + TrustScore + A2A types |
-| `coop-application` | Agent registry config |
+| `coop-domain` | RBAC · Trust · A2A types · **Fleet** |
+| `coop-application` | Adapter + fleet config from env |
 | `coop-identity` | AuthN (secret / OAuth2 / OIDC / mTLS) |
-| `coop-a2a` | Hub gateway + adapters |
+| `coop-a2a` | Gateway + adapters + `procurement.sequence` |
 | `coop-tests` | Tests |
 
 Apache-2.0

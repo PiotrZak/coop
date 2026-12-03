@@ -1,31 +1,93 @@
 # Coop as A2A auth hub
 
-**Purpose:** foreign agents authenticate to Coop; Coop routes to **any registered agent adapter**.
+**Purpose:** foreign agents authenticate to Coop; Coop routes to **any registered agent adapter**.  
+Full picture: [ARCHITECTURE.md](./ARCHITECTURE.md) (register → fleet → sequence / Temporal).
 
 ```text
-Foreign A2A agent  --A2A-->  coop-gateway  --+--> AgentsHttp / MCP / peers / MAS
+Foreign A2A agent  --A2A-->  coop-gateway  --+--> AgentsHttp / MAS / MCP / peers / sequencer
 ```
 
 ## Env
 
-| Variable | Required | Role |
-|----------|----------|------|
-| `AGENTS_SERVICE_URL` | for AgentsHttp | Upstream base URL |
-| `AGENTS_INTERNAL_SECRET` | with URL | Upstream secret |
-| `COOP_AGENTS_SKILLS` | optional | Default `task.execute,task.read` |
-| `COOP_MCP_URL` / `LINDLE_MCP_URL` | optional | MCP URL |
-| `MCP_SERVER_SECRET` | with MCP | MCP secret |
-| `COOP_MCP_SKILLS` | optional | Default `task.read` |
-| `COOP_PEERS_JSON` | optional | A2A peer adapters |
-| `MAS_BASE_URL` | for MultiAgentSystem | FastAPI base URL |
-| `MAS_SECRET` | optional | Bearer to MAS (default `mas-local`) |
-| `MAS_AGENTS_JSON` | optional | Override default MAS adapters |
-| `COOP_OIDC_*` | optional | JWT AuthN |
-| `COOP_MTLS_PROXY_HEADERS` | optional | mTLS proxy headers |
+**Full list:** [ENV.md](./ENV.md) (necessary vs optional).
 
-Default MAS adapters when `MAS_BASE_URL` is set: every public FastAPI route (catalog, analysis, LinkedIn/Reddit/Clutch, decision, GenAI). Override with `MAS_AGENTS_JSON`.
+Quick procurement demo: `AGENTS_SERVICE_URL` + `AGENTS_INTERNAL_SECRET` (+ optional `MAS_BASE_URL`). Sequencer and demo fleet are on by default.
 
-POST endpoints that take FastAPI `Query` params (e.g. `groupChat`, `vote`) accept the same fields in message `data` (also as query string). Optional split: `{"$query":{…},"$body":{…}}`.
+### Procurement orchestrator (in-hub peer)
+
+Registered as `target_agent=procurement-orchestrator`. **One skill:** `procurement.sequence` — runs the journeys already defined in [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md).
+
+| Field | Role |
+|-------|------|
+| `on` | `capability.journey` · `contract.pipeline.draft` · `contract.pipeline.negotiate` · `contract.pipeline.close` |
+| `sequence[]` | Inject hops after a stage, or full custom if `on` omitted |
+| `dry_run` | Plan only |
+| `data` / `steps.{id\|skill}` | Shared or per-hop payload |
+
+```text
+capability.journey              → Discover → Analyze → Decide → Negotiate → Act → Audit
+contract.pipeline.draft         → request → draft → dpa → «review_drafts»
+        └─ next ──────────────► contract.pipeline.negotiate → … → «approve_terms»
+        └─ next ──────────────► contract.pipeline.close → votes → «legal» → «signature»
+```
+
+Hop tables match the TODO doc (including `clutch.read` on discover). Human gate → response `next`; continue with that `on`.
+
+```bash
+curl -s -X POST http://127.0.0.1:7090/a2a \
+  -H 'Authorization: Bearer agent-a-demo-key' \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":"1","method":"message/send","params":{
+    "skill":"procurement.sequence",
+    "target_agent":"procurement-orchestrator",
+    "message":{"role":"user","parts":[{"kind":"data","data":{
+      "dry_run":true,
+      "on":"contract.pipeline.draft",
+      "data":{"counterpartyA":"BuyerCo","counterpartyB":"VendorCo"}
+    }}]}
+  }}'
+```
+
+### AgentsHttp (Lindle) — default skills
+
+| Skill | Method | Upstream |
+|-------|--------|----------|
+| `investigate.execute` | POST | `/agents/investigate` |
+| `investigate.read` | GET | `/agents/investigate/{tenantId}/{insightId}/{correlationId}` |
+| `correlate.execute` | POST | `/agents/correlate` |
+| `lindle.negotiate` | POST | `/agents/negotiate` |
+| `portfolio.optimize` | POST | `/agents/optimize-portfolio` |
+| `feedback.execute` | POST | `/agents/feedback` |
+| `tenant_profile.read` | GET | `/agents/tenant-profile/{tenantId}` |
+| `contract.request` | POST | `/agents/contract/request` |
+| `contract.draft` | POST | `/agents/contract/draft` (MSA from data) |
+| `contract.dpa` | POST | `/agents/contract/dpa` (DPA from data volumes/categories) |
+| `contract.read` | GET | `/agents/contract/{tenantId}/{contractId}` |
+| `runs.read` | GET | `/agents/runs` |
+| `task.execute` / `task.read` | POST | legacy opaque `/agents/task.*` |
+
+Path `{params}` come from message data (`tenantId` falls back to adapter default).
+
+### MasHttp
+
+`MasHttp` is a generic skill→`{method,path,query_only}` map. Defaults are procurement-sized (`vote`, `negotiate.*`, `finance.read`, …). Full MAS surface via override:
+
+`MAS_ROUTES_JSON='[{"skills":["vote"],"method":"POST","path":"/decision/vote","query_only":true}]'`
+
+### Vote
+
+```bash
+curl -s -X POST http://127.0.0.1:7090/a2a \
+  -H 'Authorization: Bearer agent-a-demo-key' \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":"1","method":"message/send","params":{
+    "skill":"vote","target_agent":"mas",
+    "message":{"role":"user","parts":[{"kind":"data","data":{
+      "decision":"Is migrating to terraform a good idea?",
+      "pair_ids":["news1","reco1","ene1"]
+    }}]}
+  }}'
+```
 
 Listen: `127.0.0.1:7090`.
 
@@ -44,4 +106,6 @@ Pass `params.target_agent` to pin an adapter.
 
 [`TrustScore`](../crates/coop-domain/src/trust.rs) from role + proof; responses may include `coop_trust`.
 
-Langfuse: [TODO_LANGFUSE.md](./TODO_LANGFUSE.md) (doc only).
+Langfuse: [TODO_LANGFUSE.md](./TODO_LANGFUSE.md).  
+Procurement flows: [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md).  
+Fleet / Temporal: [FLEET.md](./FLEET.md) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md).

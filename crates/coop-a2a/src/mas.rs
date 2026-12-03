@@ -6,7 +6,7 @@ use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Part,
 };
 use anyhow::{bail, Result};
-use coop_application::{AgentBackendConfig, SkillRoute};
+use coop_application::AgentBackendConfig;
 use serde_json::{json, Value};
 
 #[derive(Clone)]
@@ -85,6 +85,7 @@ impl AgentBackend for MasHttpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use coop_application::SkillRoute;
 
     #[test]
     fn query_only_posts_empty_body() {

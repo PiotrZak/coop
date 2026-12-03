@@ -4,12 +4,14 @@ mod fleets;
 mod lindle;
 mod mas;
 mod peers;
+mod procurement;
 mod routes;
 
 pub use fleets::{demo_procurement_fleet, fleets_from_env};
 pub use lindle::{lindle_mcp_from_env, lindle_orleans_from_env};
 pub use mas::mas_from_env;
 pub use peers::peers_from_env;
+pub use procurement::procurement_orchestrator_from_env;
 
 use anyhow::{bail, Context, Result};
 
@@ -34,7 +36,6 @@ pub(crate) fn env_nonempty(var: &str) -> Option<String> {
 }
 
 /// `1`/`true`/`yes`/`on` → true; `0`/`false`/`no`/`off` → false; unset → `default`.
-#[allow(dead_code)]
 pub(crate) fn env_flag(var: &str, default: bool) -> bool {
     match std::env::var(var) {
         Ok(v) => match v.trim().to_ascii_lowercase().as_str() {

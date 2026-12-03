@@ -1,8 +1,9 @@
 //! Hub agent registry + fleet config.
 
-use crate::backend::AgentBackendConfig;
+use crate::backend::{AgentBackendConfig, AgentBackendKind};
 use crate::backends::{
-    fleets_from_env, lindle_mcp_from_env, lindle_orleans_from_env, mas_from_env, peers_from_env,
+    demo_procurement_fleet, fleets_from_env, lindle_mcp_from_env, lindle_orleans_from_env,
+    mas_from_env, peers_from_env, procurement_orchestrator_from_env,
 };
 use anyhow::Result;
 use coop_domain::Fleet;
@@ -24,10 +25,28 @@ impl OrchestratorConfig {
         }
         backends.extend(peers_from_env()?);
         backends.extend(mas_from_env()?);
+        if let Some(b) = procurement_orchestrator_from_env()? {
+            backends.push(b);
+        }
         backends.sort_by_key(|b| b.priority);
 
-        let fleets = fleets_from_env()?;
+        let mut fleets = fleets_from_env()?;
+        if fleets.is_empty()
+            && backends
+                .iter()
+                .any(|b| b.kind == AgentBackendKind::LocalOrchestrator)
+        {
+            fleets.push(demo_procurement_fleet());
+        }
+
         Ok(Self { backends, fleets })
+    }
+
+    /// At least one real upstream (not only the in-hub sequencer).
+    pub fn has_upstream(&self) -> bool {
+        self.backends
+            .iter()
+            .any(|b| b.kind != AgentBackendKind::LocalOrchestrator)
     }
 
     pub fn push(&mut self, backend: AgentBackendConfig) {
