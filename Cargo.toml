@@ -5,6 +5,7 @@ members = [
     "crates/coop-application",
     "crates/coop-identity",
     "crates/coop-a2a",
+    "crates/coop-temporal",
     "crates/coop-tests",
 ]
 default-members = ["crates/coop-a2a"]

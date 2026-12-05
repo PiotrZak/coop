@@ -1,5 +1,6 @@
 # TODO — Coop × procurement architecture
 
+**Parent (business operate):** [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md)  
 Intent / session notes. Spine: [ARCHITECTURE.md](./ARCHITECTURE.md).  
 No RFQ/INS payloads in Coop; Fleet is roster only; contract counterparties stay in Lindle.
 
@@ -204,7 +205,8 @@ Three stages as domain events. Drafts from data; DPA first-class. Human gates st
 flowchart LR
   R[contract.request] --> M[contract.draft]
   M --> D[contract.dpa]
-  D --> H1{{human.review_drafts}}
+  D --> NDA[contract.nda planned]
+  NDA --> H1{{human.review_drafts}}
   H1 -. next .-> N[contract.pipeline.negotiate]
 ```
 
@@ -217,10 +219,17 @@ flowchart LR
     "dataCategories": ["commercial", "contact"],
     "counterpartyA": "BuyerCo",
     "counterpartyB": "VendorCo",
-    "purpose": "Pilot spend analytics"
+    "purpose": "Pilot spend analytics",
+    "effectiveDate": "2026-12-05",
+    "deliveryDate": "2027-01-15",
+    "feeTotal": 25000,
+    "currency": "EUR"
   }
 }
 ```
+
+**Draft pack (target):** MSA + DPA + **NDA** PDFs + structured **term pack** (effective / delivery / term-end dates, fee schedule, NDA survival, jurisdiction).  
+**Today:** MSA + DPA + commercialTerms (dates/fee); NDA still TODO (Lindle #21 A1b).
 
 ### `contract.pipeline.negotiate` (after drafts approved)
 
@@ -230,6 +239,8 @@ flowchart LR
 
 Hops: `negotiate.execute` → `lindle.negotiate` → «approve_terms» → `next: contract.pipeline.close`.
 
+**Term handoff (planned):** negotiate debates / briefs against the draft **term pack** (dates, fee, NDA duration as levers). `approve_terms` writes agreed deltas and regenerates PDFs — see Lindle [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) Track **D**.
+
 ### `contract.pipeline.close`
 
 ```json
@@ -238,7 +249,7 @@ Hops: `negotiate.execute` → `lindle.negotiate` → «approve_terms» → `next
 
 Hops: risk/compliance `vote` → «legal» → «signature».
 
-**Lindle Contract Agent:** drafts MSA/DPA from data. Endpoints: `POST /agents/contract/request|draft|dpa`.
+**Lindle Contract Agent:** drafts MSA/DPA (+ **NDA planned**) from data. Endpoints: `POST /agents/contract/request|draft|dpa` (+ `nda` planned).
 
 ### Temporal / LangGraph
 
@@ -294,10 +305,14 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 
 | # | Task | Done when |
 |---|------|-----------|
-| 4.1 | LLM/template draft body | `status != stub` |
+| 4.1 | LLM/template draft body | `status != stub` — **partial:** template MSA/DPA + QuestPDF (commercial fields); not LLM polish yet |
 | 4.2 | Persist request/draft to Neo4j or CLM read-model | Reload via `contract.read` |
 | 4.3 | Wire requestRef validation (B’s draft must reference A’s id) | Reject orphan drafts |
 | 4.4 | (Later) Invoice Agent after Contract is real | Separate SP |
+| 4.5 | Legal depth + PDF design + **NDA** + term dates | Lindle [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) #21 — A1b NDA, A1 dates, design B*, integrate C* |
+| 4.6 | Negotiate→close **term pack** handoff | Same plan Track **D** — pass dates/fee/NDA into negotiate; `approve_terms` deltas + re-render |
+
+**Lindle plan (legal + design + sequences):** [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) — A0/B0 shipped; next **NDA (A1b)** + dates (A1) + negotiate Track D.
 
 ### SP-5 — Hardening
 
@@ -315,6 +330,7 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 |------|-----|
 | Temporal — durable sequence + human gates | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) |
 | LangGraph — draft/negotiate hop reasoning | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) |
+| Contract Agent legal + PDF design (Lindle) | [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) |
 
 ---
 
@@ -327,7 +343,7 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 - [ ] SP-1 principals A/B (+ per-hop auth if orchestrator must switch principals)
 - [ ] SP-2 Contract pipeline live demo (no `dry_run`, real Lindle + MAS)
 - [ ] SP-3 Capability journey pilot slice live
-- [ ] SP-4 Contract Agent beyond stub
+- [ ] SP-4 Contract Agent beyond stub (4.1 partial; **4.5** NDA/dates/design; **4.6** negotiate term pack)
 - [ ] SP-5 hardening / Langfuse
 - [ ] [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) (T1–T6)
 - [ ] [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) (L1–L5)

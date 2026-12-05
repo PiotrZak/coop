@@ -153,7 +153,8 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | [ENV.md](./ENV.md) | **Necessary vs optional env vars** |
 | [ORCHESTRATOR.md](./ORCHESTRATOR.md) | Skill tables, curl |
 | [FLEET.md](./FLEET.md) | Roster model |
-| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + capability / contract pipeline |
-| [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates |
+| [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md) | **Business operate** — two loops, gates, money path |
+| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + skills / hop recipes (sub-doc) |
+| [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates (sub-doc) |
 | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Hop-level reasoning |
 | [A2A_AUTH_AND_FLOW.md](./A2A_AUTH_AND_FLOW.md) | Auth hop detail |

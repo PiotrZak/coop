@@ -11,7 +11,7 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
 
 **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
 
-Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md)
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
 
 ## Procurement journeys
 
@@ -63,7 +63,17 @@ Skill → scope: `*.read` / `*.consult` / `peer.message`→`tool:invoke` / else�
 
 Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key` (Reader), `gateway-service-key` (Service).
 
-## Run
+## Run (Docker — Coop + Temporal)
+
+```bash
+./scripts/up.sh          # coop-gateway :7090 + Temporal :7233 / UI :8088 + worker
+./scripts/demo-draft.sh  # ContractPipeline draft → approve gate
+./scripts/down.sh
+```
+
+Defaults use an agents stub + `COOP_DRY_RUN=1`. For live Lindle hops, set `AGENTS_SERVICE_URL` / `AGENTS_INTERNAL_SECRET` and `COOP_DRY_RUN=0` before `up.sh`.
+
+## Run (local cargo)
 
 ```bash
 export AGENTS_SERVICE_URL=http://127.0.0.1:8080
@@ -84,6 +94,7 @@ cargo run -p coop-a2a --bin coop-demo
 | `coop-application` | Adapter + fleet config from env |
 | `coop-identity` | AuthN (secret / OAuth2 / OIDC / mTLS) |
 | `coop-a2a` | Gateway + adapters + `procurement.sequence` |
+| `coop-temporal` | Temporal ContractPipeline worker (draft v1) |
 | `coop-tests` | Tests |
 
 Apache-2.0
