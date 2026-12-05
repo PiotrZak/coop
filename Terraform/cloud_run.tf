@@ -17,6 +17,46 @@ resource "google_cloud_run_v2_service" "coop" {
         value = "info"
       }
 
+      dynamic "env" {
+        for_each = var.coop_redis_url != "" ? [1] : []
+        content {
+          name  = "COOP_REQUIRE_REDIS"
+          value = "1"
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.coop_redis_url != "" ? [1] : []
+        content {
+          name  = "COOP_REDIS_URL"
+          value = var.coop_redis_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.coop_secrets_kek != "" ? [1] : []
+        content {
+          name  = "COOP_SECRETS_KEK"
+          value = var.coop_secrets_kek
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.agents_service_url != "" ? [1] : []
+        content {
+          name  = "AGENTS_SERVICE_URL"
+          value = var.agents_service_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.agents_internal_secret != "" ? [1] : []
+        content {
+          name  = "AGENTS_INTERNAL_SECRET"
+          value = var.agents_internal_secret
+        }
+      }
+
       resources {
         limits = {
           cpu    = "1"

@@ -11,8 +11,8 @@ use coop_a2a::card::AgentCard;
 use coop_a2a::hub::{HubError, HubService};
 use coop_a2a::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
 use coop_a2a::orchestrator_http::{build_card, connect_backends};
-use coop_application::OrchestratorConfig;
 use coop_identity::IdentityAuth;
+use coop_store::{bootstrap, CoopStore};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
@@ -30,6 +30,7 @@ struct AppState {
     hub: HubService,
     auth: Arc<IdentityAuth>,
     fleets: Vec<coop_domain::Fleet>,
+    store: Option<Arc<CoopStore>>,
 }
 
 #[tokio::main]
@@ -39,17 +40,17 @@ async fn main() -> Result<()> {
         .init();
 
     let args = Args::parse();
-    let orch = OrchestratorConfig::from_env()?;
-    if !orch.has_upstream() {
+    let boot = bootstrap().await?;
+    if !boot.orch.has_upstream() {
         bail!(
             "set at least one upstream: AGENTS_SERVICE_URL (+ AGENTS_INTERNAL_SECRET), MAS_BASE_URL, COOP_MCP_URL, or COOP_PEERS_JSON"
         );
     }
-    let agents = connect_backends(&orch).await?;
-    let auth = Arc::new(IdentityAuth::from_env().await?);
-    let card = build_card(&format!("http://{}", args.addr), &orch, &auth);
+    let agents = connect_backends(&boot.orch).await?;
+    let auth = Arc::new(boot.auth);
+    let card = build_card(&format!("http://{}", args.addr), &boot.orch, &auth);
     let hub = HubService::new(auth.clone(), agents);
-    let fleets = orch.fleets.clone();
+    let fleets = boot.orch.fleets.clone();
 
     let app = Router::new()
         .route(
@@ -70,6 +71,7 @@ async fn main() -> Result<()> {
             hub,
             auth,
             fleets,
+            store: boot.store,
         });
 
     tracing::info!("coop auth hub on http://{}", args.addr);
@@ -78,6 +80,12 @@ async fn main() -> Result<()> {
 }
 
 async fn list_fleets(State(state): State<AppState>) -> impl IntoResponse {
+    if let Some(store) = &state.store {
+        match store.list_fleets().await {
+            Ok(fleets) => return Json(serde_json::json!({ "fleets": fleets })),
+            Err(e) => tracing::warn!(error = %e, "Redis fleet list failed; using memory"),
+        }
+    }
     Json(serde_json::json!({ "fleets": state.fleets }))
 }
 
@@ -85,6 +93,13 @@ async fn get_fleet(
     State(state): State<AppState>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> impl IntoResponse {
+    if let Some(store) = &state.store {
+        match store.get_fleet(&id).await {
+            Ok(Some(f)) => return Json(serde_json::json!(f)).into_response(),
+            Ok(None) => {}
+            Err(e) => tracing::warn!(error = %e, "Redis get fleet failed; using memory"),
+        }
+    }
     match state.fleets.iter().find(|f| f.id == id) {
         Some(f) => Json(serde_json::json!(f)).into_response(),
         None => (
@@ -97,7 +112,7 @@ async fn get_fleet(
 
 /// Authenticated identity introspection — AuthN only, no skill / Lindle.
 async fn whoami(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let (principal, proof) = match state.auth.authenticate(&headers) {
+    let (principal, proof) = match state.auth.authenticate(&headers).await {
         Ok(p) => p,
         Err(e) => {
             let msg = e.to_string();
@@ -178,6 +193,7 @@ mod tests {
             hub: HubService::new(auth.clone(), AgentRegistry::default()),
             auth,
             fleets: vec![],
+            store: None,
         }
     }
 

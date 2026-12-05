@@ -49,7 +49,10 @@ impl HubService {
             .and_then(|v| v.as_str())
             .map(str::to_string);
 
-        let (principal, trust, proof) = match self.auth.authenticate_and_authorize(headers, &skill)
+        let (principal, trust, proof) = match self
+            .auth
+            .authenticate_and_authorize(headers, &skill)
+            .await
         {
             Ok(v) => v,
             Err(e) => {

@@ -3,14 +3,16 @@
 mod auth;
 mod directory;
 mod jwt;
+mod lookup;
 mod mtls;
 
 use serde::{Deserialize, Serialize};
 
 pub use auth::IdentityAuth;
 pub use coop_domain::{IdentityProof, Principal, Role, Scope, TrustScore};
-pub use directory::ApiKeyDirectory;
+pub use directory::{credential_token, ApiKeyDirectory};
 pub use jwt::JwtAuth;
+pub use lookup::{MtlsLookup, SharedSecretLookup};
 pub use mtls::MtlsDirectory;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

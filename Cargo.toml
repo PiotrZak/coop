@@ -4,6 +4,7 @@ members = [
     "crates/coop-domain",
     "crates/coop-application",
     "crates/coop-identity",
+    "crates/coop-store",
     "crates/coop-a2a",
     "crates/coop-tests",
 ]

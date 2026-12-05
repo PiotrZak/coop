@@ -9,7 +9,7 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
                     │      GET /fleets  (roster only)
 ```
 
-**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
+**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md) · **Redis Iris:** [docs/STORE.md](docs/STORE.md)
 
 Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md)
 
@@ -72,6 +72,10 @@ Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key`
 ```bash
 export AGENTS_SERVICE_URL=http://127.0.0.1:8080
 export AGENTS_INTERNAL_SECRET=…   # never commit
+# Redis Cloud (durable auth + agents + fleets) — see docs/STORE.md
+# export COOP_REQUIRE_REDIS=1
+# export COOP_REDIS_URL='rediss://default:PASSWORD@redis-….cloud.redislabs.com:PORT'
+# export COOP_SECRETS_KEK=…          # required to seed encrypted outbound secrets
 # optional: MAS_BASE_URL=http://127.0.0.1:8000
 # optional: COOP_FLEETS_JSON='[…]'   # else demo fleet "procurement" when sequencer on
 # optional: COOP_PROCUREMENT_ORCHESTRATOR=0  # disable in-hub sequencer
@@ -87,6 +91,7 @@ cargo run -p coop-a2a --bin coop-demo
 | `coop-domain` | RBAC · Trust · A2A types · **Fleet** |
 | `coop-application` | Adapter + fleet config from env |
 | `coop-identity` | AuthN (secret / OAuth2 / OIDC / mTLS) |
+| `coop-store` | Redis Iris persistence (auth · agents · fleets) |
 | `coop-a2a` | Gateway + adapters + `procurement.sequence` |
 | `coop-tests` | Tests |
 
