@@ -295,10 +295,13 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 
 | # | Task | Done when |
 |---|------|-----------|
-| 4.1 | LLM/template draft body | `status != stub` |
+| 4.1 | LLM/template draft body | `status != stub` — **partial:** template MSA/DPA + QuestPDF (commercial fields); not LLM polish yet |
 | 4.2 | Persist request/draft to Neo4j or CLM read-model | Reload via `contract.read` |
 | 4.3 | Wire requestRef validation (B’s draft must reference A’s id) | Reject orphan drafts |
 | 4.4 | (Later) Invoice Agent after Contract is real | Separate SP |
+| 4.5 | Legal depth + PDF design improvements | Tracked in Lindle [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) (backlog #21) — notices/DPA exhibits/playbooks + watermark/exhibits/preview |
+
+**Lindle plan (legal + design):** [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) — A0/B0 shipped; next A1–A5 / B1–B5 / C1–C3.
 
 ### SP-5 — Hardening
 
@@ -316,6 +319,7 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 |------|-----|
 | Temporal — durable sequence + human gates | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) |
 | LangGraph — draft/negotiate hop reasoning | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) |
+| Contract Agent legal + PDF design (Lindle) | [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) |
 
 ---
 
@@ -328,7 +332,7 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 - [ ] SP-1 principals A/B (+ per-hop auth if orchestrator must switch principals)
 - [ ] SP-2 Contract pipeline live demo (no `dry_run`, real Lindle + MAS)
 - [ ] SP-3 Capability journey pilot slice live
-- [ ] SP-4 Contract Agent beyond stub
+- [ ] SP-4 Contract Agent beyond stub (4.1 partial; **4.5** = Lindle #21 legal/design plan)
 - [ ] SP-5 hardening / Langfuse
 - [ ] [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) (T1–T6)
 - [ ] [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) (L1–L5)
