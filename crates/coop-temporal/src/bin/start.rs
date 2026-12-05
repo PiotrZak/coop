@@ -9,7 +9,6 @@ use temporalio_client::{
 use coop_temporal::{ContractPipeline, ContractPipelineInput, TASK_QUEUE};
 
 #[derive(Parser, Debug)]
-#[command(about = "Start ContractPipeline draft workflow")]
 struct Args {
     #[arg(long, default_value = "procurement", env = "COOP_FLEET_ID")]
     fleet: String,
@@ -17,12 +16,6 @@ struct Args {
     run_key: Option<String>,
     #[arg(long, env = "COOP_TENANT_ID", default_value = "tenant-a")]
     tenant: String,
-    #[arg(long, default_value = "BuyerCo")]
-    buyer: String,
-    #[arg(long, default_value = "VendorCo")]
-    vendor: String,
-    #[arg(long, default_value = "Pilot spend analytics")]
-    purpose: String,
     #[arg(long, default_value = "localhost:7233", env = "TEMPORAL_ADDRESS")]
     temporal: String,
     #[arg(long, default_value = "default", env = "TEMPORAL_NAMESPACE")]
@@ -36,9 +29,15 @@ struct Args {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
-    let run_key = args
-        .run_key
-        .unwrap_or_else(|| format!("ctr:demo-{}", millis()));
+    let run_key = args.run_key.unwrap_or_else(|| {
+        format!(
+            "ctr:demo-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        )
+    });
     let input = ContractPipelineInput {
         fleet_id: args.fleet,
         run_key: run_key.clone(),
@@ -48,13 +47,12 @@ async fn main() -> anyhow::Result<()> {
             "recordCount": 50000,
             "dataBytes": 12000000,
             "dataCategories": ["commercial", "contact"],
-            "counterpartyA": args.buyer,
-            "counterpartyB": args.vendor,
-            "purpose": args.purpose,
+            "counterpartyA": "BuyerCo",
+            "counterpartyB": "VendorCo",
+            "purpose": "Pilot spend analytics",
         }),
     };
     let workflow_id = input.workflow_id();
-
     let client = connect(&args.temporal, &args.namespace).await?;
     let handle = client
         .start_workflow(
@@ -66,11 +64,9 @@ async fn main() -> anyhow::Result<()> {
 
     println!(
         "{}",
-        serde_json::json!({
+        json!({
             "started": true,
             "workflowId": workflow_id,
-            "signal": "GateDecision",
-            "awaitGate": "human.review_drafts",
             "hint": format!(
                 "cargo run -p coop-temporal --bin coop-temporal-signal -- --workflow-id {workflow_id} --decision approve --actor agent-a"
             ),
@@ -83,12 +79,11 @@ async fn main() -> anyhow::Result<()> {
             .await?;
         println!("{}", serde_json::to_string_pretty(&result)?);
     }
-
     Ok(())
 }
 
 async fn connect(address: &str, namespace: &str) -> anyhow::Result<Client> {
-    let url = if address.starts_with("http://") || address.starts_with("https://") {
+    let url = if address.starts_with("http") {
         address.to_string()
     } else {
         format!("http://{address}")
@@ -98,12 +93,4 @@ async fn connect(address: &str, namespace: &str) -> anyhow::Result<Client> {
         connection,
         ClientOptions::new(namespace.to_string()).build(),
     )?)
-}
-
-fn millis() -> u128 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0)
 }

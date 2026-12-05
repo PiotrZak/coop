@@ -33,5 +33,4 @@ temporalio-workflow = "1.0"
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-url = "2"
 uuid.workspace = true

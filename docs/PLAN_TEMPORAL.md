@@ -269,11 +269,11 @@ Activity result = Coop task artifact JSON (store `draftBody` / `contractId` in w
 
 ```text
 crates/coop-temporal/          # Rust Temporal worker (workspace member)
-  src/workflows.rs             # ContractPipeline (draft first)
-  src/activities.rs            # Coop /a2a hops
+  src/coop.rs                  # Coop HTTP
+  src/types.rs                 # DTOs + parse helpers
+  src/activities.rs|workflows.rs
   src/bin/worker.rs|start.rs|signal.rs
-  Dockerfile
-  docker-compose.yml
+  Dockerfile                   # root docker-compose.yml runs the stack
 ```
 
 Language: **Rust** (`temporalio-sdk`) — same workspace as Coop. CapabilityJourney comes later in the same crate.
@@ -290,9 +290,9 @@ Sibling stack, not inside `coop-gateway` image:
 | `worker` | `coop-temporal-worker` → Coop `/a2a` |
 
 ```text
-cd crates/coop-temporal && docker compose up --build
-  temporal + ui + db
-  coop-temporal-worker  ──message/send──►  coop-gateway (:7090)
+./scripts/up.sh
+  temporal + ui + db + coop-gateway + coop-temporal-worker
+  worker ──message/send──► coop-gateway (:7090)
 ```
 
 ## Non-goals (v1)

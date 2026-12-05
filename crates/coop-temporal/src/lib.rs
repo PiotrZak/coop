@@ -1,19 +1,9 @@
-//! Temporal ContractPipeline (v1 = draft stage) for Coop.
+//! Temporal ContractPipeline (v1 = draft). Hop tables stay in Coop `journey.rs`.
 //!
-//! Layout (SOLID-ish, keep thin):
-//! - `config` / `coop_client` — env + HTTP (DIP: activities depend on client)
-//! - `fleet` / `sequence` / `gate` / `pipeline` — single-responsibility domain
-//! - `activities` / `workflows` — Temporal adapters
-//!
-//! Hop tables stay in Coop `journey.rs`; this crate only owns *when*.
+//! `coop` = HTTP · `types` = domain DTOs · `activities`/`workflows` = Temporal adapters.
 
 pub mod activities;
-pub mod config;
-pub mod coop_client;
-pub mod fleet;
-pub mod gate;
-pub mod pipeline;
-pub mod sequence;
+pub mod coop;
 pub mod types;
 pub mod workflows;
 
