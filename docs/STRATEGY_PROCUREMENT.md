@@ -216,6 +216,76 @@ Engineering checklists live in the sub-docs. This strategy does not change when 
 
 ---
 
+## DDD model (ubiquitous language)
+
+Speak in **business terms** in code and docs; map systems to bounded contexts.
+
+| Term | Meaning | Lives in |
+|------|---------|----------|
+| **Fleet** | Who may speak (`agent`) vs who is called (`system`) | Coop |
+| **Capability journey** | Find / rank signals (“where is the money?”) | Recipe in Coop; durable run in Temporal (later) |
+| **Contract pipeline** | Governed paperwork for one action (draft → negotiate → close) | Recipe in Coop; durable run in Temporal |
+| **Gate** | Human decision that advances or stops a pipeline | Temporal signal; actor must be Fleet speaker |
+| **Hop** | One skill call inside a stage | Coop → Lindle / MAS |
+| **Contract / insight / found money** | Deal content & evidence | **Lindle** (not Coop) |
+| **Assist** (vote / debate) | Supporting judgment, not system of record | MAS |
+
+### Bounded contexts
+
+```text
+┌─ Coop (Identity & Routing) ─┐     ┌─ Temporal (Process) ─┐
+│ Fleet, AuthN/Z, A2A broker  │◄────│ ContractPipeline /   │
+│ journey recipes (what hops) │     │ CapabilityJourney    │
+└────────────┬────────────────┘     │ (when + gates)       │
+             │                      └──────────────────────┘
+     ┌───────┴────────┐
+     ▼                ▼
+┌─ Lindle ─┐    ┌─ MAS ─┐
+│ Contract │    │ Vote /│
+│ Insight  │    │ debate│
+│ Persist  │    └───────┘
+└──────────┘
+```
+
+| Context | Aggregate / process focus | Publishes / accepts |
+|---------|---------------------------|---------------------|
+| **Coop** | Fleet roster; opaque skill routing | `message/send`, `on` domain events |
+| **Temporal** | Pipeline **run** (process manager) | Starts stages; awaits **Gate** |
+| **Lindle** | Contract, insight, tenant evidence | Draft bodies, `contractId`, persist |
+| **MAS** | Assist session (vote / negotiate) | Options / scores — not final legal truth |
+
+**Anti-corruption:** Coop adapters keep Lindle/MAS shapes out of the hub; Temporal talks only Coop HTTP + signals — never Lindle types.
+
+**Factory of journeys:** only **two** process types. Stages are phases of one Contract aggregate *process*, not new contexts.
+
+---
+
+## Reusable design patterns (and why)
+
+Catalog reference: [Software design pattern](https://en.wikipedia.org/wiki/Software_design_pattern) (GoF creational / structural / behavioral). Use only where they map to a DDD seam above — not as a checklist.
+
+| Pattern | Reuse here? | Why |
+|---------|-------------|-----|
+| **Adapter** | **Yes** | Coop `agents-http` / `mas` backends translate A2A skills → upstream HTTP. Classic ACL into Lindle/MAS. |
+| **Facade** | **Yes** | Coop `/a2a` is a single face over auth + route + orchestrator. Callers don’t know Lindle internals. |
+| **Mediator** | **Yes (light)** | Hub mediates speakers ↔ systems; Temporal mediates stage order + gates. Avoid a second mediator inside gateway. |
+| **Command** | **Yes** | `message/send` and `GateDecision` are explicit commands/signals with an actor + payload. |
+| **State** | **Yes** | Contract pipeline stages + gate waits (`draft` → await review → …). Temporal history is the durable state machine. |
+| **Template Method** | **Yes** | `journey.rs` / `on` events fix the hop skeleton; activities fill “do this skill” steps. |
+| **Strategy** | **Yes (narrow)** | Choose Capability vs Contract process; choose approve/reject/changes at a gate. Not a strategy object per hop. |
+| **Saga / Process Manager** | **Yes** | Temporal workflow = long-running process over hops + human gates (reject / changes = fail-closed or redo). Not classic GoF; standard for this problem. |
+| **Factory / Abstract Factory** | **Maybe later** | Starting a run (`fleet.start`) could factory the right workflow type. Don’t add until a second workflow ships. |
+| **Builder** | **Maybe in Lindle** | Assembling MSA/DPA from a data package — belongs in Contract/LangGraph, not Coop. |
+| **Observer** | **No (default)** | Prefer Temporal signals + explicit `next` events over pub/sub inside the hub. |
+| **Singleton** | **No** | Config/env only; don’t share global mutable process state. |
+| **Decorator / Proxy** | **Rare** | Auth wrapper is enough; don’t decorate every hop. |
+| **Visitor / Interpreter** | **No** | Overkill for opaque skill strings. |
+| **CQRS / Event sourcing** | **No for v1** | Lindle may persist read models later; Coop must not become an event store. |
+
+**Rule of thumb:** if a pattern doesn’t protect a bounded-context boundary or a human gate, skip it.
+
+---
+
 ## Doc map
 
 ```text

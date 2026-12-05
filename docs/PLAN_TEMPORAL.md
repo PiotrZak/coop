@@ -1,6 +1,6 @@
 # Plan — Temporal for procurement sequence + human gates
 
-**Parent (business operate):** [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md)  
+**Parent (business operate + DDD / patterns):** [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md)  
 **Status:** v1 scaffold in [`crates/coop-temporal/`](../crates/coop-temporal/) (Rust ContractPipeline draft)  
 **Workflows:** **exactly 2** — same as [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) journeys  
 **v1 scope:** **one workflow** — Contract pipeline (draft stage first)  
