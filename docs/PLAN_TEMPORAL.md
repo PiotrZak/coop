@@ -251,7 +251,7 @@ Signal: `GateDecision` `{ gateId, decision: approve\|reject\|changes, actor, com
 }
 ```
 
-Activity result = Coop task artifact JSON (store `draftBody` / `contractId` in workflow state).
+Activity result = Coop task artifact JSON (store `draftBody` / `contractId` / `draftPdfBase64` / `draftPdfUrl` in workflow state). Lindle Contract agent renders PDF; Coop/Temporal only pass it through.
 
 ## Implementation steps (v1)
 

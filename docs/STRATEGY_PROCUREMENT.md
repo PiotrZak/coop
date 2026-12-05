@@ -107,7 +107,7 @@ Coop and Temporal **do not** store deal content. They produce **run identity + g
 | Kickoff / connect | Connected tenant coverage note | Fleet `procurement` ready; principals | Customer data copies in Coop |
 | **Capability journey** | Ranked **insight list** + evidence links | Temporal run `proc:…:capability:…`; hop artifacts via Lindle/MAS | Signed contracts |
 | Human picks insight | Chosen insight id + “act” decision | Handoff payload into contract run | New journey type |
-| **Contract · draft** | `contractId`, request, **MSA/DPA drafts** | Gate wait `human.review_drafts` | Final signature |
+| **Contract · draft** | `contractId`, request, **MSA/DPA drafts + PDF** (`draftPdfBase64` / `draftPdfUrl` from Lindle) | Gate wait `human.review_drafts` | Final signature |
 | Gate: review drafts | Approve / reject / changes + comment | Temporal `GateDecision` history | — |
 | **Contract · negotiate** | Terms pack + Lindle buyer briefing | Gate wait `human.approve_terms` | Legal close |
 | **Contract · close** | Risk/compliance votes → legal pack | Gates legal + signature | ERP write-back |
@@ -147,7 +147,7 @@ Coop and Temporal **do not** store deal content. They produce **run identity + g
 
 | Stage | Business meaning | Must produce | Human gate |
 |-------|------------------|--------------|------------|
-| **Draft** | Request + MSA/DPA-shaped drafts from data | `contractId` + draft bodies ready to review | Review drafts |
+| **Draft** | Request + MSA/DPA-shaped drafts from data | `contractId` + `draftBody` + **PDF** (`draftPdfBase64`, download via Lindle `…/pdf?doc=msa\|dpa`) | Review drafts |
 | **Negotiate** | Commercial / terms assist (MAS + Lindle briefing) | Agreed terms pack | Approve terms |
 | **Close** | Risk/compliance votes → legal → signature | Legal OK + signature record | Legal + signature |
 
