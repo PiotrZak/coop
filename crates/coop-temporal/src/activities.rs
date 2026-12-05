@@ -1,28 +1,30 @@
-use serde_json::json;
+//! Temporal activity adapter — Mediator entry for Coop port calls.
+
 use temporalio_macros::activities;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 
-use crate::coop::CoopClient;
-use crate::types::{FleetSnapshot, RunSequenceArgs, SequenceStageResult};
+use crate::adapters::CoopHttpAdapter;
+use crate::domain::{Fleet, RunSequenceArgs, SequenceStageResult};
+use crate::ports::CoopGateway;
 
 #[derive(Clone)]
 pub struct CoopActivities {
-    client: CoopClient,
+    coop: CoopHttpAdapter,
 }
 
 impl CoopActivities {
     pub fn from_env() -> Self {
         Self {
-            client: CoopClient::from_env(),
+            coop: CoopHttpAdapter::from_env(),
         }
     }
 
     pub fn base_url(&self) -> &str {
-        &self.client.base_url
+        self.coop.base_url()
     }
 
     pub fn dry_run(&self) -> bool {
-        self.client.dry_run
+        self.coop.dry_run()
     }
 }
 
@@ -33,13 +35,11 @@ impl CoopActivities {
         self: std::sync::Arc<Self>,
         _ctx: ActivityContext,
         fleet_id: String,
-    ) -> Result<FleetSnapshot, ActivityError> {
-        let body = self
-            .client
-            .get_fleet_json(&fleet_id)
+    ) -> Result<Fleet, ActivityError> {
+        self.coop
+            .load_fleet(&fleet_id)
             .await
-            .map_err(ActivityError::from)?;
-        FleetSnapshot::from_json(&fleet_id, &body).map_err(ActivityError::from)
+            .map_err(ActivityError::from)
     }
 
     #[activity]
@@ -48,20 +48,9 @@ impl CoopActivities {
         _ctx: ActivityContext,
         args: RunSequenceArgs,
     ) -> Result<SequenceStageResult, ActivityError> {
-        let dry_run = args.dry_run || self.client.dry_run;
-        let mut data = args.data;
-        if let (Some(comment), Some(obj)) = (&args.review_comment, data.as_object_mut()) {
-            obj.insert("reviewComment".into(), json!(comment));
-        }
-        let task = self
-            .client
-            .a2a_send(
-                "procurement.sequence",
-                "procurement-orchestrator",
-                json!({ "on": args.on, "dry_run": dry_run, "data": data }),
-            )
+        self.coop
+            .run_sequence(args)
             .await
-            .map_err(ActivityError::from)?;
-        Ok(SequenceStageResult::from_task(&task, dry_run))
+            .map_err(ActivityError::from)
     }
 }

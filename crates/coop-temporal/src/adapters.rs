@@ -1,16 +1,19 @@
-//! Coop HTTP client (fleet + A2A). Activities depend on this, not raw reqwest.
+//! Adapter (+ thin Facade) — Coop HTTP (`/fleets`, `/a2a`) behind [`CoopGateway`].
 
 use serde_json::{json, Value};
 
+use crate::domain::{Fleet, RunSequenceArgs, SequenceStageResult};
+use crate::ports::CoopGateway;
+
 #[derive(Clone)]
-pub struct CoopClient {
+pub struct CoopHttpAdapter {
     http: reqwest::Client,
-    pub base_url: String,
+    base_url: String,
     api_key: String,
-    pub dry_run: bool,
+    dry_run: bool,
 }
 
-impl CoopClient {
+impl CoopHttpAdapter {
     pub fn from_env() -> Self {
         let dry_run = matches!(
             std::env::var("COOP_DRY_RUN")
@@ -31,32 +34,15 @@ impl CoopClient {
         }
     }
 
-    pub async fn get_fleet_json(&self, fleet_id: &str) -> anyhow::Result<Value> {
-        let url = format!("{}/fleets/{}", self.base_url, fleet_id);
-        let res = self
-            .http
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .send()
-            .await?;
-        if !res.status().is_success() {
-            let status = res.status();
-            let body = res.text().await.unwrap_or_default();
-            anyhow::bail!("GET /fleets/{fleet_id} → {status}: {body}");
-        }
-        Ok(res.json().await?)
-    }
-
-    pub async fn a2a_send(
+    async fn a2a_send(
         &self,
         skill: &str,
         target_agent: &str,
         data: Value,
     ) -> anyhow::Result<Value> {
-        let url = format!("{}/a2a", self.base_url);
         let body: Value = self
             .http
-            .post(&url)
+            .post(format!("{}/a2a", self.base_url))
             .header("Authorization", format!("Bearer {}", self.api_key))
             .json(&json!({
                 "jsonrpc": "2.0",
@@ -83,5 +69,47 @@ impl CoopClient {
             anyhow::bail!("Coop {skill} failed: {msg}");
         }
         Ok(body.get("result").cloned().unwrap_or(Value::Null))
+    }
+}
+
+impl CoopGateway for CoopHttpAdapter {
+    fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    fn dry_run(&self) -> bool {
+        self.dry_run
+    }
+
+    async fn load_fleet(&self, fleet_id: &str) -> anyhow::Result<Fleet> {
+        let url = format!("{}/fleets/{}", self.base_url, fleet_id);
+        let res = self
+            .http
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", self.api_key))
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            let status = res.status();
+            let body = res.text().await.unwrap_or_default();
+            anyhow::bail!("GET /fleets/{fleet_id} → {status}: {body}");
+        }
+        Fleet::from_json(fleet_id, &res.json().await?)
+    }
+
+    async fn run_sequence(&self, args: RunSequenceArgs) -> anyhow::Result<SequenceStageResult> {
+        let dry_run = args.dry_run || self.dry_run;
+        let mut data = args.data;
+        if let (Some(comment), Some(obj)) = (&args.review_comment, data.as_object_mut()) {
+            obj.insert("reviewComment".into(), json!(comment));
+        }
+        let task = self
+            .a2a_send(
+                "procurement.sequence",
+                "procurement-orchestrator",
+                json!({ "on": args.on, "dry_run": dry_run, "data": data }),
+            )
+            .await?;
+        Ok(SequenceStageResult::from_task(&task, dry_run))
     }
 }

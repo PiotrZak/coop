@@ -269,8 +269,9 @@ Activity result = Coop task artifact JSON (store `draftBody` / `contractId` in w
 
 ```text
 crates/coop-temporal/          # Rust Temporal worker (workspace member)
-  src/coop.rs                  # Coop HTTP
-  src/types.rs                 # DTOs + parse helpers
+  src/domain.rs                # DDD: Fleet, Gate Command, State, Strategy
+  src/saga.rs                  # Saga / Template Method decisions
+  src/ports.rs|adapters.rs     # Coop port + HTTP Adapter
   src/activities.rs|workflows.rs
   src/bin/worker.rs|start.rs|signal.rs
   Dockerfile                   # root docker-compose.yml runs the stack

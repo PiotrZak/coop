@@ -1,3 +1,6 @@
+//! DDD model — procurement Contract Pipeline ubiquitous language (this BC: process).
+//! Deal content (MSA/DPA bodies) stays in Lindle; Coop owns Fleet + hop recipes.
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -5,6 +8,7 @@ pub const TASK_QUEUE: &str = "procurement";
 pub const CONTRACT_PIPELINE_DRAFT: &str = "contract.pipeline.draft";
 pub const REVIEW_DRAFTS: &str = "human.review_drafts";
 
+/// Start command for one ContractPipeline run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContractPipelineInput {
     pub fleet_id: String,
@@ -43,15 +47,15 @@ impl ContractPipelineInput {
     pub fn result(
         &self,
         status: PipelineStatus,
-        hops: Vec<HopResult>,
-        gate: Option<GateDecision>,
+        hops: Vec<Hop>,
+        gate: Option<GateCommand>,
         next: Option<String>,
     ) -> ContractPipelineResult {
         ContractPipelineResult {
             workflow_id: self.workflow_id(),
             fleet_id: self.fleet_id.clone(),
             run_key: self.run_key.clone(),
-            stage: "draft".into(),
+            stage: PipelinePhase::Draft.as_str().into(),
             status,
             hops,
             gate,
@@ -60,41 +64,24 @@ impl ContractPipelineInput {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum GateDecisionKind {
-    Approve,
-    Reject,
-    Changes,
+/// State — pipeline phase (v1 only uses Draft → terminal).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PipelinePhase {
+    Draft,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GateDecision {
-    pub gate_id: String,
-    pub decision: GateDecisionKind,
-    pub actor: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub comment: Option<String>,
-}
-
-impl GateDecision {
-    pub fn normalize(mut self) -> Self {
-        self.gate_id = match self.gate_id.as_str() {
-            "4" | "human.review_drafts" | "review_drafts" => REVIEW_DRAFTS.into(),
-            other => other.to_string(),
-        };
-        self
+impl PipelinePhase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+        }
     }
-}
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HopResult {
-    pub hop_id: String,
-    pub skill: String,
-    pub target_agent: String,
-    pub status: String,
-    #[serde(default)]
-    pub artifact: Value,
+    pub fn sequence_on(self) -> &'static str {
+        match self {
+            Self::Draft => CONTRACT_PIPELINE_DRAFT,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -105,6 +92,80 @@ pub enum PipelineStatus {
     TimedOut,
 }
 
+/// Command — human gate decision (Temporal signal payload).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GateCommand {
+    pub gate_id: String,
+    pub decision: GateDecisionKind,
+    pub actor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+}
+
+/// Alias kept for Temporal signal name / CLI compatibility.
+pub type GateDecision = GateCommand;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum GateDecisionKind {
+    Approve,
+    Reject,
+    Changes,
+}
+
+impl GateCommand {
+    pub fn normalize(mut self) -> Self {
+        self.gate_id = match self.gate_id.as_str() {
+            "4" | "human.review_drafts" | "review_drafts" => REVIEW_DRAFTS.into(),
+            other => other.to_string(),
+        };
+        self
+    }
+}
+
+/// Strategy — what the saga does after a gate command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateStrategy {
+    Complete { next: Option<String> },
+    Reject,
+    RedoDraft { comment: String },
+    Unauthorized,
+}
+
+impl GateCommand {
+    /// Strategy pattern: map decision (+ fleet ACL) → saga action.
+    pub fn strategy(&self, fleet: &Fleet, stage_next: Option<String>) -> GateStrategy {
+        if !fleet.allows_speaker(&self.actor) {
+            return GateStrategy::Unauthorized;
+        }
+        match self.decision {
+            GateDecisionKind::Approve => GateStrategy::Complete {
+                next: stage_next.or_else(|| Some("contract.pipeline.negotiate".into())),
+            },
+            GateDecisionKind::Reject => GateStrategy::Reject,
+            GateDecisionKind::Changes => GateStrategy::RedoDraft {
+                comment: self
+                    .comment
+                    .clone()
+                    .unwrap_or_else(|| "changes requested".into()),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Hop {
+    pub hop_id: String,
+    pub skill: String,
+    pub target_agent: String,
+    pub status: String,
+    #[serde(default)]
+    pub artifact: Value,
+}
+
+/// Alias for older call sites / JSON.
+pub type HopResult = Hop;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContractPipelineResult {
     pub workflow_id: String,
@@ -112,21 +173,24 @@ pub struct ContractPipelineResult {
     pub run_key: String,
     pub stage: String,
     pub status: PipelineStatus,
-    pub hops: Vec<HopResult>,
+    pub hops: Vec<Hop>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gate: Option<GateDecision>,
+    pub gate: Option<GateCommand>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
 }
 
+/// Fleet aggregate (roster) — speakers approve gates; systems are invoked.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FleetSnapshot {
+pub struct Fleet {
     pub id: String,
     pub speakers: Vec<String>,
     pub systems: Vec<String>,
 }
 
-impl FleetSnapshot {
+pub type FleetSnapshot = Fleet;
+
+impl Fleet {
     pub fn from_json(fleet_id: &str, body: &Value) -> anyhow::Result<Self> {
         let id = body
             .get("id")
@@ -181,7 +245,7 @@ pub struct SequenceStageResult {
     pub next: Option<String>,
     pub dry_run: bool,
     pub awaiting_human: Option<String>,
-    pub hops: Vec<HopResult>,
+    pub hops: Vec<Hop>,
     pub ok: bool,
 }
 
@@ -194,12 +258,12 @@ impl SequenceStageResult {
             .or_else(|| task.get("hops").map(|_| task.clone()))
             .unwrap_or_else(|| task.clone());
 
-        let hops: Vec<HopResult> = stage
+        let hops: Vec<Hop> = stage
             .get("hops")
             .and_then(|v| v.as_array())
             .into_iter()
             .flatten()
-            .map(|h| HopResult {
+            .map(|h| Hop {
                 hop_id: h.get("id").and_then(|v| v.as_str()).unwrap_or("").into(),
                 skill: h.get("skill").and_then(|v| v.as_str()).unwrap_or("").into(),
                 target_agent: h
@@ -233,18 +297,47 @@ mod tests {
     #[test]
     fn fleet_requires_orchestrator() {
         let body = json!({"agents":[{"id":"agent-a","role":"agent"}]});
-        assert!(FleetSnapshot::from_json("x", &body).is_err());
+        assert!(Fleet::from_json("x", &body).is_err());
     }
 
     #[test]
-    fn gate_aliases() {
-        let g = GateDecision {
+    fn gate_strategy_approve_and_redo() {
+        let fleet = Fleet {
+            id: "procurement".into(),
+            speakers: vec!["agent-a".into()],
+            systems: vec!["procurement-orchestrator".into()],
+        };
+        let approve = GateCommand {
             gate_id: "4".into(),
             decision: GateDecisionKind::Approve,
             actor: "agent-a".into(),
             comment: None,
         }
         .normalize();
-        assert_eq!(g.gate_id, REVIEW_DRAFTS);
+        assert!(matches!(
+            approve.strategy(&fleet, None),
+            GateStrategy::Complete { .. }
+        ));
+
+        let changes = GateCommand {
+            gate_id: REVIEW_DRAFTS.into(),
+            decision: GateDecisionKind::Changes,
+            actor: "agent-a".into(),
+            comment: Some("fix dpa".into()),
+        };
+        assert_eq!(
+            changes.strategy(&fleet, None),
+            GateStrategy::RedoDraft {
+                comment: "fix dpa".into()
+            }
+        );
+
+        let stranger = GateCommand {
+            gate_id: REVIEW_DRAFTS.into(),
+            decision: GateDecisionKind::Approve,
+            actor: "nobody".into(),
+            comment: None,
+        };
+        assert_eq!(stranger.strategy(&fleet, None), GateStrategy::Unauthorized);
     }
 }

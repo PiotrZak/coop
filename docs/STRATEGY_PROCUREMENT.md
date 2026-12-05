@@ -284,6 +284,8 @@ Catalog reference: [Software design pattern](https://en.wikipedia.org/wiki/Softw
 
 **Rule of thumb:** if a pattern doesn’t protect a bounded-context boundary or a human gate, skip it.
 
+**Implementation:** `crates/coop-temporal` mirrors this — `domain` (Command / State / Strategy), `saga` (Saga + Template Method), `ports`/`adapters` (Adapter), Temporal `workflows` as process manager.
+
 ---
 
 ## Doc map
