@@ -1,5 +1,6 @@
 # TODO — Coop × procurement architecture
 
+**Parent (business operate):** [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md)  
 Intent / session notes. Spine: [ARCHITECTURE.md](./ARCHITECTURE.md).  
 No RFQ/INS payloads in Coop; Fleet is roster only; contract counterparties stay in Lindle.
 

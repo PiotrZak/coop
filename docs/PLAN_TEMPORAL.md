@@ -1,19 +1,64 @@
 # Plan — Temporal for procurement sequence + human gates
 
-**Status:** not implemented  
-**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)
+**Parent (business operate):** [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md)  
+**Status:** v1 scaffold in [`crates/coop-temporal/`](../crates/coop-temporal/) (Rust ContractPipeline draft)  
+**Workflows:** **exactly 2** — same as [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) journeys  
+**v1 scope:** **one workflow** — Contract pipeline (draft stage first)  
+**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)  
+**Sequence source of truth:** [`journey.rs`](../crates/coop-application/src/journey.rs)
 
 ## Why Temporal here
 
-In-hub `procurement.sequence` is enough for demos (`dry_run`, `on` events + gates). Production contract pipeline needs:
+In-hub `procurement.sequence` is enough for demos. Production needs the **same two journeys**, durable:
 
-- Multi-day waits (legal / signature) without holding process memory
+- Multi-day waits on human gates without holding process memory
 - Durable history of who approved which gate
 - Retries when Lindle/MAS/Coop is briefly down
 - Timers (remind, escalate, timeout)
 - Clear split: **workflow** vs **agent brains** (LangGraph)
 
-Temporal owns *when* hops and gates run. Coop stays auth + route. LangGraph (if any) runs inside hop backends — see [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md).
+Temporal owns *when* hops and gates run. Coop stays auth + route.
+
+**Rule:** Two Temporal workflows ↔ two TODO journeys. Contract pipeline stages (`draft` / `negotiate` / `close`) are **phases inside one workflow**, not three workflows.
+
+**Reuse Coop — do not fork hop tables:** Temporal activities call existing Coop APIs:
+
+- `GET /fleets/{fleetId}` — roster (speakers approve gates; systems include `procurement-orchestrator`)
+- `message/send` → `procurement.sequence` + `on` — hop tables from [`journey.rs`](../crates/coop-application/src/journey.rs)
+
+Temporal owns durable *when* (gates / retries); Coop owns *what* hops run.
+
+## Two workflows (match TODO)
+
+| # | Temporal workflow | TODO journey | `on` / stages |
+|---|-------------------|--------------|---------------|
+| 1 | **ContractPipeline** | Contract pipeline (Stage 02) | `draft` → `negotiate` → `close` (three stages, one run) |
+| 2 | **CapabilityJourney** | Capability journey | `capability.journey` (one stage) |
+
+```text
+1. ContractPipeline   (Temporal workflow #1)
+     draft      → request → draft → dpa → «human.review_drafts»
+     negotiate  → negotiate.execute → lindle.negotiate → «human.approve_terms»
+     close      → vote → vote → «human.legal_approval» → «human.signature»
+
+2. CapabilityJourney  (Temporal workflow #2)
+     capability.journey → discover → analyze → decide → negotiate → act → audit
+```
+
+Demos still call `procurement.sequence` with the same `on` values; Temporal does not invent a third choreography.
+
+## v1 — ContractPipeline only (draft stage)
+
+Ship **workflow #1**, and only the **draft** stage first. Negotiate/close phases and CapabilityJourney stay on the in-hub sequencer until draft + gate are proven.
+
+```text
+ContractPipeline (v1)
+  draft → request → draft → dpa → «human.review_drafts»   ← Temporal
+  negotiate / close                                       ← later, same workflow
+CapabilityJourney                                         ← later (workflow #2)
+```
+
+**Done for v1 when:** draft hops run as Temporal activities, gate awaits a signal, worker restart mid-wait does not lose the run.
 
 ## Architecture
 
@@ -23,125 +68,171 @@ Temporal owns *when* hops and gates run. Coop stays auth + route. LangGraph (if 
 └─────────────┘                    │ (peer or sidecar)│
                                    └────────┬─────────┘
                         GET /fleets/{id}     │  resolve roster
-                        message/send        │  activities
+                        message/send         │  activities = hops
                                             ▼
                                    ┌──────────────────┐
                                    │ coop-gateway     │
                                    │ AuthN/Z + fleets │
                                    └────────┬─────────┘
-                           ┌────────────────┼────────────────┐
-                           ▼                ▼                ▼
-                    agents-http           mas      (fleet system agents)
+                           ┌────────────────┴────────────────┐
+                           ▼                                 ▼
+                     agents-http                            mas
+                     (draft / later)                   (later stages)
 ```
 
 **Do not** embed the Temporal SDK inside `coop-gateway`. Worker authenticates to Coop like any other principal (Service/Operator).
 
 ## Starting a fleet
 
-Temporal is the **starter** of a fleet run: it loads the fleet roster from Coop, then drives the **contract pipeline** (and later **capability journey**) by calling system agents; speaking agents (`role: agent`) are the principals that approve gates.
-
 | Step | What Temporal does |
 |------|--------------------|
-| 1 | Receive start: `{ fleetId, contractId, dataPackage, … }` |
-| 2 | `GET /fleets/{fleetId}` (or cached `COOP_FLEETS_JSON`) — require fleet exists |
-| 3 | Bind workflow: speakers = `role: agent`, tools = `role: system` (`agents-http`, `mas`, …) |
-| 4 | Run activities as Coop `message/send` to **system** targets; gate signals attributed to **agent** members |
-| 5 | Workflow id includes fleet: `proc:{fleetId}:{contractId}` |
+| 1 | Receive start: `{ fleetId, workflow: ContractPipeline\|CapabilityJourney, contractId?, data, … }` |
+| 2 | `GET /fleets/{fleetId}` — require fleet exists |
+| 3 | Bind: speakers = `role: agent`, tools = `role: system` |
+| 4 | Activities = Coop `message/send` (one hop = one activity); gates = signals from fleet **agents** |
+| 5 | Workflow id: `proc:{fleetId}:contract:{runKey}` or `proc:{fleetId}:capability:{runKey}` |
 
 ```text
-Temporal.start(fleetId="procurement", contractId="ctr:…")
+Temporal.start(ContractPipeline, fleetId="procurement", contractId="ctr:…", data={…})
   → Coop GET /fleets/procurement
-  → activities → agents-http / mas / procurement.sequence
-  ← signals from agent-a / agent-b (fleet agents) at human gates
+  → draft activities → agents-http
+  ← signal human.review_drafts
+  → (v1 stop) later: continue negotiate → close in the same workflow
 ```
 
 Fleet stays a **roster**; Temporal owns durable *when*. Counterparties A/B stay on **contract** payloads only ([FLEET.md](./FLEET.md)).
 
-Suggested Coop peer skills (optional):
+Suggested Coop peer skills (optional, after T3):
 
 | Skill | Meaning |
 |-------|---------|
-| `fleet.start` | Start Temporal workflow for `fleetId` + contract/data |
+| `fleet.start` | Start ContractPipeline or CapabilityJourney for `fleetId` + data |
 | `fleet.signal` | Forward gate decision (actor must be a fleet `agent`) |
 | `fleet.status` | Query workflow for fleet run |
 
-## Workflow shape
+---
 
-**Workflow id:** `proc:{fleetId}:{contractId}`  
-**Task queue:** `procurement` (or env-configurable)
+## Workflow 1 — ContractPipeline
 
-### Phases (map to `contract.pipeline.*`)
+**Workflow id:** `proc:{fleetId}:contract:{runKey}`  
+**Task queue:** `procurement`
+
+One Temporal workflow; three stages matching TODO / `journey.rs` `next_event` chain.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Drafting
-  Drafting --> AwaitReviewDrafts: MSA+DPA ok
-  AwaitReviewDrafts --> Negotiating: signal review_drafts approved
-  AwaitReviewDrafts --> Rejected: signal rejected
-  Negotiating --> AwaitApproveTerms: negotiate hops ok
-  AwaitApproveTerms --> RiskCompliance: signal approve_terms
-  RiskCompliance --> AwaitLegal: vote hops ok
-  AwaitLegal --> AwaitSignature: signal legal
-  AwaitSignature --> Completed: signal signature
+  [*] --> Draft
+  Draft --> AwaitReviewDrafts: hops ok
+  AwaitReviewDrafts --> Negotiate: approve
+  AwaitReviewDrafts --> Rejected: reject
+  AwaitReviewDrafts --> Draft: changes
+  Negotiate --> AwaitApproveTerms: hops ok
+  AwaitApproveTerms --> Close: approve
+  AwaitApproveTerms --> Rejected: reject
+  Close --> AwaitLegal: votes ok
+  AwaitLegal --> AwaitSignature: legal
+  AwaitSignature --> Completed: signature
   AwaitReviewDrafts --> TimedOut: timer
   AwaitApproveTerms --> TimedOut: timer
   AwaitLegal --> TimedOut: timer
   AwaitSignature --> TimedOut: timer
 ```
 
-| Phase | Activities (Coop skills) | Then |
-|-------|--------------------------|------|
-| Drafting | `contract.request` → `contract.draft` → `contract.dpa` | await `review_drafts` |
-| Negotiating | `negotiate.execute` → `lindle.negotiate` | await `approve_terms` |
-| RiskCompliance | `vote` (risk) → `vote` (compliance) | await `legal` |
-| Closing | (optional persist / `feedback.execute`) | await `signature` → complete |
+### Stage: draft (`on: contract.pipeline.draft`) — **v1**
 
-Prefer **one skill per activity** so retries and gate boundaries stay clear. Demos may use in-hub `procurement.sequence` with `on: contract.pipeline.draft|negotiate|close` from [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) / [`journey.rs`](../crates/coop-application/src/journey.rs).
+| Hop id | `target_agent` | Skill | Notes |
+|--------|----------------|-------|-------|
+| `1` | `agents-http` | `contract.request` | activity |
+| `2` | `agents-http` | `contract.draft` | activity |
+| `3` | `agents-http` | `contract.dpa` | activity |
+| `4` | `human` | `human.review_drafts` | **gate** |
+
+```json
+{
+  "on": "contract.pipeline.draft",
+  "data": {
+    "recordCount": 50000,
+    "dataBytes": 12000000,
+    "dataCategories": ["commercial", "contact"],
+    "counterpartyA": "BuyerCo",
+    "counterpartyB": "VendorCo",
+    "purpose": "Pilot spend analytics"
+  }
+}
+```
+
+v1: on approve, workflow may complete or pause with `next` recorded — **do not implement negotiate/close activities yet**. Same workflow type gains those stages later.
+
+### Stage: negotiate (`on: contract.pipeline.negotiate`) — later
+
+| Hop id | `target_agent` | Skill | Notes |
+|--------|----------------|-------|-------|
+| `1` | `mas` | `negotiate.execute` | activity |
+| `2` | `agents-http` | `lindle.negotiate` | activity |
+| `3` | `human` | `human.approve_terms` | **gate** |
+
+### Stage: close (`on: contract.pipeline.close`) — later
+
+| Hop id | `target_agent` | Skill | Notes |
+|--------|----------------|-------|-------|
+| `1` | `mas` | `vote` | risk |
+| `2` | `mas` | `vote` | compliance |
+| `3` | `human` | `human.legal_approval` | **gate** |
+| `4` | `human` | `human.signature` | **gate** → complete |
+
+---
+
+## Workflow 2 — CapabilityJourney (later)
+
+**Workflow id:** `proc:{fleetId}:capability:{runKey}`
+
+Same hop table as TODO / `capability.journey`:
+
+| Hop id | `target_agent` | Skill |
+|--------|----------------|-------|
+| `1.discover` | `mas` | `clutch.read` |
+| `2.analyze.investigate` | `agents-http` | `investigate.execute` |
+| `2.analyze.correlate` | `agents-http` | `correlate.execute` |
+| `2.analyze.finance` | `mas` | `finance.read` |
+| `3.decide` | `mas` | `vote` |
+| `4.negotiate.mas` | `mas` | `negotiate.execute` |
+| `4.negotiate.lindle` | `agents-http` | `lindle.negotiate` |
+| `5.act.contract_request` | `agents-http` | `contract.request` |
+| `6.audit.runs` | `agents-http` | `runs.read` |
+
+After act, production may **start ContractPipeline** (workflow #1) for the same fleet — still only two workflow types.
+
+---
 
 ## Human gates
 
-| Gate id | After | Signal name | Payload (min) |
-|---------|-------|-------------|-----------------|
-| `review_drafts` | MSA + DPA | `GateDecision` | `{ gateId, decision: approve\|reject\|changes, actor, comment? }` |
-| `approve_terms` | negotiate | same | same + optional amended terms ref |
-| `legal` | risk + compliance | same | same |
-| `signature` | legal | same | same + external e-sign id optional |
+Gate skills match `journey.rs`:
 
-**Rules:**
+| Gate skill | Workflow / stage | In v1? |
+|------------|------------------|--------|
+| `human.review_drafts` | ContractPipeline / draft | **yes** |
+| `human.approve_terms` | ContractPipeline / negotiate | later |
+| `human.legal_approval` | ContractPipeline / close | later |
+| `human.signature` | ContractPipeline / close | later |
 
-- Workflow uses `Workflow.await` / signal (or Update) — no polling Coop
-- Reject → workflow fails or enters `ChangesRequested` (re-run draft activities)
-- `changes` on `review_drafts` → back to Drafting with comment in next activity input
+Signal: `GateDecision` `{ gateId, decision: approve\|reject\|changes, actor, comment? }`.
 
-### Timers (defaults — tune later)
+**Rules:** await signal (no polling Coop); `reject` → Rejected; `changes` on review → re-run draft hops; `approve` advances stage (v1: end or record next).
 
-| Gate | Remind | Escalate | Timeout |
-|------|--------|----------|---------|
-| `review_drafts` | 2d | 5d (notify Operator) | 14d → `TimedOut` |
-| `approve_terms` | 1d | 3d | 7d |
-| `legal` | 3d | 7d | 21d |
-| `signature` | 2d | 5d | 14d |
+### Timer (v1)
 
-Escalate activity: Coop `message/send` with skill `vote` or a notify peer — keep opaque.
+| Gate skill | Remind | Escalate | Timeout |
+|------------|--------|----------|---------|
+| `human.review_drafts` | 2d | 5d | 14d → `TimedOut` |
+
+---
 
 ## Coop integration
 
 ### Auth
 
-- Worker principal: Service role, scopes for `contract.*`, `lindle.negotiate`, `negotiate.execute`, `vote`, `feedback.execute`
+- Worker principal: Service role; v1 scopes = `contract.request`, `contract.draft`, `contract.dpa`
 - Pass `tenant_id` through every activity body; never reuse speaker secrets inside Temporal
-
-### Optional peer on Coop
-
-Register `temporal-procurement` via `COOP_PEERS_JSON` **or** LocalOrchestrator-style thin adapter later:
-
-| Skill | Meaning |
-|-------|---------|
-| `fleet.start` | Start workflow for fleet + data package |
-| `fleet.signal` | Forward `GateDecision` (fleet agent actor) |
-| `fleet.status` | Query workflow status / pending gate |
-
-Until that peer exists, start/signal via Temporal CLI/UI or a small HTTP sidecar.
 
 ### Activity I/O sketch
 
@@ -160,40 +251,61 @@ Until that peer exists, start/signal via Temporal CLI/UI or a small HTTP sidecar
 }
 ```
 
-Activity result = Coop task artifact JSON (store `draftBody` / `contractId` in workflow state for later hops).
+Activity result = Coop task artifact JSON (store `draftBody` / `contractId` in workflow state).
 
-## Implementation steps
+## Implementation steps (v1)
 
 | Step | Do | Done when |
 |------|----|-----------|
-| T1 | Worker + Temporal SDK; start takes `fleetId`; id `proc:{fleetId}:{contractId}` | Can start from fleet roster |
-| T2 | Load fleet from Coop; activities → **system** members; one skill per activity | Drafting completes against Lindle |
-| T3 | Gate signals from **agent** members; reject / changes | Approve moves phase; reject in history |
-| T4 | Remind / escalate / timeout timers | Timeout → `TimedOut` with audit |
-| T5 | Optional Coop skills `fleet.start` / `fleet.signal` / `fleet.status` | Hub can start a fleet run without Temporal UI |
-| T6 | Production contract pipeline = Temporal + fleet; in-hub `procurement.sequence` for demos | Durable Stage 02 live |
+| T1 | Docker compose: Temporal + UI + DB + worker; start **ContractPipeline** | ✅ `crates/coop-temporal/` (Rust) + dry-run |
+| T2 | Draft-stage activities (hops 1–3) via Coop `/a2a` | Dry-run ✅; live Lindle still TODO |
+| T3 | Gate `human.review_drafts`; reject / changes / approve | ✅ `GateDecision` signal; restart mid-wait TODO |
+| T4 | Remind / escalate / timeout on that gate | Timeout → `TimedOut` |
+| T5 | Optional `fleet.start` / `fleet.signal` / `fleet.status` | Hub can start without Temporal UI |
 
-## Repo / layout (suggested)
+**Later:** negotiate + close phases in the **same** ContractPipeline workflow; then CapabilityJourney as workflow #2.
+
+## Repo / layout
 
 ```text
-(temporal-procurement)/   # new small service OR Lindle sibling — not inside coop crates
-  workflows/contract_pipeline.py|ts
-  activities/coop_a2a.py|ts
-  worker.py|ts
-coop/                     # unchanged except optional peer config docs
+crates/coop-temporal/          # Rust Temporal worker (workspace member)
+  src/workflows.rs             # ContractPipeline (draft first)
+  src/activities.rs            # Coop /a2a hops
+  src/bin/worker.rs|start.rs|signal.rs
+  Dockerfile
+  docker-compose.yml
 ```
 
-Language: TypeScript or Python both fine; match whatever the team already runs for workers.
+Language: **Rust** (`temporalio-sdk`) — same workspace as Coop. CapabilityJourney comes later in the same crate.
 
-## Non-goals
+## Docker
 
-- No Temporal inside `coop-domain` / `coop-gateway`
-- No procurement domain types in Coop (still opaque skills + JSON)
-- No replacing LangGraph — Temporal does not draft clauses
-- No auto e-sign integration in v1 (signature gate = human signal only)
+Sibling stack, not inside `coop-gateway` image:
 
-## Done when
+| Service | Role |
+|---------|------|
+| `temporal` | Official server |
+| `temporal-ui` | Web UI |
+| `postgresql` | Persistence |
+| `worker` | `coop-temporal-worker` → Coop `/a2a` |
 
-1. One pilot contract survives worker restart mid–`AwaitLegal`
-2. Gate decisions appear in Temporal history and optional Coop/Langfuse hop logs
-3. Demo path still works with in-hub `procurement.sequence` + `dry_run` without Temporal
+```text
+cd crates/coop-temporal && docker compose up --build
+  temporal + ui + db
+  coop-temporal-worker  ──message/send──►  coop-gateway (:7090)
+```
+
+## Non-goals (v1)
+
+- No fourth/fifth Temporal workflow — only the two TODO journeys
+- No separate Temporal workflow per `contract.pipeline.*` `on` event
+- No Temporal inside `coop-gateway`
+- No CapabilityJourney until ContractPipeline draft works
+- No procurement domain types in Coop
+
+## Done when (v1)
+
+1. ContractPipeline draft run survives worker restart mid–`AwaitReviewDrafts`
+2. Gate decisions appear in Temporal history
+3. Demos still work with in-hub `procurement.sequence` + `dry_run`
+4. Draft hop table matches `journey.rs` `contract_pipeline_draft()`
