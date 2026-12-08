@@ -88,8 +88,8 @@ CapabilityJourney                                         ← later (workflow #2
 |------|--------------------|
 | 1 | Receive start: `{ fleetId, workflow: ContractPipeline\|CapabilityJourney, contractId?, data, … }` |
 | 2 | `GET /fleets/{fleetId}` — require fleet exists |
-| 3 | Bind: speakers = `role: agent`, tools = `role: system` |
-| 4 | Activities = Coop `message/send` (one hop = one activity); gates = signals from fleet **agents** |
+| 3 | Bind: roster **membership** = gate ACL; `system` (and legacy `agent`) ids are members / invocable |
+| 4 | Activities = Coop `message/send` (stage + `idempotencyKey`); gates = signals from fleet **members**; wait uses `pending_gate` + `GATE_TIMEOUT` |
 | 5 | Workflow id: `proc:{fleetId}:contract:{runKey}` or `proc:{fleetId}:capability:{runKey}` |
 
 ```text
@@ -147,19 +147,39 @@ stateDiagram-v2
 | `3` | `agents-http` | `contract.dpa` | activity |
 | `4` | `human` | `human.review_drafts` | **gate** |
 
+### ContractPipeline **input** (company-aware)
+
+Start payload is [`ContractPipelineInput`](../crates/coop-temporal/src/domain.rs). The highlighted company surface is **`package`** (`DraftPackage`); identity selects the pilot.
+
+| Field | Role |
+|-------|------|
+| `fleet_id` | Roster + workflow id (`proc:{fleetId}:contract:{runKey}`) |
+| `company` | Pilot key for package defaults (defaults to `fleet_id`) |
+| `tenant_id` / `contract_id` | Lindle isolation + deal id |
+| **`package`** | Counterparties, purpose, volume, categories + `extra` map for company-specific keys |
+| `data` | Optional raw overrides merged on top of `package` |
+
 ```json
 {
-  "on": "contract.pipeline.draft",
-  "data": {
-    "recordCount": 50000,
-    "dataBytes": 12000000,
-    "dataCategories": ["commercial", "contact"],
-    "counterpartyA": "BuyerCo",
-    "counterpartyB": "VendorCo",
+  "fleet_id": "procurement",
+  "run_key": "ctr:demo-1",
+  "company": "procurement",
+  "tenant_id": "tenant-a",
+  "contract_id": "ctr:demo-1",
+  "package": {
+    "record_count": 50000,
+    "data_bytes": 12000000,
+    "data_categories": ["commercial", "contact"],
+    "counterparty_a": "BuyerCo",
+    "counterparty_b": "VendorCo",
     "purpose": "Pilot spend analytics"
   }
 }
 ```
+
+`DraftPackage::for_company(company)` supplies defaults per pilot; put company-only fields in `package` extras (flattened) without forking the workflow. Hop body after `stage_data()` uses camelCase (`counterpartyA`, …) for Lindle.
+
+CLI: `coop-temporal-start --fleet … --company …` (or `COOP_COMPANY`).
 
 v1: on approve, workflow may complete or pause with `next` recorded — **do not implement negotiate/close activities yet**. Same workflow type gains those stages later.
 

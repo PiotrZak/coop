@@ -1,21 +1,38 @@
 # Prefer iam_member over iam_binding so we do not clobber other role members.
-# No google_service_account_key here — create / rotate keys out-of-band and store
-# only in GitHub Actions secret GCP_SA_KEY (never in git or tfvars).
+# Mirrors Lindle Terraform/API/iam_permissions.tf (run.developer, not run.admin).
+
+locals {
+  github_sa_email  = var.create_github_sa ? google_service_account.github_sa[0].email : var.github_sa_email
+  github_sa_member = "serviceAccount:${local.github_sa_email}"
+}
+
+check "github_sa_configured" {
+  assert {
+    condition     = local.github_sa_email != ""
+    error_message = "Set github_sa_email or create_github_sa = true"
+  }
+}
 
 resource "google_project_iam_member" "cloudrun_deployer" {
   project = var.project_id
   role    = "roles/run.developer"
-  member  = "serviceAccount:${var.github_sa_email}"
+  member  = local.github_sa_member
 }
 
 resource "google_project_iam_member" "cloudrun_sa_user" {
   project = var.project_id
   role    = "roles/iam.serviceAccountUser"
-  member  = "serviceAccount:${var.github_sa_email}"
+  member  = local.github_sa_member
 }
 
 resource "google_project_iam_member" "artifact_registry_writer" {
   project = var.project_id
   role    = "roles/artifactregistry.writer"
-  member  = "serviceAccount:${var.github_sa_email}"
+  member  = local.github_sa_member
+}
+
+resource "google_project_iam_member" "secretmanager_accessor" {
+  project = var.project_id
+  role    = "roles/secretmanager.secretAccessor"
+  member  = local.github_sa_member
 }

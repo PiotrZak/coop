@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 RUN_KEY="${1:-ctr:demo-$(date +%s)}"
+# Matches coop_temporal::COOP_FLEET_ID in code
 WORKFLOW_ID="proc:procurement:contract:${RUN_KEY}"
 export TEMPORAL_ADDRESS="${TEMPORAL_ADDRESS:-localhost:7233}"
 

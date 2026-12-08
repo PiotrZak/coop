@@ -1,9 +1,35 @@
 # Copy to terraform.tfvars (gitignored) and fill YOUR values.
 # Do not paste Lindle / Cognispace secrets or project IDs unless intentional.
 
-project_id       = "your-gcp-project-id"
-region           = "europe-central2"
-gar_location     = "europe-central2"
-service_name     = "coop-a2a"
-image_tag        = "placeholder"
-github_sa_email  = "github-actions-deployer@your-gcp-project-id.iam.gserviceaccount.com"
+project_id   = "your-gcp-project-id"
+region       = "europe-central2"
+gar_location = "europe-central2"
+service_name = "coop-a2a"
+image_tag    = "placeholder"
+
+# Deployer SA: either create via Terraform…
+# create_github_sa = true
+# …or point at an existing SA email (required when create_github_sa=false):
+github_sa_email = "github-actions-deployer@your-gcp-project-id.iam.gserviceaccount.com"
+
+create_run_runtime_sa = true
+allow_unauthenticated = true
+
+# Lindle Backend.Agents (or other) upstream for the gateway
+# agents_service_url = "https://lindle-backend-agents-xxxxx.run.app"
+# agents_internal_secret_id = "agents-internal-secret"
+
+# Optional MAS / MCP
+# mas_base_url = "https://…"
+# mas_secret_id = "mas-secret"
+# mcp_url = "https://…/mcp"
+# mcp_server_secret_id = "mcp-server-secret"
+
+# Temporal worker on Cloud Run (Temporal Cloud — not local compose Postgres)
+# deploy_temporal_worker    = true
+# temporal_worker_image_tag = "placeholder"
+# temporal_address          = "your-namespace.account.tmprl.cloud:7233"
+# temporal_namespace        = "your-namespace"
+# temporal_task_queue       = "procurement"
+# coop_api_key_secret       = "coop-api-key"
+# coop_dry_run              = "0"

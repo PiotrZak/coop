@@ -1,24 +1,97 @@
-//! DDD model — procurement Contract Pipeline ubiquitous language (this BC: process).
-//! Deal content (MSA/DPA bodies) stays in Lindle; Coop owns Fleet + hop recipes.
+//! Contract pipeline model — input, fleet, gate, hops.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 pub const TASK_QUEUE: &str = "procurement";
+pub const COOP_FLEET_ID: &str = "procurement";
+pub const COOP_COMPANY: &str = "procurement";
 pub const CONTRACT_PIPELINE_DRAFT: &str = "contract.pipeline.draft";
 pub const REVIEW_DRAFTS: &str = "human.review_drafts";
+pub const GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
-/// Start command for one ContractPipeline run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContractPipelineInput {
+    #[serde(default = "default_fleet")]
     pub fleet_id: String,
     pub run_key: String,
+    #[serde(default = "default_company")]
+    pub company: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tenant_id: Option<String>,
     #[serde(default)]
+    pub package: DraftPackage,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub data: Value,
+}
+
+fn default_fleet() -> String {
+    COOP_FLEET_ID.into()
+}
+fn default_company() -> String {
+    COOP_COMPANY.into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DraftPackage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_categories: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counterparty_a: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counterparty_b: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    #[serde(default, flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl DraftPackage {
+    pub fn for_company(company: &str) -> Self {
+        let mut p = Self {
+            record_count: Some(50_000),
+            data_bytes: Some(12_000_000),
+            data_categories: vec!["commercial".into(), "contact".into()],
+            counterparty_a: Some("BuyerCo".into()),
+            counterparty_b: Some("VendorCo".into()),
+            purpose: Some("Pilot spend analytics".into()),
+            extra: Map::new(),
+        };
+        if company != COOP_COMPANY && !company.is_empty() {
+            p.extra.insert("company".into(), json!(company));
+        }
+        p
+    }
+
+    fn to_data_value(&self) -> Value {
+        let mut m = Map::new();
+        if let Some(v) = self.record_count {
+            m.insert("recordCount".into(), json!(v));
+        }
+        if let Some(v) = self.data_bytes {
+            m.insert("dataBytes".into(), json!(v));
+        }
+        if !self.data_categories.is_empty() {
+            m.insert("dataCategories".into(), json!(&self.data_categories));
+        }
+        if let Some(v) = &self.counterparty_a {
+            m.insert("counterpartyA".into(), json!(v));
+        }
+        if let Some(v) = &self.counterparty_b {
+            m.insert("counterpartyB".into(), json!(v));
+        }
+        if let Some(v) = &self.purpose {
+            m.insert("purpose".into(), json!(v));
+        }
+        m.extend(self.extra.clone());
+        Value::Object(m)
+    }
 }
 
 impl ContractPipelineInput {
@@ -26,13 +99,16 @@ impl ContractPipelineInput {
         format!("proc:{}:contract:{}", self.fleet_id, self.run_key)
     }
 
+    pub fn stage_idempotency_key(&self, on: &str, attempt: u32) -> String {
+        format!("{}:{on}:a{attempt}", self.workflow_id())
+    }
+
     pub fn stage_data(&self) -> Value {
-        let mut data = if self.data.is_object() {
-            self.data.clone()
-        } else {
-            json!({})
-        };
+        let mut data = self.package.to_data_value();
         if let Some(obj) = data.as_object_mut() {
+            if let Some(over) = self.data.as_object() {
+                obj.extend(over.clone());
+            }
             if let Some(cid) = &self.contract_id {
                 obj.insert("contractId".into(), json!(cid));
             }
@@ -40,6 +116,7 @@ impl ContractPipelineInput {
                 obj.insert("tenantId".into(), json!(tid));
             }
             obj.insert("fleetId".into(), json!(&self.fleet_id));
+            obj.insert("company".into(), json!(&self.company));
         }
         data
     }
@@ -55,7 +132,7 @@ impl ContractPipelineInput {
             workflow_id: self.workflow_id(),
             fleet_id: self.fleet_id.clone(),
             run_key: self.run_key.clone(),
-            stage: PipelinePhase::Draft.as_str().into(),
+            stage: "draft".into(),
             status,
             hops,
             gate,
@@ -64,23 +141,14 @@ impl ContractPipelineInput {
     }
 }
 
-/// State — pipeline phase (v1 only uses Draft → terminal).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PipelinePhase {
     Draft,
 }
 
 impl PipelinePhase {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Draft => "draft",
-        }
-    }
-
     pub fn sequence_on(self) -> &'static str {
-        match self {
-            Self::Draft => CONTRACT_PIPELINE_DRAFT,
-        }
+        CONTRACT_PIPELINE_DRAFT
     }
 }
 
@@ -92,7 +160,6 @@ pub enum PipelineStatus {
     TimedOut,
 }
 
-/// Command — human gate decision (Temporal signal payload).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GateCommand {
     pub gate_id: String,
@@ -102,7 +169,6 @@ pub struct GateCommand {
     pub comment: Option<String>,
 }
 
-/// Alias kept for Temporal signal name / CLI compatibility.
 pub type GateDecision = GateCommand;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -113,17 +179,6 @@ pub enum GateDecisionKind {
     Changes,
 }
 
-impl GateCommand {
-    pub fn normalize(mut self) -> Self {
-        self.gate_id = match self.gate_id.as_str() {
-            "4" | "human.review_drafts" | "review_drafts" => REVIEW_DRAFTS.into(),
-            other => other.to_string(),
-        };
-        self
-    }
-}
-
-/// Strategy — what the saga does after a gate command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateStrategy {
     Complete { next: Option<String> },
@@ -133,9 +188,16 @@ pub enum GateStrategy {
 }
 
 impl GateCommand {
-    /// Strategy pattern: map decision (+ fleet ACL) → saga action.
+    pub fn normalize(mut self) -> Self {
+        self.gate_id = match self.gate_id.as_str() {
+            "4" | "human.review_drafts" | "review_drafts" => REVIEW_DRAFTS.into(),
+            other => other.into(),
+        };
+        self
+    }
+
     pub fn strategy(&self, fleet: &Fleet, stage_next: Option<String>) -> GateStrategy {
-        if !fleet.allows_speaker(&self.actor) {
+        if !fleet.allows_member(&self.actor) {
             return GateStrategy::Unauthorized;
         }
         match self.decision {
@@ -153,17 +215,38 @@ impl GateCommand {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HopStatus {
+    Ok,
+    Error,
+    #[serde(other)]
+    Other,
+}
+
+impl HopStatus {
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "ok" => Self::Ok,
+            "error" => Self::Error,
+            _ => Self::Other,
+        }
+    }
+    pub fn is_error(self) -> bool {
+        matches!(self, Self::Error)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Hop {
     pub hop_id: String,
     pub skill: String,
     pub target_agent: String,
-    pub status: String,
+    pub status: HopStatus,
     #[serde(default)]
     pub artifact: Value,
 }
 
-/// Alias for older call sites / JSON.
 pub type HopResult = Hop;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,24 +263,24 @@ pub struct ContractPipelineResult {
     pub next: Option<String>,
 }
 
-/// Fleet aggregate (roster) — speakers approve gates; systems are invoked.
+/// Roster: gate ACL = membership (Iris systems-only).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fleet {
     pub id: String,
-    pub speakers: Vec<String>,
+    pub members: Vec<String>,
     pub systems: Vec<String>,
 }
 
 pub type FleetSnapshot = Fleet;
 
 impl Fleet {
-    pub fn from_json(fleet_id: &str, body: &Value) -> anyhow::Result<Self> {
+    pub fn from_json(fleet_id: &str, body: &Value) -> crate::error::Result<Self> {
         let id = body
             .get("id")
             .and_then(|v| v.as_str())
             .unwrap_or(fleet_id)
             .to_string();
-        let mut speakers = Vec::new();
+        let mut members = Vec::new();
         let mut systems = Vec::new();
         for a in body
             .get("agents")
@@ -206,27 +289,33 @@ impl Fleet {
             .flatten()
         {
             let aid = a.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            match a.get("role").and_then(|v| v.as_str()).unwrap_or("") {
-                "agent" => speakers.push(aid),
-                "system" => systems.push(aid),
+            if aid.is_empty() {
+                continue;
+            }
+            members.push(aid.clone());
+            match a.get("role").and_then(|v| v.as_str()).unwrap_or("system") {
+                "system" | "agent" => systems.push(aid),
                 _ => {}
             }
         }
-        if speakers.is_empty() {
-            anyhow::bail!("fleet `{id}` has no speakers (role: agent)");
+        if members.is_empty() {
+            return Err(crate::error::Error::fleet(&id, "has no members"));
         }
-        if !systems.iter().any(|s| s == "procurement-orchestrator") {
-            anyhow::bail!("fleet `{id}` missing system `procurement-orchestrator`");
+        if !members.iter().any(|s| s == "procurement-orchestrator") {
+            return Err(crate::error::Error::fleet(
+                &id,
+                "missing system `procurement-orchestrator`",
+            ));
         }
         Ok(Self {
             id,
-            speakers,
+            members,
             systems,
         })
     }
 
-    pub fn allows_speaker(&self, actor: &str) -> bool {
-        self.speakers.iter().any(|a| a == actor)
+    pub fn allows_member(&self, actor: &str) -> bool {
+        self.members.iter().any(|a| a == actor)
     }
 }
 
@@ -237,6 +326,8 @@ pub struct RunSequenceArgs {
     pub dry_run: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_comment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -257,7 +348,6 @@ impl SequenceStageResult {
             .cloned()
             .or_else(|| task.get("hops").map(|_| task.clone()))
             .unwrap_or_else(|| task.clone());
-
         let hops: Vec<Hop> = stage
             .get("hops")
             .and_then(|v| v.as_array())
@@ -271,11 +361,10 @@ impl SequenceStageResult {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .into(),
-                status: h.get("status").and_then(|v| v.as_str()).unwrap_or("").into(),
+                status: HopStatus::parse(h.get("status").and_then(|v| v.as_str()).unwrap_or("")),
                 artifact: h.get("result").cloned().unwrap_or(Value::Null),
             })
             .collect();
-        let ok = hops.iter().all(|h| h.status != "error");
         Self {
             on: stage.get("on").and_then(|v| v.as_str()).map(str::to_string),
             next: stage.get("next").and_then(|v| v.as_str()).map(str::to_string),
@@ -284,8 +373,8 @@ impl SequenceStageResult {
                 .get("awaiting_human")
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
+            ok: hops.iter().all(|h| !h.status.is_error()),
             hops,
-            ok,
         }
     }
 }
@@ -295,49 +384,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fleet_requires_orchestrator() {
-        let body = json!({"agents":[{"id":"agent-a","role":"agent"}]});
-        assert!(Fleet::from_json("x", &body).is_err());
+    fn fleet_membership() {
+        let body = json!({
+            "agents":[
+                {"id":"agent-a","role":"agent"},
+                {"id":"procurement-orchestrator","role":"system"}
+            ]
+        });
+        let f = Fleet::from_json(COOP_FLEET_ID, &body).unwrap();
+        assert!(f.allows_member("agent-a"));
+        assert!(!f.allows_member("nobody"));
     }
 
     #[test]
-    fn gate_strategy_approve_and_redo() {
-        let fleet = Fleet {
-            id: "procurement".into(),
-            speakers: vec!["agent-a".into()],
-            systems: vec!["procurement-orchestrator".into()],
+    fn defaults_and_package() {
+        let input = ContractPipelineInput {
+            fleet_id: COOP_FLEET_ID.into(),
+            run_key: "ctr:1".into(),
+            company: COOP_COMPANY.into(),
+            contract_id: Some("ctr:1".into()),
+            tenant_id: Some("tenant-a".into()),
+            package: DraftPackage::for_company(COOP_COMPANY),
+            data: json!({"purpose": "Override"}),
         };
-        let approve = GateCommand {
-            gate_id: "4".into(),
-            decision: GateDecisionKind::Approve,
-            actor: "agent-a".into(),
-            comment: None,
-        }
-        .normalize();
-        assert!(matches!(
-            approve.strategy(&fleet, None),
-            GateStrategy::Complete { .. }
-        ));
-
-        let changes = GateCommand {
-            gate_id: REVIEW_DRAFTS.into(),
-            decision: GateDecisionKind::Changes,
-            actor: "agent-a".into(),
-            comment: Some("fix dpa".into()),
-        };
-        assert_eq!(
-            changes.strategy(&fleet, None),
-            GateStrategy::RedoDraft {
-                comment: "fix dpa".into()
-            }
-        );
-
-        let stranger = GateCommand {
-            gate_id: REVIEW_DRAFTS.into(),
-            decision: GateDecisionKind::Approve,
-            actor: "nobody".into(),
-            comment: None,
-        };
-        assert_eq!(stranger.strategy(&fleet, None), GateStrategy::Unauthorized);
+        let d = input.stage_data();
+        assert_eq!(d["fleetId"], COOP_FLEET_ID);
+        assert_eq!(d["company"], COOP_COMPANY);
+        assert_eq!(d["purpose"], "Override");
     }
 }

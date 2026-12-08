@@ -62,6 +62,19 @@ pub fn abort_stage(input: &ContractPipelineInput, hops: Vec<Hop>) -> ContractPip
     input.result(PipelineStatus::Rejected, hops, None, None)
 }
 
+pub fn timeout_stage(input: &ContractPipelineInput, hops: Vec<Hop>) -> ContractPipelineResult {
+    input.result(PipelineStatus::TimedOut, hops, None, None)
+}
+
+/// Force-reject after a second `changes` request (v1).
+pub fn reject_gate(
+    input: &ContractPipelineInput,
+    hops: Vec<Hop>,
+    gate: GateCommand,
+) -> ContractPipelineResult {
+    input.result(PipelineStatus::Rejected, hops, Some(gate), None)
+}
+
 pub fn draft_phase() -> PipelinePhase {
     PipelinePhase::Draft
 }
