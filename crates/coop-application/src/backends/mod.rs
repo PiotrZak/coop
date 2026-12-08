@@ -8,9 +8,9 @@ mod procurement;
 mod routes;
 
 pub use fleets::{demo_procurement_fleet, fleets_from_env};
-pub use lindle::{lindle_mcp_from_env, lindle_orleans_from_env};
+pub use lindle::{agents_http_config, lindle_mcp_from_env, lindle_orleans_from_env, mcp_config};
 pub use mas::mas_from_env;
-pub use peers::peers_from_env;
+pub use peers::{peer_config, peers_from_env};
 pub use procurement::procurement_orchestrator_from_env;
 
 use anyhow::{bail, Context, Result};

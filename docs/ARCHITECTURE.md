@@ -137,8 +137,9 @@ Deal **counterparties** only on Lindle contract payloads — never as Fleet “s
 
 | Endpoint | Role |
 |----------|------|
-| `GET /.well-known/agent.json` | Hub **Agent Card** (skills + security schemes) |
+| `GET /.well-known/agent.json` | Hub **Agent Card** (skills, security, MCP via `capabilities.extensions`) |
 | `POST /a2a` | JSON-RPC `message/send` (`skill`, optional `target_agent`, message parts) |
+| `POST /agents/connect` | Runtime register `agents_http` / `a2a_peer` / `mcp` (optional `fleet_id`, `for_agent`) |
 | `GET /fleets` · `/fleets/{id}` | Roster (not part of auth) |
 | `GET /whoami` | Auth introspection |
 

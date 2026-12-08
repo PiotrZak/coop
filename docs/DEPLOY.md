@@ -55,8 +55,6 @@ printf '%s' '…' | gcloud secrets versions add coop-api-key --data-file=-
 | `GCP_PROJECT_ID` | your project id |
 | `GAR_LOCATION` | `europe-central2` |
 | `GCP_REGION` | `europe-central2` |
-| `AGENTS_SERVICE_URL` | Lindle Agents Cloud Run URL (or resolve via `AGENTS_SERVICE_NAME`) |
-| `AGENTS_SERVICE_NAME` | `lindle-backend-agents` (same project only) |
 | `TEMPORAL_ADDRESS` | `NAMESPACE.ACCOUNT.tmprl.cloud:7233` (enables worker deploy) |
 | `TEMPORAL_NAMESPACE` | Temporal Cloud namespace |
 | `TEMPORAL_TASK_QUEUE` | `procurement` |
@@ -68,11 +66,11 @@ printf '%s' '…' | gcloud secrets versions add coop-api-key --data-file=-
 | Name | Purpose |
 |------|---------|
 | `GCP_SA_KEY` | Deployer SA JSON |
-| `AGENTS_INTERNAL_SECRET` | Shared with Lindle Agents |
 | `COOP_API_KEY` | Worker → gateway AuthN |
 | `MAS_SECRET` / `MCP_SERVER_SECRET` | optional |
 | `SLACK_DEPLOY_WEBHOOK_URL` | optional deploy notify (same pattern as Lindle) |
-| `AGENTS_SERVICE_URL` | fallback if var + gcloud resolve fail |
+
+Agents/Lindle is **not** locked in deploy env. After the gateway is up, register via `POST /agents/connect` (see [ENV.md](./ENV.md)). Optional Terraform `agents_service_url` remains a seed only.
 
 ## 3. CI / CD workflows
 

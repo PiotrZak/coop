@@ -18,6 +18,31 @@ struct PeerJson {
     required: Option<bool>,
 }
 
+pub fn peer_config(
+    id: impl Into<String>,
+    base_url: impl Into<String>,
+    auth_secret: impl Into<String>,
+    skills: Vec<String>,
+) -> AgentBackendConfig {
+    AgentBackendConfig {
+        id: id.into(),
+        kind: AgentBackendKind::A2aPeer,
+        base_url: base_url.into().trim_end_matches('/').into(),
+        auth_secret: auth_secret.into(),
+        auth_style: AuthStyle::Bearer,
+        health_path: "/.well-known/agent.json".into(),
+        default_tenant_id: "shared".into(),
+        skills: if skills.is_empty() {
+            vec!["peer.message".into()]
+        } else {
+            skills
+        },
+        priority: 50,
+        required: false,
+        routes: vec![],
+    }
+}
+
 /// `COOP_PEERS_JSON` = `[{"id":"agent-a","url":"http://…","secret":"…"}]`
 pub fn peers_from_env() -> Result<Vec<AgentBackendConfig>> {
     use crate::backends::env_nonempty;
@@ -37,19 +62,14 @@ pub fn peers_from_env() -> Result<Vec<AgentBackendConfig>> {
             if base_url.is_empty() {
                 bail!("peer `{id}` missing url");
             }
-            Ok(AgentBackendConfig {
-                id,
-                kind: AgentBackendKind::A2aPeer,
-                base_url,
-                auth_secret: p.secret,
-                auth_style: AuthStyle::Bearer,
-                health_path: "/.well-known/agent.json".into(),
-                default_tenant_id: "shared".into(),
-                skills: p.skills.unwrap_or_else(|| vec!["peer.message".into()]),
-                priority: p.priority.unwrap_or(50),
-                required: p.required.unwrap_or(false),
-                routes: vec![],
-            })
+            let mut cfg = peer_config(id, base_url, p.secret, p.skills.unwrap_or_default());
+            if let Some(priority) = p.priority {
+                cfg.priority = priority;
+            }
+            if let Some(required) = p.required {
+                cfg.required = required;
+            }
+            Ok(cfg)
         })
         .collect()
 }

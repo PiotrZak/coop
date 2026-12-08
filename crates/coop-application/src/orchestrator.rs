@@ -42,13 +42,6 @@ impl OrchestratorConfig {
         Ok(Self { backends, fleets })
     }
 
-    /// At least one real upstream (not only the in-hub sequencer).
-    pub fn has_upstream(&self) -> bool {
-        self.backends
-            .iter()
-            .any(|b| b.kind != AgentBackendKind::LocalOrchestrator)
-    }
-
     pub fn push(&mut self, backend: AgentBackendConfig) {
         self.backends.push(backend);
         self.backends.sort_by_key(|b| b.priority);

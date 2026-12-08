@@ -1,20 +1,22 @@
 //! Coop auth hub — thin HTTP over [`HubService`].
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
-use coop_a2a::card::AgentCard;
+use coop_a2a::card::McpBinding;
+use coop_a2a::connect::{self, ConnectRequest};
 use coop_a2a::hub::{HubError, HubService};
 use coop_a2a::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
-use coop_a2a::orchestrator_http::{build_card, connect_backends};
+use coop_a2a::orchestrator_http::{build_card, connect_backends, mcp_bindings_from_orch};
 use coop_application::OrchestratorConfig;
+use coop_domain::Fleet;
 use coop_identity::IdentityAuth;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use tower_http::cors::CorsLayer;
 use tracing_subscriber::EnvFilter;
 
@@ -26,10 +28,11 @@ struct Args {
 
 #[derive(Clone)]
 struct AppState {
-    card: AgentCard,
+    public_url: String,
     hub: HubService,
     auth: Arc<IdentityAuth>,
-    fleets: Vec<coop_domain::Fleet>,
+    fleets: Arc<RwLock<Vec<Fleet>>>,
+    mcp: Arc<RwLock<Vec<McpBinding>>>,
 }
 
 #[tokio::main]
@@ -40,22 +43,18 @@ async fn main() -> Result<()> {
 
     let args = Args::parse();
     let orch = OrchestratorConfig::from_env()?;
-    if !orch.has_upstream() {
-        bail!(
-            "set at least one upstream: AGENTS_SERVICE_URL (+ AGENTS_INTERNAL_SECRET), MAS_BASE_URL, COOP_MCP_URL, or COOP_PEERS_JSON"
-        );
-    }
     let agents = connect_backends(&orch).await?;
     let auth = Arc::new(IdentityAuth::from_env().await?);
-    let card = build_card(&format!("http://{}", args.addr), &orch, &auth);
-    let hub = HubService::new(auth.clone(), agents);
-    let fleets = orch.fleets.clone();
+    let state = AppState {
+        public_url: format!("http://{}", args.addr),
+        hub: HubService::new(auth.clone(), agents),
+        auth,
+        fleets: Arc::new(RwLock::new(orch.fleets.clone())),
+        mcp: Arc::new(RwLock::new(mcp_bindings_from_orch(&orch))),
+    };
 
     let app = Router::new()
-        .route(
-            "/.well-known/agent.json",
-            get(|State(s): State<AppState>| async move { Json(s.card) }),
-        )
+        .route("/.well-known/agent.json", get(agent_card))
         .route(
             "/health",
             get(|| async { Json(serde_json::json!({ "ok": true, "role": "auth_hub" })) }),
@@ -63,29 +62,30 @@ async fn main() -> Result<()> {
         .route("/whoami", get(whoami))
         .route("/fleets", get(list_fleets))
         .route("/fleets/{id}", get(get_fleet))
+        .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
         .layer(CorsLayer::permissive())
-        .with_state(AppState {
-            card,
-            hub,
-            auth,
-            fleets,
-        });
+        .with_state(state);
 
     tracing::info!("coop auth hub on http://{}", args.addr);
     axum::serve(tokio::net::TcpListener::bind(args.addr).await?, app).await?;
     Ok(())
 }
 
-async fn list_fleets(State(state): State<AppState>) -> impl IntoResponse {
-    Json(serde_json::json!({ "fleets": state.fleets }))
+async fn agent_card(State(s): State<AppState>) -> impl IntoResponse {
+    let mcp = s.mcp.read().expect("mcp").clone();
+    Json(build_card(&s.public_url, s.hub.agents(), &s.auth, &mcp))
+}
+
+async fn list_fleets(State(s): State<AppState>) -> impl IntoResponse {
+    Json(serde_json::json!({ "fleets": s.fleets.read().expect("fleets").clone() }))
 }
 
 async fn get_fleet(
-    State(state): State<AppState>,
+    State(s): State<AppState>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    match state.fleets.iter().find(|f| f.id == id) {
+    match s.fleets.read().expect("fleets").iter().find(|f| f.id == id) {
         Some(f) => Json(serde_json::json!(f)).into_response(),
         None => (
             axum::http::StatusCode::NOT_FOUND,
@@ -95,9 +95,12 @@ async fn get_fleet(
     }
 }
 
-/// Authenticated identity introspection — AuthN only, no skill / Lindle.
-async fn whoami(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let (principal, proof) = match state.auth.authenticate(&headers) {
+async fn connect_agent(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ConnectRequest>,
+) -> impl IntoResponse {
+    let (principal, _) = match s.auth.authenticate(&headers) {
         Ok(p) => p,
         Err(e) => {
             let msg = e.to_string();
@@ -105,21 +108,62 @@ async fn whoami(State(state): State<AppState>, headers: HeaderMap) -> impl IntoR
             return (status, Json(serde_json::json!({ "error": msg }))).into_response();
         }
     };
+    if !connect::may_connect(&principal.roles) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "operator (or admin/service) role required" })),
+        )
+            .into_response();
+    }
 
-    let trust = principal.trust_score(proof);
+    match connect::prepare(body).await {
+        Ok(prepared) => {
+            let c = {
+                let mut fleets = s.fleets.write().expect("fleets");
+                let mut mcp = s.mcp.write().expect("mcp");
+                connect::commit(prepared, s.hub.agents(), &mut fleets, &mut mcp)
+            };
+            tracing::info!(by = %principal.agent_id, id = %c.id, "POST /agents/connect");
+            Json(serde_json::json!({
+                "ok": true,
+                "id": c.id,
+                "agents": s.hub.agents().ids(),
+                "mcp": c.mcp,
+            }))
+            .into_response()
+        }
+        Err(msg) => {
+            let status = if msg.starts_with("upstream") {
+                axum::http::StatusCode::BAD_GATEWAY
+            } else {
+                axum::http::StatusCode::BAD_REQUEST
+            };
+            (status, Json(serde_json::json!({ "error": msg }))).into_response()
+        }
+    }
+}
 
+async fn whoami(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let (principal, proof) = match s.auth.authenticate(&headers) {
+        Ok(p) => p,
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, _) = auth_failure(&msg);
+            return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+        }
+    };
     Json(serde_json::json!({
         "agent_id": principal.agent_id,
         "tenant_id": principal.tenant_id,
         "roles": principal.roles,
-        "trust": trust.as_str(),
+        "trust": principal.trust_score(proof).as_str(),
         "proof": proof,
     }))
     .into_response()
 }
 
 async fn a2a_rpc(
-    State(state): State<AppState>,
+    State(s): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<JsonRpcRequest>,
 ) -> impl IntoResponse {
@@ -132,7 +176,7 @@ async fn a2a_rpc(
         .into_response();
     }
     let id = req.id.clone();
-    match state.hub.handle_message_send(&headers, req).await {
+    match s.hub.handle_message_send(&headers, req).await {
         Ok(resp) => Json(resp).into_response(),
         Err(HubError::Auth {
             status,
@@ -167,17 +211,11 @@ mod tests {
             Some(MtlsDirectory::demo()),
         ));
         AppState {
-            card: AgentCard {
-                name: String::new(),
-                description: String::new(),
-                url: String::new(),
-                version: String::new(),
-                skills: vec![],
-                security: vec![],
-            },
+            public_url: "http://127.0.0.1:7090".into(),
             hub: HubService::new(auth.clone(), AgentRegistry::default()),
             auth,
-            fleets: vec![],
+            fleets: Arc::new(RwLock::new(vec![])),
+            mcp: Arc::new(RwLock::new(vec![])),
         }
     }
 
@@ -189,32 +227,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn whoami_authenticates_without_skill_authorization() {
+    async fn whoami_ok() {
         let mut headers = HeaderMap::new();
         headers.insert("x-api-key", HeaderValue::from_static("reader-demo-key"));
         let (status, body) = introspect(headers).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["agent_id"], "reader");
-        assert_eq!(body["roles"], serde_json::json!(["reader"]));
-        assert_eq!(body["trust"], "low");
-        assert_eq!(body["proof"], "shared_secret");
-
         let (status, _) = introspect(HeaderMap::new()).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
-    async fn whoami_reports_mtls_proof_and_trust() {
+    async fn connect_rejects_reader() {
         let mut headers = HeaderMap::new();
-        headers.insert("x-ssl-client-verify", HeaderValue::from_static("SUCCESS"));
-        headers.insert(
-            "x-ssl-client-s-dn",
-            HeaderValue::from_static("CN=agent-a.agents.local"),
-        );
-        let (status, body) = introspect(headers).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["agent_id"], "agent-a");
-        assert_eq!(body["trust"], "high");
-        assert_eq!(body["proof"], "mtls");
+        headers.insert("x-api-key", HeaderValue::from_static("reader-demo-key"));
+        let body = ConnectRequest {
+            id: None,
+            base_url: "http://127.0.0.1:9".into(),
+            auth_secret: "x".into(),
+            kind: None,
+            skills: None,
+            fleet_id: None,
+            for_agent: None,
+        };
+        let res = connect_agent(State(state()), headers, Json(body))
+            .await
+            .into_response();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
     }
 }

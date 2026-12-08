@@ -27,7 +27,7 @@ Treat the product like a controller: **observe current → diff vs desired → r
 
 | Area | Today |
 |------|--------|
-| Hub | AuthN (key / OIDC / mTLS) · trust · RBAC · Agent Card · `POST /a2a` · `GET /fleets` |
+| Hub | AuthN · trust · RBAC · Agent Card · `POST /a2a` · `POST /agents/connect` · `GET /fleets` |
 | Adapters | `agents-http` (Lindle) · `mas` · MCP · peers · in-hub `procurement-orchestrator` |
 | Orchestration | **Two paths** for the same [`journey.rs`](crates/coop-application/src/journey.rs) recipes: in-hub `procurement.sequence` (demo) **and** Temporal ContractPipeline draft+gate |
 | Registry | Mostly **env + in-memory** demo keys/fleets; Redis Iris lives on `feat/redis-cloud-store` (not merged) |
@@ -73,7 +73,7 @@ Temporal Cloud ──► worker ──► coop-gateway     (Service key; hops vi
 
 ### Fleet composition (Lindle + optional MAS / MCP)
 
-One fleet per **company / pilot**, not per backend. Lindle (`agents-http`) is the primary `system`; add `mas` and/or `mcp` on the **same** fleet when they support that journey. Do not wire MCP into Lindle — register it on Coop and list it as `system`. Details: [FLEET.md](docs/FLEET.md).
+One fleet per **company / pilot**, not per backend. Lindle (`agents-http`) is the primary `system`; add `mas` and/or `mcp` on the **same** fleet when they support that journey. Register backends at runtime with `POST /agents/connect` (or optional env seed). MCP bound with `fleet_id` / `for_agent` is advertised on the Agent Card (`capabilities.extensions`). Details: [FLEET.md](docs/FLEET.md) · [ENV.md](docs/ENV.md).
 
 ## Procurement journeys
 
@@ -133,19 +133,32 @@ Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key`
 ./scripts/down.sh
 ```
 
-Defaults use an agents stub + `COOP_DRY_RUN=1`. For live Lindle hops, set `AGENTS_SERVICE_URL` / `AGENTS_INTERNAL_SECRET` and `COOP_DRY_RUN=0` before `up.sh`.
+Defaults use an agents stub + `COOP_DRY_RUN=1`. Env upstreams are optional — connect after boot (see below).
 
 ## Run (local cargo)
 
 ```bash
-export AGENTS_SERVICE_URL=http://127.0.0.1:8080
-export AGENTS_INTERNAL_SECRET=…   # never commit
-# optional: MAS_BASE_URL=http://127.0.0.1:8000
-# optional: COOP_FLEETS_JSON='[…]'   # else demo fleet "procurement" when sequencer on
-# optional: COOP_PROCUREMENT_ORCHESTRATOR=0  # disable in-hub sequencer
+# optional env seed — or connect at runtime (preferred for deploy)
+# export AGENTS_SERVICE_URL=… AGENTS_INTERNAL_SECRET=…
+# optional: MAS_BASE_URL=…  COOP_MCP_URL=…  COOP_FLEETS_JSON='[…]'
 
-cargo run -p coop-a2a --bin coop-gateway
-cargo run -p coop-a2a --bin coop-demo
+cargo run -p coop-a2a --bin coop-gateway   # :7090
+```
+
+### Connect adapters (no env lock-in)
+
+Operator+ key. Upserts the registry; MCP also updates the Agent Card.
+
+```bash
+# Lindle Agents → fleet
+curl -sS -X POST http://127.0.0.1:7090/agents/connect \
+  -H 'Authorization: Bearer agent-a-demo-key' -H 'Content-Type: application/json' \
+  -d '{"base_url":"http://127.0.0.1:8080","auth_secret":"…","fleet_id":"procurement"}'
+
+# MCP for that agent / fleet (public URL on /.well-known/agent.json)
+curl -sS -X POST http://127.0.0.1:7090/agents/connect \
+  -H 'Authorization: Bearer agent-a-demo-key' -H 'Content-Type: application/json' \
+  -d '{"kind":"mcp","base_url":"http://127.0.0.1:8000/mcp","auth_secret":"…","fleet_id":"procurement","for_agent":"agents-http"}'
 ```
 
 ## Crates

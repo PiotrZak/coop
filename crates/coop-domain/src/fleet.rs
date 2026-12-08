@@ -67,6 +67,25 @@ impl Fleet {
     pub fn get(&self, id: &str) -> Option<&FleetAgent> {
         self.agents.iter().find(|a| a.id == id)
     }
+
+    pub fn ensure_system(&mut self, id: impl Into<String>) {
+        let id = id.into();
+        if self.get(&id).is_none() {
+            self.agents.push(FleetAgent::system(id));
+        }
+    }
+
+    /// Upsert fleet by id, then ensure `agent_id` is a system member.
+    pub fn ensure_system_in(fleets: &mut Vec<Fleet>, fleet_id: &str, agent_id: &str) {
+        match fleets.iter_mut().find(|f| f.id == fleet_id) {
+            Some(f) => f.ensure_system(agent_id),
+            None => {
+                let mut f = Fleet::new(fleet_id);
+                f.ensure_system(agent_id);
+                fleets.push(f);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

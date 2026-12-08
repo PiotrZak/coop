@@ -23,7 +23,6 @@ env:
   WORKER_SERVICE: coop-temporal-worker
   REGION: ${{ vars.GCP_REGION || 'europe-central2' }}
   ENVIRONMENT: prod
-  AGENTS_SERVICE_NAME: ${{ vars.AGENTS_SERVICE_NAME || 'lindle-backend-agents' }}
 
 jobs:
   deploy:
@@ -69,20 +68,7 @@ jobs:
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           echo "WORKER_IMAGE=$WORKER" >> "$GITHUB_ENV"
 
-      - name: Resolve Agents URL
-        id: agents
-        run: |
-          URL="${{ vars.AGENTS_SERVICE_URL }}"
-          if [ -z "$URL" ]; then
-            URL=$(gcloud run services describe "${{ env.AGENTS_SERVICE_NAME }}" \
-              --region="${{ env.REGION }}" --project="${{ env.PROJECT_ID }}" \
-              --format='value(status.url)' 2>/dev/null || true)
-          fi
-          if [ -z "$URL" ]; then
-            URL="${{ secrets.AGENTS_SERVICE_URL }}"
-          fi
-          echo "url=$URL" >> "$GITHUB_OUTPUT"
-
+      # AGENTS_* optional — prefer POST /agents/connect after deploy (no env lock-in).
       - name: Deploy gateway
         id: gateway
         uses: google-github-actions/deploy-cloudrun@v2
@@ -95,8 +81,6 @@ jobs:
           env_vars: |
             RUST_LOG=info
             COOP_PROCUREMENT_ORCHESTRATOR=1
-            AGENTS_SERVICE_URL=${{ steps.agents.outputs.url }}
-            AGENTS_INTERNAL_SECRET=${{ secrets.AGENTS_INTERNAL_SECRET }}
             MAS_BASE_URL=${{ vars.MAS_BASE_URL }}
             MAS_SECRET=${{ secrets.MAS_SECRET }}
             COOP_MCP_URL=${{ vars.COOP_MCP_URL }}

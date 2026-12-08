@@ -25,7 +25,7 @@ Fleet "procurement"          ← one fleet for the Lindle-led pilot
 
 ## Composition rules (Lindle + MAS + MCP)
 
-**Do not wire MCP “into” Lindle agents.** Register MCP on **Coop** as another `system` adapter. Speakers call Coop; Coop routes `target_agent: mcp` (or skill→mcp). Same pattern as `agents-http` and `mas`.
+**Do not wire MCP “into” Lindle agents.** Register MCP on **Coop** as another `system` adapter (`POST /agents/connect` with `kind=mcp`, optional `fleet_id` + `for_agent`). Speakers call Coop; Coop routes `target_agent: mcp`. The public MCP URL (no secret) is advertised on the A2A Agent Card under `capabilities.extensions`.
 
 | Question | Answer |
 |----------|--------|

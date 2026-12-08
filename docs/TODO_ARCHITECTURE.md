@@ -66,7 +66,7 @@ Principal AuthN ──► coop-gateway ──► system backends
 4. **Temporal gate + roster** in `crates/coop-temporal/src/domain.rs` — all members on roster; membership check instead of `allows_speaker`; still require `procurement-orchestrator`.
 5. **Docs** — FLEET / ARCHITECTURE / STRATEGY / PLAN_TEMPORAL / README: systems-only + Iris.
 
-**Out of scope this pass:** `POST /agents/connect`; collapsing principals into agents; Temporal Cloud / sequencer demo flags.
+**Out of scope this pass:** Iris-backed connect persistence; collapsing principals into agents; Temporal Cloud / sequencer demo flags.
 
 - [ ] Merge `feat/redis-cloud-store` (Iris); prod `COOP_REQUIRE_REDIS=1`; keep `coop-store` bootstrap in gateway
 - [ ] Collapse `FleetRole::Agent` → `system` (legacy JSON `"agent"` deserializes as system); update `demo_procurement_fleet` + tests
@@ -78,7 +78,8 @@ Principal AuthN ──► coop-gateway ──► system backends
 
 - [ ] Mark in-hub `procurement.sequence` as demo/dev only; Temporal = prod waits
 - [ ] Prod Temporal → Cloud (compose Postgres stack = local demos only)
-- [ ] Document / implement easy agent connect (`POST /agents/connect` → Iris) — **not built today**
+- [x] `POST /agents/connect` (in-memory registry upsert; Operator+) — Iris persistence still TODO
+- [ ] Persist connect via Iris (`coop:agent:*` + API key mint) when store merges
 - [ ] Default Lindle outbound `tenantId` from `principal.tenant_id` when payload omits it
 - [ ] Include `mcp` on demo/procurement fleet when `COOP_MCP_URL` is set
 - [ ] Align or drop journey hops without routes (`clutch.read`, Exa Discover)
@@ -91,7 +92,7 @@ Principal AuthN ──► coop-gateway ──► system backends
 | `GET /.well-known/agent.json` | Ready | Keep |
 | `POST /a2a` `message/send` | Ready (runtime call) | Keep |
 | `GET /whoami` · `GET /fleets` | Ready | Keep |
-| `POST /agents/connect` | **Missing** | Write principal + fleet member to Iris; return API key |
+| `POST /agents/connect` | In-memory upsert (`agents_http` / `a2a_peer` / `mcp` + card) | Persist to Iris; return API key |
 
 ## Tenant reminder
 
