@@ -11,7 +11,7 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
 
 **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
 
-Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
 
 ## Architecture reconciliation
 
@@ -74,6 +74,10 @@ Temporal Cloud ──► worker ──► coop-gateway     (Service key; hops vi
 ### Fleet composition (Lindle + optional MAS / MCP)
 
 One fleet per **company / pilot**, not per backend. Lindle (`agents-http`) is the primary `system`; add `mas` and/or `mcp` on the **same** fleet when they support that journey. Register backends at runtime with `POST /agents/connect` (or optional env seed). MCP bound with `fleet_id` / `for_agent` is advertised on the Agent Card (`capabilities.extensions`). Details: [FLEET.md](docs/FLEET.md) · [ENV.md](docs/ENV.md).
+
+## Exa.ai (planned)
+
+Web search/fetch as a **system** backend via existing MCP adapter → `https://mcp.exa.ai/mcp`. Coop brokers; Lindle stays deal truth. Needs `x-api-key` auth style + dedicated `exa` env/fleet id — see [docs/PLAN_EXA.md](docs/PLAN_EXA.md).
 
 ## Procurement journeys
 

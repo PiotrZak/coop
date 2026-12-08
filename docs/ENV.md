@@ -63,6 +63,7 @@ Auth: `Authorization: Bearer agent-a-demo-key` (or `agent-b-demo-key`).
 | `COOP_PEERS_JSON` | none | Extra A2A peers |
 | `COOP_MCP_URL` + `MCP_SERVER_SECRET` | none | MCP adapter |
 | `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN |
+| `EXA_MCP_URL` + `EXA_API_KEY` | none | **Planned** — Exa system backend ([PLAN_EXA.md](./PLAN_EXA.md)); not wired yet |
 
 Skill→route maps are **fixed in code** (see `backends/lindle.rs`, `backends/mas.rs`). Journey recipes: `journey.rs`.
 
