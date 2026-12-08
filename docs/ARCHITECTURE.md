@@ -154,6 +154,7 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | [ORCHESTRATOR.md](./ORCHESTRATOR.md) | Skill tables, curl |
 | [FLEET.md](./FLEET.md) | Roster model |
 | [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md) | **Business operate** — two loops, gates, money path |
+| [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) | Fundamentals reconcile + fleet composition checklist |
 | [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + skills / hop recipes (sub-doc) |
 | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates (sub-doc) |
 | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Hop-level reasoning |

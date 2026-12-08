@@ -11,7 +11,69 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
 
 **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
 
-Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
+
+## Architecture reconciliation
+
+Treat the product like a controller: **observe current → diff vs desired → reconcile → re-observe**.
+
+```text
+        ┌─────────────────────────────────────────┐
+        ▼                                         │
+   observe current ──► diff vs desired ──► act ───┘
+```
+
+### Current state (observed)
+
+| Area | Today |
+|------|--------|
+| Hub | AuthN (key / OIDC / mTLS) · trust · RBAC · Agent Card · `POST /a2a` · `GET /fleets` |
+| Adapters | `agents-http` (Lindle) · `mas` · MCP · peers · in-hub `procurement-orchestrator` |
+| Orchestration | **Two paths** for the same [`journey.rs`](crates/coop-application/src/journey.rs) recipes: in-hub `procurement.sequence` (demo) **and** Temporal ContractPipeline draft+gate |
+| Registry | Mostly **env + in-memory** demo keys/fleets; Redis Iris lives on `feat/redis-cloud-store` (not merged) |
+| Temporal | Local compose = Postgres + server + UI + worker; Cloud = hosted persistence (no local DB) |
+| Deal truth | Lindle only (contracts, PDFs, counterparties) |
+| Plans only | Exa MCP, LangGraph (in Lindle/MAS), Langfuse, Temporal negotiate/close + CapabilityJourney |
+
+### Desired state (fundamentals)
+
+Coop must only:
+
+1. **Know who** is calling — AuthN + trust + RBAC  
+2. **Know who may speak / who is invoked** — durable registry (Iris) + fleet roster  
+3. **Route one skill** to the right backend securely  
+
+Durable multi-day waits, retries, and gate history belong to **Temporal** (sibling worker → Coop). LLM reasoning stays in Lindle/MAS. Coop does **not** own RFQ/contract aggregates.
+
+```text
+speakers / UI ──────────────► coop-gateway ──► Lindle · MAS · MCP
+                                  │
+                                  └── Iris (Redis)   principals · agents · fleets
+
+Temporal Cloud ──► worker ──► coop-gateway     (Service key; hops via /a2a)
+```
+
+| Keep | Demote / defer |
+|------|----------------|
+| Gateway + AuthN/Z + fleets | Dual prod orchestration (pick Temporal) |
+| Iris as prod SoT for hub config | Env/memory as prod registry |
+| Thin HTTP / MCP adapters | In-hub sequencer as production waiter |
+| Temporal Cloud in prod | Local Postgres unless self-hosting Temporal |
+| Sequencer for **demo / dry_run** | Exa / Langfuse / extra Temporal journeys until draft+gate is proven |
+
+### Reconcile (converge current → desired)
+
+1. Merge **Iris** (`feat/redis-cloud-store`) — prod: `COOP_REQUIRE_REDIS=1`; env only seeds empty Redis once.  
+2. Keep **Temporal** as the production orchestrator; mark in-hub `procurement.sequence` as demo/dev only — do not grow negotiate/close in both places.  
+3. Prod Temporal → **Cloud** (drop local `postgresql` / Temporal server); keep compose for local demos.  
+4. Align or drop journey hops that have no adapter route yet (`clutch.read`, Exa Discover).  
+5. Spine docs from this README + [ARCHITECTURE.md](docs/ARCHITECTURE.md); treat PLAN_* as deep links, not parallel truths.
+
+**Merged crate set (target):** `coop-domain` · `coop-application` · `coop-identity` · `coop-a2a` · `coop-store` · `coop-temporal` · `coop-tests`
+
+### Fleet composition (Lindle + optional MAS / MCP)
+
+One fleet per **company / pilot**, not per backend. Lindle (`agents-http`) is the primary `system`; add `mas` and/or `mcp` on the **same** fleet when they support that journey. Do not wire MCP into Lindle — register it on Coop and list it as `system`. Details: [FLEET.md](docs/FLEET.md).
 
 ## Procurement journeys
 
