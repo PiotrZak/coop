@@ -9,9 +9,9 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
                     │      GET /fleets  (roster only)
 ```
 
-**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md)
+**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md) · **Coop5. Agents (plan):** [docs/COOP5_AGENTS.md](docs/COOP5_AGENTS.md)
 
-Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PROCUREMENT_PROCESS.md](docs/PROCUREMENT_PROCESS.md) · [PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
 
 ## Architecture reconciliation
 
@@ -81,8 +81,12 @@ Web search/fetch as a **system** backend via existing MCP adapter → `https://m
 
 ## Procurement journeys
 
-Same skill always: `procurement.sequence` → `target_agent: procurement-orchestrator`.  
+For the capability and contract journeys: `procurement.sequence` → `target_agent: procurement-orchestrator`.  
 Open a stage with `on` (hop tables match [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) / [`journey.rs`](crates/coop-application/src/journey.rs)).
+
+### Pre-pilot Analysis (planned Temporal in Coop)
+
+Orchestration in Coop Temporal; questions + Lindle-fit conclusion in Lindle. See [docs/PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md) · [Lindle PLAN_PREPILOT](../Lindle/docs/plan(todo)/PLAN_PREPILOT.md). Runs **before** capability / contract.
 
 ### Capability journey (first signals)
 

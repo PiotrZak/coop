@@ -2,9 +2,9 @@
 
 **Parent (business operate + DDD / patterns):** [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md)  
 **Status:** v1 scaffold in [`crates/coop-temporal/`](../crates/coop-temporal/) (Rust ContractPipeline draft)  
-**Workflows:** **exactly 2** — same as [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) journeys  
+**Business journeys:** **2** — same as [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md); optional pre-pilot intake is planned separately  
 **v1 scope:** **one workflow** — Contract pipeline (draft stage first)  
-**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)  
+**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) (intake before pilot) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)  
 **Sequence source of truth:** [`journey.rs`](../crates/coop-application/src/journey.rs)
 
 ## Why Temporal here

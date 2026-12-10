@@ -57,8 +57,9 @@ flowchart LR
 | Concern | System |
 |---------|--------|
 | Insights, contract MSA/DPA, **counterpartyA/B** | **Lindle** (`agents-http`) |
+| Pre-pilot questions, answers, Lindle-fit conclusion | **Lindle** ([PLAN_PREPILOT](../../Lindle/docs/plan(todo)/PLAN_PREPILOT.md)) |
 | Vote / negotiate / research assist | **MAS** (`mas`) |
-| Multi-day human gates, start fleet runs | **Temporal** (planned worker) |
+| Multi-day human gates, start fleet runs (incl. PrePilotAnalysis) | **Temporal** in Coop ([PLAN_TEMPORAL](./PLAN_TEMPORAL.md) · [PLAN_PREPILOT](./PLAN_PREPILOT.md)) |
 | Richer draft/negotiate reasoning | **LangGraph** inside Lindle/MAS (planned) |
 | Secure broker between all of the above | **Coop** |
 
@@ -109,19 +110,21 @@ flowchart LR
 
 ---
 
-## Two journeys — one fleet
+## Journeys — one fleet
 
 Fleet **`procurement`**: speakers `agent-a` / `agent-b`; systems `procurement-orchestrator`, `agents-http`, `mas`.
 
-Recipes in [`journey.rs`](../crates/coop-application/src/journey.rs) (DDD stages, EDA handoffs). Coop does **not** own RFQ/contract aggregates.
+Recipes in [`journey.rs`](../crates/coop-application/src/journey.rs) (DDD stages, EDA handoffs). Coop does **not** own RFQ/contract aggregates. Pre-pilot **content** lives in Lindle; Temporal **orchestration** for all of these runs lives in Coop.
 
-| Journey | `on` event | Job |
-|---------|------------|-----|
-| **Capability journey** | `capability.journey` | Discover → analyze → decide → negotiate → act → audit |
-| **Contract pipeline** | `contract.pipeline.draft` → `.negotiate` → `.close` | MSA/DPA → gates → negotiate → votes → legal/signature |
+| Journey | Where | Job |
+|---------|-------|-----|
+| **Pre-pilot Analysis** | Temporal in Coop · skills in Lindle | Ask → collect → Lindle-fit conclusion ([PLAN_PREPILOT](./PLAN_PREPILOT.md)) |
+| **Capability journey** | `on: capability.journey` | Discover → analyze → decide → negotiate → act → audit |
+| **Contract pipeline** | `on: contract.pipeline.*` | MSA/DPA → gates → negotiate → votes → legal/signature |
 
 ```text
-Register → capability.journey (signals)
+Register → PrePilotAnalysis (optional intake)
+        → capability.journey (signals)
         → insight needs contract
         → contract.pipeline.draft → human review
         → contract.pipeline.negotiate → …
@@ -152,11 +155,14 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | Doc | For |
 |-----|-----|
 | [ENV.md](./ENV.md) | **Necessary vs optional env vars** |
+| [COOP5_AGENTS.md](./COOP5_AGENTS.md) | **Coop5. Agents** — five layers × hub (plan only) |
 | [ORCHESTRATOR.md](./ORCHESTRATOR.md) | Skill tables, curl |
 | [FLEET.md](./FLEET.md) | Roster model |
 | [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md) | **Business operate** — two loops, gates, money path |
 | [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) | Fundamentals reconcile + fleet composition checklist |
 | [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + skills / hop recipes (sub-doc) |
+| [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md) | Full P2P / sourcing cycle + pain-point map |
+| [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) | PrePilotAnalysis Temporal in Coop (domain → Lindle) |
 | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates (sub-doc) |
 | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Hop-level reasoning |
 | [PLAN_EXA.md](./PLAN_EXA.md) | Exa.ai as MCP/system backend (not implemented) |

@@ -2,6 +2,8 @@
 
 **Parent (business operate):** [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md)  
 Intent / session notes. Spine: [ARCHITECTURE.md](./ARCHITECTURE.md).  
+Broader cycle / pain points: [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md).  
+Pre-pilot intake (Temporal): [PLAN_PREPILOT.md](./PLAN_PREPILOT.md).  
 No RFQ/INS payloads in Coop; Fleet is roster only; contract counterparties stay in Lindle.
 
 ## How it fits Coop
@@ -329,6 +331,7 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 | Plan | Doc |
 |------|-----|
 | Temporal — durable sequence + human gates | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) |
+| Pre-pilot Analysis — ask / collect / Lindle-fit | [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) |
 | LangGraph — draft/negotiate hop reasoning | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) |
 | Contract Agent legal + PDF design (Lindle) | [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) |
 
