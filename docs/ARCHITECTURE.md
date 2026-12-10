@@ -160,13 +160,17 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | [ORCHESTRATOR.md](./ORCHESTRATOR.md) | Skill tables, curl |
 | [FLEET.md](./FLEET.md) | Roster model |
 | [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md) | **Business operate** — two loops, gates, money path |
-| [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) | Fundamentals reconcile + fleet composition checklist |
+| [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) | **6 workstreams** (2/person) + hub/fleet checklist |
+| [TODO_TEMPORAL.md](./TODO_TEMPORAL.md) | #2 Temporal *when* + pre-pilot |
+| [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) | #3 LangGraph hop *how* |
+| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | #4 Pilot + skills / hop recipes |
+| [TODO_DEVOPS.md](./TODO_DEVOPS.md) | #5 Cloud Run / Temporal Cloud / Redis |
+| [TODO_PLATFORM.md](./TODO_PLATFORM.md) | #6 Store · Exa/SO MCP · Langfuse |
 | [REDIS_IRIS.md](./REDIS_IRIS.md) | Redis Iris capabilities vs Coop benefit (evaluate) |
-| [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) | Persist A2A/Temporal answers (Redis and/or Redis Iris) |
-| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + skills / hop recipes (sub-doc) |
 | [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md) | Full P2P / sourcing cycle + pain-point map |
 | [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) | PrePilotAnalysis Temporal in Coop (domain → Lindle) |
-| [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates (sub-doc) |
-| [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Hop-level reasoning |
-| [PLAN_EXA.md](./PLAN_EXA.md) | Exa.ai as MCP/system backend (not implemented) |
+| [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Temporal design (deep) |
+| [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | LangGraph design (deep) |
+| [DEPLOY.md](./DEPLOY.md) | GCP Cloud Run + CI/CD runbook |
+| [PLAN_EXA.md](./PLAN_EXA.md) | Exa design (deep) |
 | [A2A_AUTH_AND_FLOW.md](./A2A_AUTH_AND_FLOW.md) | Auth hop detail |

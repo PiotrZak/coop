@@ -1,5 +1,7 @@
 # TODO — Stack Overflow MCP as Coop A2A adapter
 
+**Track checklist in:** [TODO_PLATFORM.md](./TODO_PLATFORM.md) (workstream #6)
+
 **Status:** not implemented  
 **Upstream:** [Stack Overflow MCP](https://api.stackexchange.com/docs/mcp-server) (`mcp.stackoverflow.com`)  
 **Related:** [PLAN_EXA.md](./PLAN_EXA.md) · MCP connector [`connectors/mcp`](../crates/coop-a2a/src/connectors/mcp/) · [REDIS_IRIS.md](./REDIS_IRIS.md)

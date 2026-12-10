@@ -63,7 +63,7 @@ Speakers (agent-a / agent-b) · Temporal / service
 
 **Article:** decide what goes in the window, and where (stable first, changing last; disk = keep keys, not bodies).
 
-**Coop answer:** Coop does **not** fill a model window. It brokers opaque JSON. Packing lives in Lindle / MAS / LangGraph ([PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md)).
+**Coop answer:** Coop does **not** fill a model window. It brokers opaque JSON. Packing lives in Lindle / MAS / LangGraph ([TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md)).
 
 ### Implementation (when coding)
 
@@ -188,7 +188,7 @@ Speakers (agent-a / agent-b) · Temporal / service
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Hub spine Coop5. Agents sits on |
 | [FLEET.md](./FLEET.md) | Roster model |
 | [A2A_AUTH_AND_FLOW.md](./A2A_AUTH_AND_FLOW.md) | Current auth hop |
-| [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Upstream hop reasoning |
+| [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Upstream hop reasoning |
 | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts |
 | [TODO_LANGFUSE.md](./TODO_LANGFUSE.md) | Trace evals |
 

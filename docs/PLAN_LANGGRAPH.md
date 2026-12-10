@@ -1,7 +1,8 @@
 # Plan — LangGraph for procurement hop reasoning
 
 **Status:** not implemented  
-**Related:** [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)
+**TODO (checklist):** [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md)  
+**Related:** [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) (workstream index) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)
 
 ## Why LangGraph here
 

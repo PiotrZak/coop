@@ -5,6 +5,8 @@ Shape mirrors Lindle’s Artifact Registry + Cloud Run + GitHub Actions flow
 
 **Do not copy Lindle Action secrets** — create Coop’s own GCP project (or SA) and secrets.
 
+**TODO (checklist):** [TODO_DEVOPS.md](./TODO_DEVOPS.md) · **Index:** [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) · [ENV.md](./ENV.md) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)
+
 ## Components
 
 | Piece | Local | GCP |

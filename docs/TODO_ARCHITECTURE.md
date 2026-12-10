@@ -1,10 +1,26 @@
 # TODO — Architecture reconciliation (fundamentals hub)
 
 **Status:** plan documented; not fully implemented  
-**Spine:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [FLEET.md](./FLEET.md) · [README.md](../README.md) (Architecture reconciliation)  
-**Related:** [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [STORE.md](./STORE.md) (on `feat/redis-cloud-store`) · [PLAN_EXA.md](./PLAN_EXA.md)
+**Spine:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [FLEET.md](./FLEET.md) · [README.md](../README.md)
 
-## Goal
+## Workstreams — six total (2 per person)
+
+Exactly **six** workstreams. Each has **one** TODO checklist. Assign **two** per person.
+
+| # | Workstream | TODO (checklist) | Plan / runbook | Pair with |
+|---|------------|------------------|----------------|-----------|
+| 1 | **Hub / fleet** | [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) (this file) | [ARCHITECTURE.md](./ARCHITECTURE.md) · [FLEET.md](./FLEET.md) · [STORE.md](./STORE.md) | + Temporal |
+| 2 | **Temporal** (*when* + pre-pilot) | [TODO_TEMPORAL.md](./TODO_TEMPORAL.md) | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) | + Hub |
+| 3 | **LangGraph** (*how*) | [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | + Procurement |
+| 4 | **Procurement** (pilot hops) | [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md) | + LangGraph |
+| 5 | **DevOps** (prod) | [TODO_DEVOPS.md](./TODO_DEVOPS.md) | [DEPLOY.md](./DEPLOY.md) · [ENV.md](./ENV.md) | + Platform |
+| 6 | **Platform** (store · MCP · obs) | [TODO_PLATFORM.md](./TODO_PLATFORM.md) | [STORE.md](./STORE.md) · [PLAN_EXA.md](./PLAN_EXA.md) · [REDIS_IRIS.md](./REDIS_IRIS.md) | + DevOps |
+
+Suggested seats: **A** = Hub + Temporal · **B** = LangGraph + Procurement · **C** = DevOps + Platform.
+
+Split: Temporal = *when* · LangGraph = *how* · Coop hub = auth + route · DevOps = Cloud Run + Temporal Cloud + Redis Cloud · Platform = results / MCP / Langfuse.
+
+## Goal (hub)
 
 Reconcile Coop to fundamentals: **observe current → diff vs desired → act**.
 
@@ -13,15 +29,16 @@ Reconcile Coop to fundamentals: **observe current → diff vs desired → act**.
 3. Route one skill securely
 4. Temporal owns durable waits; Lindle owns deal truth
 
-## BEFORE → AFTER
+## BEFORE → AFTER (hub)
 
 | Dimension | BEFORE | AFTER |
 |-----------|--------|--------|
 | Speakers vs backends | `FleetRole::Agent` speakers + `system` backends | All fleet members are **system** backends from Iris; principals AuthN call/signal |
 | Gates | `allows_speaker` (`role: agent`) | Authenticated `agent_id` on fleet roster |
-| Orchestration | Sequencer **and** Temporal | Temporal only in prod; sequencer = demo/dry_run |
-| Registry | Env + memory (± Iris) | Iris required in prod (`feat/redis-cloud-store` merge) |
-| Temporal ops | Local Postgres + server | Temporal Cloud in prod |
+| Orchestration | Sequencer **and** Temporal | Temporal only in prod; sequencer = demo/dry_run → [TODO_TEMPORAL.md](./TODO_TEMPORAL.md) |
+| Hop reasoning | Lindle templates / stubs | LangGraph behind Lindle/MAS → [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) |
+| Registry | Env + memory (± Iris) | Iris required in prod |
+| Deploy | Local compose primarily | Cloud Run + Temporal Cloud + Redis Cloud → [TODO_DEVOPS.md](./TODO_DEVOPS.md) |
 | Gateway | Auth + route + demo orchestration | Auth + route + registry only |
 
 ## Fleet composition (do this)
@@ -41,9 +58,9 @@ Fleet "procurement"   ← all role: system (from Iris)
 - Mixing MAS into a Lindle fleet = add `mas` on the **same** roster.
 - Split fleets only for different companies / trust boundaries.
 
-## Checklist
+## Checklist (hub / fleet only)
 
-### Speakers → Redis system backends (plan)
+### Speakers → Redis system backends
 
 **Overview:** Merge Iris (`feat/redis-cloud-store`) and collapse Fleet `role: agent` speakers into Redis-connected `system` backends. Temporal gates use fleet membership (authenticated principal on roster), not a speaker role.
 
@@ -66,7 +83,7 @@ Principal AuthN ──► coop-gateway ──► system backends
 4. **Temporal gate + roster** in `crates/coop-temporal/src/domain.rs` — all members on roster; membership check instead of `allows_speaker`; still require `procurement-orchestrator`.
 5. **Docs** — FLEET / ARCHITECTURE / STRATEGY / PLAN_TEMPORAL / README: systems-only + Iris.
 
-**Out of scope this pass:** Iris-backed connect persistence; collapsing principals into agents; Temporal Cloud / sequencer demo flags.
+**Out of scope this pass:** Iris-backed connect persistence; collapsing principals into agents; Temporal Cloud / sequencer demo flags (other workstreams).
 
 - [ ] Merge `feat/redis-cloud-store` (Iris); prod `COOP_REQUIRE_REDIS=1`; keep `coop-store` bootstrap in gateway
 - [ ] Collapse `FleetRole::Agent` → `system` (legacy JSON `"agent"` deserializes as system); update `demo_procurement_fleet` + tests
@@ -81,25 +98,21 @@ Principal AuthN ──► coop-gateway ──► system backends
 - [ ] Gate allow + Temporal ACL = membership in the group; AuthN stays on principals/API keys
 - [ ] Update [FLEET.md](./FLEET.md) + domain `Fleet` / `FleetRole` accordingly (collapse roles or delete role field)
 
-### Other reconciliation
+### Hub leftovers (this workstream)
 
-- [ ] Mark in-hub `procurement.sequence` as demo/dev only; Temporal = prod waits
-- [ ] Prod Temporal → Cloud (compose Postgres stack = local demos only)
 - [x] `POST /agents/connect` (in-memory registry upsert; Operator+) — Iris persistence still TODO
 - [ ] Persist connect via Iris (`coop:agent:*` + API key mint) when store merges
-- [ ] Persist A2A answers + Temporal artifacts (Redis and/or Redis Iris) — [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) · [REDIS_IRIS.md](./REDIS_IRIS.md)
-- [ ] Stack Overflow MCP on A2A (OAuth vs secret) — [TODO_STACKOVERFLOW_MCP.md](./TODO_STACKOVERFLOW_MCP.md)
 - [ ] Default Lindle outbound `tenantId` from `principal.tenant_id` when payload omits it
 - [ ] Include `mcp` on demo/procurement fleet when `COOP_MCP_URL` is set
-- [ ] Align or drop journey hops without routes (`clutch.read`, Exa Discover)
-- [ ] Keep README + ARCHITECTURE as spine; PLAN_* as deep links
+- [ ] Align or drop journey hops without routes (`clutch.read`, Exa Discover) — Exa work → [TODO_PLATFORM.md](./TODO_PLATFORM.md)
+- [ ] Keep README + ARCHITECTURE as spine; each workstream’s PLAN_* / DEPLOY as deep link only
 
 ## Connect surface (today vs target)
 
 | Endpoint | Today | Target |
 |----------|-------|--------|
 | `GET /.well-known/agent.json` | Ready | Keep |
-| `POST /a2a` `message/send` | Ready (runtime call; result not stored) | Persist task/artifact — [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) |
+| `POST /a2a` `message/send` | Ready (runtime call; result not stored) | Persist — [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) |
 | `GET /whoami` · `GET /fleets` | Ready | Keep |
 | `POST /agents/connect` | In-memory upsert (`agents_http` / `a2a_peer` / `mcp` + card) | Persist to Iris; return API key |
 

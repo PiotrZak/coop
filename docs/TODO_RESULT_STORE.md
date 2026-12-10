@@ -1,6 +1,6 @@
 # TODO — Persist answers & artifacts in Redis
 
-**Status:** not implemented  
+**Status:** not implemented — **track checklist in** [TODO_PLATFORM.md](./TODO_PLATFORM.md)  
 **Related:** [REDIS_IRIS.md](./REDIS_IRIS.md) · [STORE.md](./STORE.md) · [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)
 
 Today Redis holds **hub config** only (auth, agents, fleets). A2A/`message/send` results (MCP tools, AgentsHttp, MAS, peers, in-hub sequencer) and Temporal pipeline artifacts are **response-only** — lost after the HTTP/workflow reply.

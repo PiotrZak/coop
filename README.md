@@ -11,7 +11,7 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
 
 **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md) · **Redis Iris:** [docs/STORE.md](docs/STORE.md) · **Coop5. Agents (plan):** [docs/COOP5_AGENTS.md](docs/COOP5_AGENTS.md)
 
-Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PROCUREMENT_PROCESS.md](docs/PROCUREMENT_PROCESS.md) · [PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
+Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) (**6 workstreams**, 2 per person) · [TODO_TEMPORAL.md](docs/TODO_TEMPORAL.md) · [TODO_LANGGRAPH.md](docs/TODO_LANGGRAPH.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [TODO_DEVOPS.md](docs/TODO_DEVOPS.md) · [TODO_PLATFORM.md](docs/TODO_PLATFORM.md) · [PROCUREMENT_PROCESS.md](docs/PROCUREMENT_PROCESS.md) · [PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_LANGGRAPH.md](docs/PLAN_LANGGRAPH.md) · [DEPLOY.md](docs/DEPLOY.md) · [PLAN_EXA.md](docs/PLAN_EXA.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
 
 ## Architecture reconciliation
 
@@ -59,6 +59,8 @@ Temporal Cloud ──► worker ──► coop-gateway     (Service key; hops vi
 | Iris as prod SoT for hub config | Env/memory as prod registry |
 | Thin HTTP / MCP adapters | In-hub sequencer as production waiter |
 | Temporal Cloud in prod | Local Postgres unless self-hosting Temporal |
+| LangGraph inside Lindle/MAS | LangGraph (or any LLM graph) inside `coop-gateway` |
+| Cloud Run + Actions deploy | Prod dependency on local compose |
 | Sequencer for **demo / dry_run** | Exa / Langfuse / extra Temporal journeys until draft+gate is proven |
 
 ### Reconcile (converge current → desired)
@@ -66,8 +68,10 @@ Temporal Cloud ──► worker ──► coop-gateway     (Service key; hops vi
 1. Use **Iris** in production (`COOP_REQUIRE_REDIS=1`); env only seeds empty Redis once.
 2. Keep **Temporal** as the production orchestrator; mark in-hub `procurement.sequence` as demo/dev only — do not grow negotiate/close in both places.  
 3. Prod Temporal → **Cloud** (drop local `postgresql` / Temporal server); keep compose for local demos.  
-4. Align or drop journey hops that have no adapter route yet (`clutch.read`, Exa Discover).  
-5. Spine docs from this README + [ARCHITECTURE.md](docs/ARCHITECTURE.md); treat PLAN_* as deep links, not parallel truths.
+4. Ship **LangGraph** hop reasoning in Lindle/MAS only — [TODO_LANGGRAPH.md](docs/TODO_LANGGRAPH.md).  
+5. Finish **DevOps** prod path — [TODO_DEVOPS.md](docs/TODO_DEVOPS.md).  
+6. Align or drop journey hops that have no adapter route yet (`clutch.read`, Exa Discover).  
+7. Spine docs from this README + [ARCHITECTURE.md](docs/ARCHITECTURE.md); **six** workstreams (2 each) — [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md).
 
 **Merged crate set (target):** `coop-domain` · `coop-application` · `coop-identity` · `coop-a2a` · `coop-store` · `coop-temporal` · `coop-tests`
 
