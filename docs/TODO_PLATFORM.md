@@ -6,6 +6,17 @@
 
 One checklist for result persistence, MCP system backends (Exa / Stack Overflow), and Langfuse. Detail docs stay as design notes; **track work here**.
 
+## Diagram
+
+```mermaid
+flowchart TB
+  C[Caller / Temporal] --> GW[coop-gateway /a2a]
+  GW --> Exa[Exa.ai MCP]
+  GW --> SO[Stack Overflow MCP]
+  GW --> Store[(Result store coop:result:*)]
+  GW --> LF[Langfuse spans]
+```
+
 ## Checklist
 
 ### Result store

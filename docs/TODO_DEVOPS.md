@@ -13,6 +13,18 @@ Local `docker compose` / `./scripts/up.sh` = demos. Prod = **GCP Cloud Run** (`c
 | `temporal-worker` | compose | Cloud Run `coop-temporal-worker` |
 | Iris / Redis | compose Redis | Redis Cloud (`rediss://` + `COOP_REQUIRE_REDIS=1`) |
 
+## Diagram
+
+```mermaid
+flowchart TB
+  GHA[GitHub Actions ci + deploy] --> GAR[Artifact Registry]
+  GAR --> CR[Cloud Run gateway]
+  GAR --> TW[Cloud Run temporal-worker]
+  TW --> TC[Temporal Cloud]
+  TW --> CR
+  CR --> Redis[(Redis Cloud Iris)]
+```
+
 ## Checklist
 
 - [ ] Terraform apply in Coop GCP project; Artifact Registry `coop-a2a` + Cloud Run services

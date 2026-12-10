@@ -6,6 +6,18 @@
 
 Temporal owns durable waits, gates, retries, timers. Coop stays auth + route. In-hub `procurement.sequence` = demo/dry_run only in prod. Pre-pilot intake lives in this workstream.
 
+## Diagram
+
+```mermaid
+flowchart TB
+  TC[Temporal Cloud ContractPipeline] --> W[coop-temporal worker]
+  W --> GW[coop-gateway /a2a]
+  GW --> UP[Lindle / MAS]
+  W --> G[Human gate signal]
+  G -.-> TC
+  TC --> PP[PrePilot planned]
+```
+
 | Workflow | Journey | Status |
 |----------|---------|--------|
 | **ContractPipeline** | draft → negotiate → close | Draft stage scaffold; live Lindle + later phases TODO |

@@ -20,6 +20,18 @@ Suggested seats: **A** = Hub + Temporal · **B** = LangGraph + Procurement · **
 
 Split: Temporal = *when* · LangGraph = *how* · Coop hub = auth + route · DevOps = Cloud Run + Temporal Cloud + Redis Cloud · Platform = results / MCP / Langfuse.
 
+## Diagram (hub / fleet)
+
+```mermaid
+flowchart TB
+  P[Principal API key / JWT] --> GW[coop-gateway AuthN trust RBAC]
+  Iris[(Iris Redis coop:agent:* + fleet)] --> GW
+  GW --> L[agents-http Lindle]
+  GW --> M[mas]
+  GW --> Peer[a2a peers]
+  GW --> O[procurement-orchestrator]
+```
+
 ## Goal (hub)
 
 Reconcile Coop to fundamentals: **observe current → diff vs desired → act**.

@@ -6,12 +6,14 @@
 
 Temporal / `procurement-orchestrator` own *when*. LangGraph owns *how* a hop drafts or negotiates. Graphs sit behind Lindle/MAS HTTP so Coop skill names stay stable. **Zero LangGraph deps in Coop crates.**
 
-```text
-Temporal / orchestrator ──► coop-gateway (auth + route) ──► Lindle / MAS
-                                                              │
-                                                         LangGraph (G1–G3)
-                                                              │
-                                                    same skill response shape
+```mermaid
+flowchart TB
+  WHEN[Temporal / orchestrator] --> GW[coop-gateway auth + route]
+  GW --> L[Lindle ContractGrain]
+  GW --> M[MAS]
+  L --> G1[G1 draft MSA/DPA]
+  L --> G2[G2 negotiate brief]
+  M --> G3[G3 risk options]
 ```
 
 | Graph | Behind | Skills (unchanged) |
