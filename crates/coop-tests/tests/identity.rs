@@ -11,12 +11,14 @@ fn bearer(key: &str) -> HeaderMap {
     h
 }
 
-#[test]
-fn operator_ok_reader_denied_admin_not_act() {
+#[tokio::test]
+async fn operator_ok_reader_denied_admin_not_act() {
     let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
     auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.execute")
+        .await
         .unwrap();
     auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.read")
+        .await
         .unwrap();
 
     let reader = Principal {

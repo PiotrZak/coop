@@ -9,7 +9,7 @@ service / Temporal ─┼──► coop-gateway ──► agents-http · mas · 
                     │      GET /fleets  (roster only)
 ```
 
-**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md) · **Coop5. Agents (plan):** [docs/COOP5_AGENTS.md](docs/COOP5_AGENTS.md)
+**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md) · **Redis Iris:** [docs/STORE.md](docs/STORE.md) · **Coop5. Agents (plan):** [docs/COOP5_AGENTS.md](docs/COOP5_AGENTS.md)
 
 Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [PROCUREMENT_PROCESS.md](docs/PROCUREMENT_PROCESS.md) · [PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_EXA.md](docs/PLAN_EXA.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
 
@@ -30,7 +30,7 @@ Treat the product like a controller: **observe current → diff vs desired → r
 | Hub | AuthN · trust · RBAC · Agent Card · `POST /a2a` · `POST /agents/connect` · `GET /fleets` |
 | Adapters | `agents-http` (Lindle) · `mas` · MCP · peers · in-hub `procurement-orchestrator` |
 | Orchestration | **Two paths** for the same [`journey.rs`](crates/coop-application/src/journey.rs) recipes: in-hub `procurement.sequence` (demo) **and** Temporal ContractPipeline draft+gate |
-| Registry | Mostly **env + in-memory** demo keys/fleets; Redis Iris lives on `feat/redis-cloud-store` (not merged) |
+| Registry | Redis Iris for durable auth, agents and fleets; env + in-memory fallback for local demos |
 | Temporal | Local compose = Postgres + server + UI + worker; Cloud = hosted persistence (no local DB) |
 | Deal truth | Lindle only (contracts, PDFs, counterparties) |
 | Plans only | Exa MCP, LangGraph (in Lindle/MAS), Langfuse, Temporal negotiate/close + CapabilityJourney |
@@ -63,7 +63,7 @@ Temporal Cloud ──► worker ──► coop-gateway     (Service key; hops vi
 
 ### Reconcile (converge current → desired)
 
-1. Merge **Iris** (`feat/redis-cloud-store`) — prod: `COOP_REQUIRE_REDIS=1`; env only seeds empty Redis once.  
+1. Use **Iris** in production (`COOP_REQUIRE_REDIS=1`); env only seeds empty Redis once.
 2. Keep **Temporal** as the production orchestrator; mark in-hub `procurement.sequence` as demo/dev only — do not grow negotiate/close in both places.  
 3. Prod Temporal → **Cloud** (drop local `postgresql` / Temporal server); keep compose for local demos.  
 4. Align or drop journey hops that have no adapter route yet (`clutch.read`, Exa Discover).  
@@ -136,18 +136,19 @@ Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key`
 ## Run (Docker — Coop + Temporal)
 
 ```bash
-./scripts/up.sh          # coop-gateway :7090 + Temporal :7233 / UI :8088 + worker
+./scripts/up.sh          # Redis + coop-gateway :7090 + Temporal :7233 / UI :8088 + worker
 ./scripts/demo-draft.sh  # ContractPipeline draft → approve gate
 ./scripts/down.sh
 ```
 
-Defaults use an agents stub + `COOP_DRY_RUN=1`. Env upstreams are optional — connect after boot (see below).
+Defaults use local Redis, a development-only encryption key, an agents stub, and `COOP_DRY_RUN=1`. Redis and Temporal data persist across restarts. See [docs/STORE.md](docs/STORE.md) for Redis configuration. Env upstreams are optional — connect after boot (see below).
 
 ## Run (local cargo)
 
 ```bash
 # optional env seed — or connect at runtime (preferred for deploy)
 # export AGENTS_SERVICE_URL=… AGENTS_INTERNAL_SECRET=…
+# optional local Redis: COOP_REDIS_URL=redis://127.0.0.1:6379/0 COOP_SECRETS_KEK=…
 # optional: MAS_BASE_URL=…  COOP_MCP_URL=…  COOP_FLEETS_JSON='[…]'
 
 cargo run -p coop-a2a --bin coop-gateway   # :7090
@@ -176,6 +177,7 @@ curl -sS -X POST http://127.0.0.1:7090/agents/connect \
 | `coop-domain` | RBAC · Trust · A2A types · **Fleet** |
 | `coop-application` | Adapter + fleet config from env |
 | `coop-identity` | AuthN (secret / OAuth2 / OIDC / mTLS) |
+| `coop-store` | Redis Iris persistence (auth · agents · fleets) |
 | `coop-a2a` | Gateway + adapters + `procurement.sequence` |
 | `coop-temporal` | Temporal ContractPipeline worker (draft v1) |
 | `coop-tests` | Tests |

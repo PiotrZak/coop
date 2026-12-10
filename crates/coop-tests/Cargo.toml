@@ -12,7 +12,9 @@ coop-application = { path = "../coop-application" }
 coop-a2a = { path = "../coop-a2a" }
 coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }
+coop-store = { path = "../coop-store" }
 http.workspace = true
 jsonwebtoken.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+tokio.workspace = true

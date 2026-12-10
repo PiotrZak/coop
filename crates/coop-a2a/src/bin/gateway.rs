@@ -12,9 +12,9 @@ use coop_a2a::connect::{self, ConnectRequest};
 use coop_a2a::hub::{HubError, HubService};
 use coop_a2a::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
 use coop_a2a::orchestrator_http::{build_card, connect_backends, mcp_bindings_from_orch};
-use coop_application::OrchestratorConfig;
 use coop_domain::Fleet;
 use coop_identity::IdentityAuth;
+use coop_store::{bootstrap, CoopStore};
 use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
 use tower_http::cors::CorsLayer;
@@ -33,6 +33,8 @@ struct AppState {
     auth: Arc<IdentityAuth>,
     fleets: Arc<RwLock<Vec<Fleet>>>,
     mcp: Arc<RwLock<Vec<McpBinding>>>,
+    store: Option<Arc<CoopStore>>,
+    connect_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[tokio::main]
@@ -42,15 +44,24 @@ async fn main() -> Result<()> {
         .init();
 
     let args = Args::parse();
-    let orch = OrchestratorConfig::from_env()?;
-    let agents = connect_backends(&orch).await?;
-    let auth = Arc::new(IdentityAuth::from_env().await?);
+    let boot = bootstrap().await?;
+    let agents = connect_backends(&boot.orch).await?;
+    let auth = Arc::new(boot.auth);
+    let mut mcp = mcp_bindings_from_orch(&boot.orch);
+    if let Some(store) = &boot.store {
+        for binding in &mut mcp {
+            (binding.fleet_id, binding.for_agent) =
+                store.agents().get_mcp_scope(&binding.id).await?;
+        }
+    }
     let state = AppState {
         public_url: format!("http://{}", args.addr),
         hub: HubService::new(auth.clone(), agents),
         auth,
-        fleets: Arc::new(RwLock::new(orch.fleets.clone())),
-        mcp: Arc::new(RwLock::new(mcp_bindings_from_orch(&orch))),
+        fleets: Arc::new(RwLock::new(boot.orch.fleets.clone())),
+        mcp: Arc::new(RwLock::new(mcp)),
+        store: boot.store,
+        connect_lock: Arc::new(tokio::sync::Mutex::new(())),
     };
 
     let app = Router::new()
@@ -78,6 +89,12 @@ async fn agent_card(State(s): State<AppState>) -> impl IntoResponse {
 }
 
 async fn list_fleets(State(s): State<AppState>) -> impl IntoResponse {
+    if let Some(store) = &s.store {
+        match store.fleets().list_fleets().await {
+            Ok(fleets) => return Json(serde_json::json!({ "fleets": fleets })),
+            Err(e) => tracing::warn!(error = %e, "Redis fleet list failed; using memory"),
+        }
+    }
     Json(serde_json::json!({ "fleets": s.fleets.read().expect("fleets").clone() }))
 }
 
@@ -85,6 +102,13 @@ async fn get_fleet(
     State(s): State<AppState>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> impl IntoResponse {
+    if let Some(store) = &s.store {
+        match store.fleets().get_fleet(&id).await {
+            Ok(Some(f)) => return Json(serde_json::json!(f)).into_response(),
+            Ok(None) => {}
+            Err(e) => tracing::warn!(error = %e, "Redis get fleet failed; using memory"),
+        }
+    }
     match s.fleets.read().expect("fleets").iter().find(|f| f.id == id) {
         Some(f) => Json(serde_json::json!(f)).into_response(),
         None => (
@@ -100,7 +124,7 @@ async fn connect_agent(
     headers: HeaderMap,
     Json(body): Json<ConnectRequest>,
 ) -> impl IntoResponse {
-    let (principal, _) = match s.auth.authenticate(&headers) {
+    let (principal, _) = match s.auth.authenticate(&headers).await {
         Ok(p) => p,
         Err(e) => {
             let msg = e.to_string();
@@ -118,6 +142,40 @@ async fn connect_agent(
 
     match connect::prepare(body).await {
         Ok(prepared) => {
+            let _guard = s.connect_lock.lock().await;
+            if let Some(store) = &s.store {
+                let result = async {
+                    store
+                        .agents()
+                        .put_agent(prepared.backend.config(), true)
+                        .await?;
+                    store
+                        .agents()
+                        .put_mcp_scope(
+                            prepared.backend.id(),
+                            prepared.fleet_id.as_deref(),
+                            prepared.for_agent.as_deref(),
+                        )
+                        .await?;
+                    if let Some(fleet_id) = &prepared.fleet_id {
+                        let mut fleets = store.fleets().list_fleets().await?;
+                        Fleet::ensure_system_in(&mut fleets, fleet_id, prepared.backend.id());
+                        if let Some(fleet) = fleets.iter().find(|f| &f.id == fleet_id) {
+                            store.fleets().put_fleet(fleet).await?;
+                        }
+                    }
+                    anyhow::Ok(())
+                }
+                .await;
+                if let Err(e) = result {
+                    tracing::error!(error = %e, "failed to persist connected agent");
+                    return (
+                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({ "error": "failed to persist connected agent" })),
+                    )
+                        .into_response();
+                }
+            }
             let c = {
                 let mut fleets = s.fleets.write().expect("fleets");
                 let mut mcp = s.mcp.write().expect("mcp");
@@ -144,7 +202,7 @@ async fn connect_agent(
 }
 
 async fn whoami(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let (principal, proof) = match s.auth.authenticate(&headers) {
+    let (principal, proof) = match s.auth.authenticate(&headers).await {
         Ok(p) => p,
         Err(e) => {
             let msg = e.to_string();
@@ -216,6 +274,8 @@ mod tests {
             auth,
             fleets: Arc::new(RwLock::new(vec![])),
             mcp: Arc::new(RwLock::new(vec![])),
+            store: None,
+            connect_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -254,5 +314,47 @@ mod tests {
             .await
             .into_response();
         assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn connect_updates_runtime_fleet() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route("/health", get(|| async { "ok" })),
+            )
+            .await
+            .unwrap();
+        });
+        let state = state();
+        let mut headers = HeaderMap::new();
+        headers.insert("x-api-key", HeaderValue::from_static("agent-a-demo-key"));
+        let response = connect_agent(
+            State(state.clone()),
+            headers,
+            Json(ConnectRequest {
+                id: Some("example".into()),
+                base_url: format!("http://{addr}"),
+                auth_secret: "test".into(),
+                kind: None,
+                skills: None,
+                fleet_id: Some("example-fleet".into()),
+                for_agent: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(state.hub.agents().ids().contains(&"example".to_string()));
+        let response = get_fleet(State(state), axum::extract::Path("example-fleet".into()))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let fleet: Fleet = serde_json::from_slice(&body).unwrap();
+        assert!(fleet.get("example").is_some());
+        server.abort();
     }
 }

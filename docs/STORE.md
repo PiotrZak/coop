@@ -1,0 +1,85 @@
+# Redis store (Iris)
+
+**Crate:** `coop-store`  
+**Layers (SOLID / single responsibility):**
+
+| Module | Responsibility |
+|--------|----------------|
+| `config` | Load env (`COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`) |
+| `connectivity` | Connect + PING only |
+| `auth` | Principals + credentials under `coop:auth:*` |
+| `agents` / `fleets` | Adapter registry / fleet roster |
+| `bootstrap` | Wire the above; no Redis commands of its own |
+
+**Not stored:** Temporal workflows, Lindle contracts/RFQs, JWT access tokens.
+
+---
+
+## Env (3 Redis-related vars)
+
+```bash
+# Local Docker Redis
+docker compose up -d redis
+export COOP_REDIS_URL=redis://127.0.0.1:6379/0
+export COOP_SECRETS_KEK=local-dev-kek-change-me
+# optional hard-require Redis (no in-memory demo):
+# export COOP_REQUIRE_REDIS=1
+
+# Redis Cloud (TLS)
+# export COOP_REDIS_URL='rediss://default:PASSWORD@redis-….cloud.redislabs.com:PORT'
+# export COOP_SECRETS_KEK='…'
+# export COOP_REQUIRE_REDIS=1
+```
+
+`REDIS_URL` is accepted as an alias of `COOP_REDIS_URL`.
+
+---
+
+## Auth key layout (linked)
+
+```text
+coop:auth:principal:{agent_id}                HASH   identity card
+coop:auth:principal:{agent_id}:credentials    SET    refs → api:{hash} | mtls:{subject}
+coop:auth:credential:api:{sha256(key)}        HASH   agent_id, kind, label, status, …
+coop:auth:credential:mtls:{subject}           HASH   agent_id, kind, status
+coop:auth:index:principals                    SET
+```
+
+**How they connect**
+
+- Credential → principal: field `agent_id` on the credential HASH (AuthN hot path).
+- Principal → credentials: SET `…:credentials` lists `api:{hash}` / `mtls:{subject}` (inventory / revoke).
+
+```text
+Bearer agent-a-demo-key
+  → SHA-256
+  → HGETALL coop:auth:credential:api:{hash}   # agent_id=agent-a
+  → HGETALL coop:auth:principal:agent-a       # roles, tenant
+```
+
+Reverse:
+
+```text
+SMEMBERS coop:auth:principal:agent-a:credentials
+  → api:abc…  mtls:CN=…
+```
+
+---
+
+## Agents / fleets
+
+```text
+coop:agent:{id} (+ :routes, :secret)
+coop:fleet:{id} (+ :members)
+coop:meta:seeded
+```
+
+---
+
+## Bootstrap flow
+
+1. `StoreConfig::from_env()`
+2. `RedisConn::connect(url)` if URL set
+3. `AuthStore` / `AgentStore` / `FleetStore` via `CoopStore` facade
+4. `seed_if_empty` once
+5. `IdentityAuth` built from **`AuthStore` only** (not mixed into connectivity)

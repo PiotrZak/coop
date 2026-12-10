@@ -20,6 +20,7 @@ clap.workspace = true
 coop-application = { path = "../coop-application" }
 coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }
+coop-store = { path = "../coop-store" }
 http.workspace = true
 reqwest.workspace = true
 serde.workspace = true

@@ -90,6 +90,30 @@ resource "google_cloud_run_v2_service" "coop" {
         }
       }
 
+      dynamic "env" {
+        for_each = var.coop_redis_url != "" ? [1] : []
+        content {
+          name  = "COOP_REQUIRE_REDIS"
+          value = "1"
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.coop_redis_url != "" ? [1] : []
+        content {
+          name  = "COOP_REDIS_URL"
+          value = var.coop_redis_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.coop_secrets_kek != "" ? [1] : []
+        content {
+          name  = "COOP_SECRETS_KEK"
+          value = var.coop_secrets_kek
+        }
+      }
+
       resources {
         limits = {
           cpu    = "1"

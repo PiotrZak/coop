@@ -1,4 +1,4 @@
-# Full local stack: Coop gateway + Temporal + ContractPipeline worker.
+# Full local stack: Redis + Coop gateway + Temporal + ContractPipeline worker.
 #
 #   ./scripts/up.sh
 #   ./scripts/down.sh
@@ -13,6 +13,19 @@
 #            (e.g. http://host.docker.internal:8080 for Lindle on the host).
 
 services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - coop-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   # /health stub so coop-gateway can boot without Lindle.
   agents-stub:
     image: hashicorp/http-echo:1.0.0
@@ -29,8 +42,14 @@ services:
       AGENTS_SERVICE_URL: ${AGENTS_SERVICE_URL:-http://agents-stub:8080}
       AGENTS_INTERNAL_SECRET: ${AGENTS_INTERNAL_SECRET:-dev-secret}
       COOP_PROCUREMENT_ORCHESTRATOR: ${COOP_PROCUREMENT_ORCHESTRATOR:-1}
+      COOP_REDIS_URL: ${COOP_REDIS_URL:-redis://redis:6379/0}
+      COOP_SECRETS_KEK: ${COOP_SECRETS_KEK:-local-dev-kek-change-me}
+      COOP_REQUIRE_REDIS: "1"
     depends_on:
-      - agents-stub
+      agents-stub:
+        condition: service_started
+      redis:
+        condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -117,3 +136,4 @@ services:
 
 volumes:
   temporal_pg:
+  coop-redis-data:

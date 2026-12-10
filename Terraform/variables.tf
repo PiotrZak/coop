@@ -51,6 +51,20 @@ variable "allow_unauthenticated" {
   default     = true
 }
 
+variable "coop_redis_url" {
+  description = "Redis Cloud TLS URL (rediss://default:…@….cloud.redislabs.com:…). Empty skips Redis env injection."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "coop_secrets_kek" {
+  description = "App KEK for encrypting outbound agent secrets in Redis. Required with coop_redis_url."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 # --- Gateway upstreams (non-secret) ---
 
 variable "agents_service_url" {
