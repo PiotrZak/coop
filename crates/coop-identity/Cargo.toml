@@ -7,6 +7,7 @@ description = "Identity infrastructure — AuthN (shared secret / OAuth2 / OIDC 
 
 [dependencies]
 anyhow.workspace = true
+async-trait = "0.1"
 coop-domain = { path = "../coop-domain" }
 http.workspace = true
 jsonwebtoken.workspace = true

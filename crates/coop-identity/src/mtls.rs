@@ -1,6 +1,8 @@
 //! mTLS via TLS-terminator proxy headers.
 
+use crate::lookup::MtlsLookup;
 use anyhow::{anyhow, Result};
+use async_trait::async_trait;
 use coop_domain::{Principal, Role};
 use http::HeaderMap;
 use std::collections::HashMap;
@@ -20,15 +22,24 @@ impl MtlsDirectory {
         self.by_subject.insert(subject_or_cn.into(), principal);
     }
 
-    pub fn demo() -> Self {
-        let mut d = Self::new();
+    /// Demo CN bindings for local/dev and Redis seed-if-empty.
+    pub fn demo_entries() -> Vec<(String, Principal)> {
         let p = Principal {
             agent_id: "agent-a".into(),
             tenant_id: "tenant-a".into(),
             roles: vec![Role::Operator],
         };
-        d.register("agent-a.agents.local", p.clone());
-        d.register("CN=agent-a.agents.local", p);
+        vec![
+            ("agent-a.agents.local".into(), p.clone()),
+            ("CN=agent-a.agents.local".into(), p),
+        ]
+    }
+
+    pub fn demo() -> Self {
+        let mut d = Self::new();
+        for (subject, principal) in Self::demo_entries() {
+            d.register(subject, principal);
+        }
         d
     }
 
@@ -37,20 +48,52 @@ impl MtlsDirectory {
         matches!(flag.to_ascii_lowercase().as_str(), "1" | "true" | "yes").then(Self::demo)
     }
 
+    pub fn mtls_proxy_headers_enabled() -> bool {
+        matches!(
+            env::var("COOP_MTLS_PROXY_HEADERS")
+                .ok()
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str(),
+            "1" | "true" | "yes"
+        )
+    }
+
     /// `Ok(None)` if headers do not indicate a verified client cert.
-    pub fn try_authenticate(&self, headers: &HeaderMap) -> Result<Option<Principal>> {
+    /// `Ok(Some(subject))` when verified (CN preferred when DN present).
+    pub fn verified_subject(headers: &HeaderMap) -> Result<Option<String>> {
         if !verified(headers) {
             return Ok(None);
         }
         let subject = subject(headers)
             .ok_or_else(|| anyhow!("mTLS verified but missing client subject header"))?;
         let cn = extract_cn(subject).unwrap_or(subject);
+        Ok(Some(cn.to_string()))
+    }
+
+    /// `Ok(None)` if headers do not indicate a verified client cert.
+    pub fn try_authenticate(&self, headers: &HeaderMap) -> Result<Option<Principal>> {
+        let Some(resolved) = Self::verified_subject(headers)? else {
+            return Ok(None);
+        };
         self.by_subject
-            .get(cn)
-            .or_else(|| self.by_subject.get(subject))
+            .get(&resolved)
             .cloned()
+            .or_else(|| {
+                // Also try full DN if CN lookup failed and headers had DN.
+                subject(headers).and_then(|dn| self.by_subject.get(dn).cloned())
+            })
             .map(Some)
-            .ok_or_else(|| anyhow!("mTLS subject `{subject}` not registered"))
+            .ok_or_else(|| anyhow!("mTLS subject `{resolved}` not registered"))
+    }
+}
+
+#[async_trait]
+impl MtlsLookup for MtlsDirectory {
+    async fn lookup_subject(&self, subject_or_cn: &str) -> Result<Option<Principal>> {
+        Ok(self.by_subject.get(subject_or_cn).cloned())
     }
 }
 

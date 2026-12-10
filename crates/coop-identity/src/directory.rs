@@ -1,6 +1,8 @@
 //! Shared-secret / API-key AuthN.
 
+use crate::lookup::SharedSecretLookup;
 use anyhow::{anyhow, Result};
+use async_trait::async_trait;
 use coop_domain::{Principal, Role};
 use http::header::{HeaderMap, AUTHORIZATION};
 use std::collections::HashMap;
@@ -19,51 +21,69 @@ impl ApiKeyDirectory {
         self.keys.insert(key.into(), principal);
     }
 
+    /// Demo API keys used for local/dev and Redis seed-if-empty.
+    pub fn demo_entries() -> Vec<(String, Principal)> {
+        vec![
+            (
+                "agent-a-demo-key".into(),
+                Principal {
+                    agent_id: "agent-a".into(),
+                    tenant_id: "tenant-a".into(),
+                    roles: vec![Role::Operator],
+                },
+            ),
+            (
+                "agent-b-demo-key".into(),
+                Principal {
+                    agent_id: "agent-b".into(),
+                    tenant_id: "tenant-b".into(),
+                    roles: vec![Role::Operator],
+                },
+            ),
+            (
+                "reader-demo-key".into(),
+                Principal {
+                    agent_id: "reader".into(),
+                    tenant_id: "shared".into(),
+                    roles: vec![Role::Reader],
+                },
+            ),
+            (
+                "gateway-service-key".into(),
+                Principal {
+                    agent_id: "coop-gateway".into(),
+                    tenant_id: "shared".into(),
+                    roles: vec![Role::Service],
+                },
+            ),
+        ]
+    }
+
     pub fn demo() -> Self {
         let mut d = Self::new();
-        d.register(
-            "agent-a-demo-key",
-            Principal {
-                agent_id: "agent-a".into(),
-                tenant_id: "tenant-a".into(),
-                roles: vec![Role::Operator],
-            },
-        );
-        d.register(
-            "agent-b-demo-key",
-            Principal {
-                agent_id: "agent-b".into(),
-                tenant_id: "tenant-b".into(),
-                roles: vec![Role::Operator],
-            },
-        );
-        d.register(
-            "reader-demo-key",
-            Principal {
-                agent_id: "reader".into(),
-                tenant_id: "shared".into(),
-                roles: vec![Role::Reader],
-            },
-        );
-        d.register(
-            "gateway-service-key",
-            Principal {
-                agent_id: "coop-gateway".into(),
-                tenant_id: "shared".into(),
-                roles: vec![Role::Service],
-            },
-        );
+        for (key, principal) in Self::demo_entries() {
+            d.register(key, principal);
+        }
         d
+    }
+
+    pub fn lookup_key(&self, token: &str) -> Option<Principal> {
+        self.keys.get(token).cloned()
     }
 
     pub fn authenticate(&self, headers: &HeaderMap) -> Result<Principal> {
         let token = bearer(headers)
             .or_else(|| api_key(headers))
             .ok_or_else(|| anyhow!("missing credentials (Bearer or X-API-Key)"))?;
-        self.keys
-            .get(token)
-            .cloned()
+        self.lookup_key(token)
             .ok_or_else(|| anyhow!("invalid credentials"))
+    }
+}
+
+#[async_trait]
+impl SharedSecretLookup for ApiKeyDirectory {
+    async fn lookup(&self, token: &str) -> Result<Option<Principal>> {
+        Ok(self.lookup_key(token))
     }
 }
 
@@ -76,6 +96,10 @@ pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
         .map(str::trim)
 }
 
-fn api_key(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn api_key(headers: &HeaderMap) -> Option<&str> {
     headers.get("x-api-key")?.to_str().ok().map(str::trim)
+}
+
+pub fn credential_token(headers: &HeaderMap) -> Option<&str> {
+    bearer(headers).or_else(|| api_key(headers))
 }

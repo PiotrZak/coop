@@ -1,21 +1,35 @@
 //! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret.
 
-use crate::directory::{bearer, ApiKeyDirectory};
+use crate::directory::{bearer, credential_token, ApiKeyDirectory};
 use crate::jwt::{is_jwt_bearer, JwtAuth};
+use crate::lookup::{MtlsLookup, SharedSecretLookup};
 use crate::mtls::MtlsDirectory;
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use coop_domain::{IdentityProof, Principal, TrustScore};
 use http::HeaderMap;
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct IdentityAuth {
-    keys: ApiKeyDirectory,
+    keys: Arc<dyn SharedSecretLookup>,
     jwt: Option<JwtAuth>,
-    mtls: Option<MtlsDirectory>,
+    mtls: Option<Arc<dyn MtlsLookup>>,
 }
 
 impl IdentityAuth {
     pub fn new(keys: ApiKeyDirectory, jwt: Option<JwtAuth>, mtls: Option<MtlsDirectory>) -> Self {
+        Self {
+            keys: Arc::new(keys),
+            jwt,
+            mtls: mtls.map(|m| Arc::new(m) as Arc<dyn MtlsLookup>),
+        }
+    }
+
+    pub fn with_lookups(
+        keys: Arc<dyn SharedSecretLookup>,
+        jwt: Option<JwtAuth>,
+        mtls: Option<Arc<dyn MtlsLookup>>,
+    ) -> Self {
         Self { keys, jwt, mtls }
     }
 
@@ -39,9 +53,13 @@ impl IdentityAuth {
         self.mtls.is_some()
     }
 
-    pub fn authenticate(&self, headers: &HeaderMap) -> Result<(Principal, IdentityProof)> {
+    pub async fn authenticate(&self, headers: &HeaderMap) -> Result<(Principal, IdentityProof)> {
         if let Some(mtls) = &self.mtls {
-            if let Some(principal) = mtls.try_authenticate(headers)? {
+            if let Some(subject) = MtlsDirectory::verified_subject(headers)? {
+                let principal = mtls
+                    .lookup_subject(&subject)
+                    .await?
+                    .ok_or_else(|| anyhow!("mTLS subject `{subject}` not registered"))?;
                 return Ok((principal, IdentityProof::Mtls));
             }
         }
@@ -52,18 +70,22 @@ impl IdentityAuth {
                 }
             }
         }
-        Ok((
-            self.keys.authenticate(headers)?,
-            IdentityProof::SharedSecret,
-        ))
+        let token = credential_token(headers)
+            .ok_or_else(|| anyhow!("missing credentials (Bearer or X-API-Key)"))?;
+        let principal = self
+            .keys
+            .lookup(token)
+            .await?
+            .ok_or_else(|| anyhow!("invalid credentials"))?;
+        Ok((principal, IdentityProof::SharedSecret))
     }
 
-    pub fn authenticate_and_authorize(
+    pub async fn authenticate_and_authorize(
         &self,
         headers: &HeaderMap,
         skill: &str,
     ) -> Result<(Principal, TrustScore, IdentityProof)> {
-        let (principal, proof) = self.authenticate(headers)?;
+        let (principal, proof) = self.authenticate(headers).await?;
         let trust = principal.authorize_with_trust(skill, proof)?;
         Ok((principal, trust, proof))
     }

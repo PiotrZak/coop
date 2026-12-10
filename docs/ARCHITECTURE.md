@@ -88,15 +88,16 @@ flowchart LR
 
 ## Operating model
 
-### 1) Register (environment)
+### 1) Register (Redis Iris + environment)
 
 | Register | Config / result |
 |----------|-----------------|
-| Lindle | `AGENTS_SERVICE_URL` → adapter `agents-http` |
+| Iris | Redis (`COOP_REDIS_URL` + `COOP_SECRETS_KEK`; Docker or Cloud) — auth under `coop:auth:*`, agents, fleets (`coop-store` layers) |
+| Lindle | `AGENTS_SERVICE_URL` → adapter `agents-http` (seeded into Iris when empty) |
 | MAS | `MAS_BASE_URL` → adapter `mas` |
 | Sequencer (demo) | on by default → `procurement-orchestrator` |
-| Speakers | Demo keys `agent-a-demo-key` / `agent-b-demo-key` (+ optional peers) |
-| Fleet | `COOP_FLEETS_JSON` or demo fleet **`procurement`** — see [ENV.md](./ENV.md) |
+| Speakers | Demo keys (hashed in Iris) / in-memory demo if Redis unset |
+| Fleet | Iris `coop:fleet:*`, else `COOP_FLEETS_JSON` / demo **`procurement`** — see [ENV.md](./ENV.md) |
 
 ### 2) Run
 
