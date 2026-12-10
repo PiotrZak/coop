@@ -18,6 +18,6 @@ rand = "0.8"
 redis = { version = "0.27", default-features = false, features = ["tokio-comp", "connection-manager", "tokio-rustls-comp"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 tracing.workspace = true
 tokio = { workspace = true, features = ["sync"] }
