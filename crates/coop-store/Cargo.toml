@@ -9,7 +9,7 @@ description = "Redis Iris persistence — auth principals, agent registry, fleet
 aes-gcm = "0.10"
 anyhow.workspace = true
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 coop-application = { path = "../coop-application" }
 coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }

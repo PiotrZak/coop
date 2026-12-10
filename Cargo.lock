@@ -461,7 +461,7 @@ dependencies = [
  "aes-gcm",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "coop-application",
  "coop-domain",
  "coop-identity",
