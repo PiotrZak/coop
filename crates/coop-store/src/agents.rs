@@ -67,10 +67,9 @@ impl AgentStore {
     }
 
     pub async fn put_agent_secret(&self, agent_id: &str, plaintext: &str) -> Result<()> {
-        let kek = self
-            .kek
-            .as_ref()
-            .ok_or_else(|| anyhow!("COOP_SECRETS_KEK required to write agent `{agent_id}` secret"))?;
+        let kek = self.kek.as_ref().ok_or_else(|| {
+            anyhow!("COOP_SECRETS_KEK required to write agent `{agent_id}` secret")
+        })?;
         let blob = encrypt(plaintext, kek)?;
         let mut conn = self.manager();
         let _: () = conn
@@ -78,6 +77,43 @@ impl AgentStore {
             .await
             .context("put agent secret")?;
         Ok(())
+    }
+
+    pub async fn put_mcp_scope(
+        &self,
+        agent_id: &str,
+        fleet_id: Option<&str>,
+        for_agent: Option<&str>,
+    ) -> Result<()> {
+        let mut conn = self.manager();
+        redis::pipe()
+            .hset(
+                keys::agent(agent_id),
+                "mcp_fleet_id",
+                fleet_id.unwrap_or(""),
+            )
+            .hset(
+                keys::agent(agent_id),
+                "mcp_for_agent",
+                for_agent.unwrap_or(""),
+            )
+            .query_async::<()>(&mut conn)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_mcp_scope(&self, agent_id: &str) -> Result<(Option<String>, Option<String>)> {
+        let mut conn = self.manager();
+        let (fleet_id, for_agent): (Option<String>, Option<String>) = redis::cmd("HMGET")
+            .arg(keys::agent(agent_id))
+            .arg("mcp_fleet_id")
+            .arg("mcp_for_agent")
+            .query_async(&mut conn)
+            .await?;
+        Ok((
+            fleet_id.filter(|s| !s.is_empty()),
+            for_agent.filter(|s| !s.is_empty()),
+        ))
     }
 
     pub async fn get_agent_secret(&self, agent_id: &str) -> Result<Option<String>> {

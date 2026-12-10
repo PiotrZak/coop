@@ -1,35 +1,24 @@
 # Deploy Coop (GCP Cloud Run)
 
-Shape mirrors Lindle’s Artifact Registry + Cloud Run + GitHub Actions flow.
+Shape mirrors Lindle’s Artifact Registry + Cloud Run + GitHub Actions flow
+(`.github/workflows/backend_prod.yml` / `backend_agents_prod.yml`).
+
 **Do not copy Lindle Action secrets** — create Coop’s own GCP project (or SA) and secrets.
+
+## Components
+
+| Piece | Local | GCP |
+|-------|-------|-----|
+| `coop-gateway` | compose `127.0.0.1:7090` | Cloud Run `coop-a2a` — `[PROD] Coop gateway` |
+| Temporal server | compose `127.0.0.1:7233` | **Temporal Cloud** |
+| Temporal UI | compose `127.0.0.1:8088` | Temporal Cloud UI |
+| `temporal-worker` | compose | Cloud Run `coop-temporal-worker` — `[PROD] Coop Temporal worker` |
+| Iris / Redis | optional | Redis Cloud (when Iris merged) |
 
 ## 1. GCP (once)
 
-1. Create a GCP project (or reuse a non-Lindle project).
-2. Create deployer SA, e.g. `github-actions-deployer`, with roles:
-   - `roles/run.developer`
-   - `roles/iam.serviceAccountUser`
-   - `roles/artifactregistry.writer`  
-   Or apply `Terraform/` after filling `terraform.tfvars` from the example.
-3. Create a JSON key for that SA **out of band** (or prefer Workload Identity Federation later).
-
-## 2. GitHub repo settings
-
-**Variables** (Settings → Variables):
-
-| Name | Example |
-|------|---------|
-| `GCP_PROJECT_ID` | your project id |
-| `GAR_LOCATION` | `europe-central2` |
-| `GCP_REGION` | `europe-central2` |
-
-**Secrets** (Settings → Secrets):
-
-| Name | Purpose |
-|------|---------|
-| `GCP_SA_KEY` | Deployer SA JSON (required for deploy workflow) |
-
-## 3. Terraform
+1. Create a GCP project (not Lindle’s unless intentional).
+2. Apply Terraform:
 
 ```bash
 cd Terraform
@@ -39,17 +28,63 @@ terraform plan
 terraform apply
 ```
 
-## 4. CI / CD
+Terraform creates (Lindle-shaped):
 
-- `ci.yml` — fmt, clippy, test on every PR / push to `main`.
-- `deploy.yml` — builds Docker image, pushes to Artifact Registry, deploys Cloud Run when `GCP_PROJECT_ID` is set and `GCP_SA_KEY` is present.
+| File | Role |
+|------|------|
+| `apis.tf` | Enable Run / Artifact Registry / Secret Manager / IAM |
+| `artifact_registry.tf` | Docker repo `coop-a2a` |
+| `cloud_run.tf` | Gateway (+ optional Temporal worker) |
+| `iam.tf` / `iam_saaccount.tf` | Deployer SA roles (no JSON keys in TF) |
+| `secrets.tf` | Secret Manager shells + runtime SA accessor |
 
-## 5. Local
+3. Create a JSON key for the deployer SA **out of band** → GitHub secret `GCP_SA_KEY`.
+4. Add secret **versions** (values never in git):
 
 ```bash
-export AGENTS_SERVICE_URL=http://127.0.0.1:8080
-export AGENTS_INTERNAL_SECRET=...
-# optional: COOP_MCP_URL + MCP_SERVER_SECRET
-cargo run -p coop-a2a --bin coop-gateway
-cargo run -p coop-a2a --bin coop-demo
+printf '%s' '…' | gcloud secrets versions add agents-internal-secret --data-file=-
+printf '%s' '…' | gcloud secrets versions add coop-api-key --data-file=-
+```
+
+## 2. GitHub repo settings
+
+**Variables**
+
+| Name | Example |
+|------|---------|
+| `GCP_PROJECT_ID` | your project id |
+| `GAR_LOCATION` | `europe-central2` |
+| `GCP_REGION` | `europe-central2` |
+| `TEMPORAL_ADDRESS` | `NAMESPACE.ACCOUNT.tmprl.cloud:7233` (enables worker deploy) |
+| `TEMPORAL_NAMESPACE` | Temporal Cloud namespace |
+| `TEMPORAL_TASK_QUEUE` | `procurement` |
+| `COOP_DRY_RUN` | `0` |
+| `MAS_BASE_URL` / `COOP_MCP_URL` | optional |
+
+**Secrets**
+
+| Name | Purpose |
+|------|---------|
+| `GCP_SA_KEY` | Deployer SA JSON |
+| `COOP_API_KEY` | Worker → gateway AuthN |
+| `MAS_SECRET` / `MCP_SERVER_SECRET` | optional |
+| `SLACK_DEPLOY_WEBHOOK_URL` | optional deploy notify (same pattern as Lindle) |
+
+Agents/Lindle is **not** locked in deploy env. After the gateway is up, register via `POST /agents/connect` (see [ENV.md](./ENV.md)). Optional Terraform `agents_service_url` remains a seed only.
+
+## 3. CI / CD workflows
+
+| Workflow | Trigger | Deploys |
+|----------|---------|---------|
+| `ci.yml` | PR / push `main` | fmt, clippy, test |
+| `deploy.yml` | push / manual | `coop-a2a` + optional `coop-temporal-worker` (`TEMPORAL_ADDRESS`) |
+| `dependabot.yml` | weekly | cargo / actions / docker / terraform |
+
+Fleet/company defaults live in Rust (`COOP_FLEET_ID` / `COOP_COMPANY` = `procurement`) — not GitHub env.
+
+## 4. Local
+
+```bash
+./scripts/up.sh          # loopback ports only
+./scripts/demo-draft.sh
 ```

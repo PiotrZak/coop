@@ -2,11 +2,25 @@
 
 **Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)
 
-## Necessary (pick a stack)
+## Upstreams (env seed **or** runtime connect)
 
-Gateway needs **at least one upstream** (sequencer alone is not enough). Demo API keys are built-in.
+Gateway boots with the in-hub sequencer alone. Wire Lindle/MAS/peers via env **or** `POST /agents/connect` after start (no deploy-time URL lock-in). Demo API keys are built-in.
 
-### Lindle (contract / insights)
+```bash
+# After gateway is up (operator key) — Lindle Agents:
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer agent-a-demo-key" \
+  -H "Content-Type: application/json" \
+  -d '{"base_url":"https://agents.example","auth_secret":"…","fleet_id":"procurement"}'
+
+# MCP bound to an agent + fleet — also written to Agent Card capabilities.extensions:
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer agent-a-demo-key" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"mcp","base_url":"https://mcp.example/mcp","auth_secret":"…","fleet_id":"procurement","for_agent":"agents-http"}'
+```
+
+### Lindle (contract / insights) — optional env seed
 
 | Variable | Required together | Purpose |
 |----------|-------------------|---------|

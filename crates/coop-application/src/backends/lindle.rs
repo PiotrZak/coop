@@ -7,7 +7,7 @@ use anyhow::Result;
 
 /// Live Lindle Agents surface → Coop skills.
 /// Path `{params}` filled from message data (`tenantId` falls back to `default_tenant_id`).
-fn default_agent_routes() -> Vec<SkillRoute> {
+pub fn default_agent_routes() -> Vec<SkillRoute> {
     let mut r = Vec::new();
     r.extend(post("/agents/investigate", &["investigate.execute"]));
     r.extend(get(
@@ -41,42 +41,69 @@ pub fn lindle_orleans_from_env() -> Result<Option<AgentBackendConfig>> {
     else {
         return Ok(None);
     };
+    Ok(Some(agents_http_config("agents-http", base_url, auth_secret)))
+}
 
+/// Build an `agents-http` adapter config (env seed or `POST /agents/connect`).
+pub fn agents_http_config(
+    id: impl Into<String>,
+    base_url: impl Into<String>,
+    auth_secret: impl Into<String>,
+) -> AgentBackendConfig {
     let routes = default_agent_routes();
     let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
-
-    Ok(Some(AgentBackendConfig {
-        id: "agents-http".into(),
+    AgentBackendConfig {
+        id: id.into(),
         kind: AgentBackendKind::AgentsHttp,
-        base_url,
-        auth_secret,
+        base_url: base_url.into().trim_end_matches('/').into(),
+        auth_secret: auth_secret.into(),
         auth_style: AuthStyle::BearerAndLindleHeader,
         health_path: "/health".into(),
         default_tenant_id: "demo-tenant".into(),
         skills,
         priority: 10,
-        required: true,
+        required: false,
         routes,
-    }))
+    }
 }
 
 pub fn lindle_mcp_from_env() -> Result<Option<AgentBackendConfig>> {
     let Some((base_url, auth_secret)) = url_secret("COOP_MCP_URL", "MCP_SERVER_SECRET")? else {
         return Ok(None);
     };
-    Ok(Some(AgentBackendConfig {
-        id: "mcp".into(),
-        kind: AgentBackendKind::Mcp,
+    Ok(Some(mcp_config(
+        "mcp",
         base_url,
         auth_secret,
+        vec!["task.read".into()],
+    )))
+}
+
+/// Build an MCP adapter config (env seed or `POST /agents/connect`).
+pub fn mcp_config(
+    id: impl Into<String>,
+    base_url: impl Into<String>,
+    auth_secret: impl Into<String>,
+    skills: Vec<String>,
+) -> AgentBackendConfig {
+    let base_url = base_url.into().trim_end_matches('/').to_string();
+    AgentBackendConfig {
+        id: id.into(),
+        kind: AgentBackendKind::Mcp,
+        base_url,
+        auth_secret: auth_secret.into(),
         auth_style: AuthStyle::McpSecret,
         health_path: "/mcp".into(),
         default_tenant_id: "demo-tenant".into(),
-        skills: vec!["task.read".into()],
+        skills: if skills.is_empty() {
+            vec!["task.read".into()]
+        } else {
+            skills
+        },
         priority: 0,
         required: false,
         routes: vec![],
-    }))
+    }
 }
 
 #[cfg(test)]

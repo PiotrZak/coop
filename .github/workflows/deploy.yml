@@ -1,10 +1,7 @@
 name: "[PROD] Coop Cloud Run"
 
-# Mirrors Lindle's Cloud Run deploy shape, but secrets stay in THIS repo's
-# GitHub Actions secrets — do not copy Lindle secret values here.
-#
-# Required repo secrets (create empty/own values in GitHub → Settings → Secrets):
-#   GCP_SA_KEY — deployer service account JSON (your GCP project)
+# Lindle-shaped deploy: gateway (+ Temporal worker when TEMPORAL_ADDRESS is set).
+# Secrets stay in THIS repo — do not copy Lindle/Cognispace values.
 
 on:
   push:
@@ -14,22 +11,22 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "Dockerfile"
+      - "crates/coop-temporal/Dockerfile"
       - ".github/workflows/deploy.yml"
       - "Terraform/**"
   workflow_dispatch:
 
 env:
-  # Override in repo Variables if you use a different GCP project.
-  PROJECT_ID: ${{ vars.GCP_PROJECT_ID || 'YOUR_GCP_PROJECT_ID' }}
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
   GAR_LOCATION: ${{ vars.GAR_LOCATION || 'europe-central2' }}
   SERVICE: coop-a2a
+  WORKER_SERVICE: coop-temporal-worker
   REGION: ${{ vars.GCP_REGION || 'europe-central2' }}
   ENVIRONMENT: prod
 
 jobs:
   deploy:
     name: Build & deploy
-    # Set repo Variable GCP_PROJECT_ID when ready; secret GCP_SA_KEY must exist.
     if: ${{ vars.GCP_PROJECT_ID != '' }}
     permissions:
       contents: read
@@ -39,7 +36,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Google Auth
-        id: auth
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
@@ -47,7 +43,7 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Ensure Artifact Registry repo
+      - name: Ensure Artifact Registry
         run: |
           gcloud artifacts repositories describe "${{ env.SERVICE }}" \
             --location="${{ env.GAR_LOCATION }}" \
@@ -56,17 +52,25 @@ jobs:
             --repository-format=docker \
             --location="${{ env.GAR_LOCATION }}" \
             --project="${{ env.PROJECT_ID }}" \
-            --description="Coop A2A edge"
+            --description="Coop A2A"
 
       - name: Build and push
         run: |
           gcloud auth configure-docker "${{ env.GAR_LOCATION }}-docker.pkg.dev" --quiet
-          IMAGE="${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.SERVICE }}/${{ env.ENVIRONMENT }}-${{ github.sha }}"
+          PREFIX="${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.SERVICE }}"
+          TAG="${{ env.ENVIRONMENT }}-${{ github.sha }}"
+          IMAGE="${PREFIX}/${TAG}"
+          WORKER="${PREFIX}/temporal-worker:${TAG}"
           docker build -t "$IMAGE" .
+          docker build -f crates/coop-temporal/Dockerfile -t "$WORKER" .
           docker push "$IMAGE"
+          docker push "$WORKER"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "WORKER_IMAGE=$WORKER" >> "$GITHUB_ENV"
 
-      - name: Deploy Cloud Run
+      # AGENTS_* optional — prefer POST /agents/connect after deploy (no env lock-in).
+      - name: Deploy gateway
+        id: gateway
         uses: google-github-actions/deploy-cloudrun@v2
         with:
           service: ${{ env.SERVICE }}
@@ -76,6 +80,48 @@ jobs:
           flags: "--allow-unauthenticated --min-instances=0 --cpu=1 --memory=512Mi --port=8080 --timeout=60"
           env_vars: |
             RUST_LOG=info
+            COOP_PROCUREMENT_ORCHESTRATOR=1
+            MAS_BASE_URL=${{ vars.MAS_BASE_URL }}
+            MAS_SECRET=${{ secrets.MAS_SECRET }}
+            COOP_MCP_URL=${{ vars.COOP_MCP_URL }}
+            MCP_SERVER_SECRET=${{ secrets.MCP_SERVER_SECRET }}
+
+      - name: Resolve Coop URL for worker
+        if: ${{ vars.TEMPORAL_ADDRESS != '' }}
+        run: |
+          echo "COOP_BASE_URL=${{ vars.COOP_BASE_URL || steps.gateway.outputs.url }}" >> "$GITHUB_ENV"
+
+      - name: Deploy Temporal worker
+        if: ${{ vars.TEMPORAL_ADDRESS != '' }}
+        id: worker
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.WORKER_SERVICE }}
+          region: ${{ env.REGION }}
+          image: ${{ env.WORKER_IMAGE }}
+          revision_traffic: LATEST=100
+          flags: "--no-allow-unauthenticated --min-instances=1 --cpu=1 --memory=512Mi --timeout=300"
+          env_vars: |
+            RUST_LOG=info
+            TEMPORAL_ADDRESS=${{ vars.TEMPORAL_ADDRESS }}
+            TEMPORAL_NAMESPACE=${{ vars.TEMPORAL_NAMESPACE || 'default' }}
+            TEMPORAL_TASK_QUEUE=procurement
+            COOP_BASE_URL=${{ env.COOP_BASE_URL }}
+            COOP_DRY_RUN=${{ vars.COOP_DRY_RUN || '0' }}
+            COOP_API_KEY=${{ secrets.COOP_API_KEY }}
 
       - name: Show URL
-        run: gcloud run services describe ${{ env.SERVICE }} --region ${{ env.REGION }} --format='value(status.url)'
+        run: echo "${{ steps.gateway.outputs.url }}"
+
+      - name: Notify Slack
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_DEPLOY_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then exit 0; fi
+          if [ "${{ job.status }}" = "success" ]; then EMOJI=":white_check_mark:"; STATUS="succeeded"
+          else EMOJI=":x:"; STATUS="failed"; fi
+          COMMIT_MSG=$(git log -1 --pretty=%s ${{ github.sha }} | sed 's/"/\\"/g')
+          curl -sS -X POST -H 'Content-type: application/json' --data "{
+            \"text\": \"${EMOJI} *Coop* prod deploy ${STATUS}\\n• Commit: \\\"${COMMIT_MSG}\\\" - \\\`${{ github.sha }}\\\`\\n• Gateway: ${{ steps.gateway.outputs.url }}\\n• Actor: ${{ github.actor }}\\n• Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"
+          }" "$SLACK_WEBHOOK_URL"

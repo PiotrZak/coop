@@ -1,0 +1,26 @@
+# Dependabot — mirror Lindle ecosystem scanning for Coop.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: terraform
+    directory: /Terraform
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3

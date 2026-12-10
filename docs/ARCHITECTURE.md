@@ -141,8 +141,9 @@ Deal **counterparties** only on Lindle contract payloads — never as Fleet “s
 
 | Endpoint | Role |
 |----------|------|
-| `GET /.well-known/agent.json` | Hub **Agent Card** (skills + security schemes) |
+| `GET /.well-known/agent.json` | Hub **Agent Card** (skills, security, MCP via `capabilities.extensions`) |
 | `POST /a2a` | JSON-RPC `message/send` (`skill`, optional `target_agent`, message parts) |
+| `POST /agents/connect` | Runtime register `agents_http` / `a2a_peer` / `mcp` (optional `fleet_id`, `for_agent`) |
 | `GET /fleets` · `/fleets/{id}` | Roster (not part of auth) |
 | `GET /whoami` | Auth introspection |
 
@@ -158,10 +159,12 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | [COOP5_AGENTS.md](./COOP5_AGENTS.md) | **Coop5. Agents** — five layers × hub (plan only) |
 | [ORCHESTRATOR.md](./ORCHESTRATOR.md) | Skill tables, curl |
 | [FLEET.md](./FLEET.md) | Roster model |
-| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + capability / contract pipeline |
+| [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md) | **Business operate** — two loops, gates, money path |
+| [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) | Fundamentals reconcile + fleet composition checklist |
+| [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + skills / hop recipes (sub-doc) |
 | [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md) | Full P2P / sourcing cycle + pain-point map |
 | [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) | PrePilotAnalysis Temporal in Coop (domain → Lindle) |
-| [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates |
+| [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable fleet starts + gates (sub-doc) |
 | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) | Hop-level reasoning |
 | [PLAN_EXA.md](./PLAN_EXA.md) | Exa.ai as MCP/system backend (not implemented) |
 | [A2A_AUTH_AND_FLOW.md](./A2A_AUTH_AND_FLOW.md) | Auth hop detail |

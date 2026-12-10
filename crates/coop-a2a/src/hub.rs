@@ -32,6 +32,10 @@ impl HubService {
         Self { auth, agents }
     }
 
+    pub fn agents(&self) -> &AgentRegistry {
+        &self.agents
+    }
+
     pub async fn handle_message_send(
         &self,
         headers: &HeaderMap,
