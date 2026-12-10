@@ -1,30 +1,49 @@
-//! Composition root — wires config → connectivity → auth/agents/fleets.
-//! Does not implement Redis ops or env parsing itself (SRP).
+//! Composition root — one env config, then wire Redis (or demo fallback).
 
-use crate::auth::AuthStore;
 use crate::config::StoreConfig;
 use crate::connectivity::RedisConn;
 use crate::crypto::derive_kek;
 use crate::store::CoopStore;
 use anyhow::{bail, Result};
 use coop_application::OrchestratorConfig;
-use coop_identity::{IdentityAuth, JwtAuth, MtlsDirectory};
+use coop_identity::{IdentityAuth, MtlsDirectory, MtlsLookup};
 use std::sync::Arc;
 
-/// Result of wiring Redis (or falling back to in-memory demo when allowed).
+/// Nested env config: store (infra) + orch (registry seed). Not inheritance.
+#[derive(Debug, Clone)]
+pub struct AppConfig {
+    pub store: StoreConfig,
+    pub orch: OrchestratorConfig,
+}
+
+impl AppConfig {
+    pub fn from_env() -> Result<Self> {
+        Ok(Self {
+            store: StoreConfig::from_env()?,
+            orch: OrchestratorConfig::from_env()?,
+        })
+    }
+}
+
+/// Wired runtime: optional Redis + auth + effective orchestrator.
 pub struct BootstrappedStore {
     pub store: Option<Arc<CoopStore>>,
     pub auth: IdentityAuth,
     pub orch: OrchestratorConfig,
 }
 
-/// Load env orchestrator + store config, connect Redis when configured, seed, prefer Redis as SoT.
 pub async fn bootstrap() -> Result<BootstrappedStore> {
-    let env_orch = OrchestratorConfig::from_env()?;
-    let cfg = StoreConfig::from_env()?;
+    bootstrap_with(AppConfig::from_env()?).await
+}
 
-    let Some(url) = cfg.redis_url.clone() else {
-        if cfg.require_redis {
+pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
+    let AppConfig {
+        store: store_cfg,
+        orch: env_orch,
+    } = cfg;
+
+    let Some(url) = store_cfg.redis_url.clone() else {
+        if store_cfg.require_redis {
             bail!(
                 "COOP_REQUIRE_REDIS=1 but COOP_REDIS_URL (or REDIS_URL) is unset. \
                  Start Docker Redis (`docker compose up -d redis`) or set a Redis Cloud rediss:// URL, \
@@ -35,24 +54,26 @@ pub async fn bootstrap() -> Result<BootstrappedStore> {
             "Redis unset — using in-memory demo auth (dev only). \
              Set COOP_REDIS_URL=redis://127.0.0.1:6379/0 and optionally COOP_REQUIRE_REDIS=1"
         );
-        let auth = IdentityAuth::from_env().await?;
         return Ok(BootstrappedStore {
             store: None,
-            auth,
+            auth: IdentityAuth::from_env().await?,
             orch: env_orch,
         });
     };
 
     let conn = RedisConn::connect(&url).await?;
-    let kek = match &cfg.secrets_kek {
-        Some(raw) => Some(derive_kek(raw)?),
-        None => None,
-    };
+    let kek = store_cfg
+        .secrets_kek
+        .as_ref()
+        .map(|raw| derive_kek(raw))
+        .transpose()?;
     let store = Arc::new(CoopStore::new(conn, kek));
     store.seed_if_empty(&env_orch).await?;
 
     let auth_store = Arc::new(store.auth());
-    let identity = build_identity_auth(auth_store).await?;
+    let mtls = MtlsDirectory::mtls_proxy_headers_enabled()
+        .then(|| auth_store.clone() as Arc<dyn MtlsLookup>);
+    let auth = IdentityAuth::from_lookups_env(auth_store, mtls).await?;
 
     let mut backends = store.agents().list_agents().await?;
     if backends.is_empty() {
@@ -68,27 +89,7 @@ pub async fn bootstrap() -> Result<BootstrappedStore> {
 
     Ok(BootstrappedStore {
         store: Some(store),
-        auth: identity,
+        auth,
         orch: OrchestratorConfig { backends, fleets },
     })
-}
-
-/// Build IdentityAuth from the auth layer only (not from CoopStore facade).
-async fn build_identity_auth(auth_store: Arc<AuthStore>) -> Result<IdentityAuth> {
-    let jwt = JwtAuth::from_env().await?;
-    let mtls: Option<Arc<dyn coop_identity::MtlsLookup>> =
-        if MtlsDirectory::mtls_proxy_headers_enabled() {
-            tracing::info!("mTLS proxy-header AuthN enabled (Redis auth bindings)");
-            Some(auth_store.clone() as Arc<dyn coop_identity::MtlsLookup>)
-        } else {
-            None
-        };
-    if jwt.is_some() {
-        tracing::info!("OIDC/OAuth2 JWT AuthN enabled");
-    }
-    Ok(IdentityAuth::with_lookups(
-        auth_store as Arc<dyn coop_identity::SharedSecretLookup>,
-        jwt,
-        mtls,
-    ))
 }

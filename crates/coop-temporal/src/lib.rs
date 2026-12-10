@@ -11,8 +11,7 @@ pub mod workflows;
 pub use activities::CoopActivities;
 pub use domain::{
     ContractPipelineInput, ContractPipelineResult, DraftPackage, GateCommand, GateDecision,
-    GateDecisionKind, HopResult, HopStatus, COOP_COMPANY, COOP_FLEET_ID, CONTRACT_PIPELINE_DRAFT,
-    TASK_QUEUE,
+    GateDecisionKind, HopResult, HopStatus, CONTRACT_PIPELINE_DRAFT, TASK_QUEUE,
 };
 pub use error::{Error, Result as CoopTemporalResult};
 pub use workflows::ContractPipeline;

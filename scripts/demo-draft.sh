@@ -6,8 +6,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 RUN_KEY="${1:-ctr:demo-$(date +%s)}"
-# Matches coop_temporal::COOP_FLEET_ID in code
-WORKFLOW_ID="proc:procurement:contract:${RUN_KEY}"
+FLEET_ID="${COOP_DEMO_FLEET_ID:-ProcureIQ}"
+COMPANY="${COOP_DEMO_COMPANY:-ProcureIQ}"
+WORKFLOW_ID="proc:${FLEET_ID}:contract:${RUN_KEY}"
 export TEMPORAL_ADDRESS="${TEMPORAL_ADDRESS:-localhost:7233}"
 
 if ! curl -fsS "http://127.0.0.1:7090/health" >/dev/null 2>&1; then
@@ -16,7 +17,10 @@ if ! curl -fsS "http://127.0.0.1:7090/health" >/dev/null 2>&1; then
 fi
 
 echo "==> Starting workflow ${WORKFLOW_ID}"
-cargo run -q -p coop-temporal --bin coop-temporal-start -- --run-key "${RUN_KEY}"
+cargo run -q -p coop-temporal --bin coop-temporal-start -- \
+  --run-key "${RUN_KEY}" \
+  --fleet-id "${FLEET_ID}" \
+  --company "${COMPANY}"
 
 echo "==> Signaling GateDecision approve"
 cargo run -q -p coop-temporal --bin coop-temporal-signal -- \

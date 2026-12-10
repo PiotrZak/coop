@@ -4,18 +4,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 pub const TASK_QUEUE: &str = "procurement";
-pub const COOP_FLEET_ID: &str = "procurement";
-pub const COOP_COMPANY: &str = "procurement";
 pub const CONTRACT_PIPELINE_DRAFT: &str = "contract.pipeline.draft";
 pub const REVIEW_DRAFTS: &str = "human.review_drafts";
 pub const GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContractPipelineInput {
-    #[serde(default = "default_fleet")]
     pub fleet_id: String,
     pub run_key: String,
-    #[serde(default = "default_company")]
     pub company: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract_id: Option<String>,
@@ -25,13 +21,6 @@ pub struct ContractPipelineInput {
     pub package: DraftPackage,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub data: Value,
-}
-
-fn default_fleet() -> String {
-    COOP_FLEET_ID.into()
-}
-fn default_company() -> String {
-    COOP_COMPANY.into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -63,7 +52,7 @@ impl DraftPackage {
             purpose: Some("Pilot spend analytics".into()),
             extra: Map::new(),
         };
-        if company != COOP_COMPANY && !company.is_empty() {
+        if !company.is_empty() {
             p.extra.insert("company".into(), json!(company));
         }
         p
@@ -391,7 +380,7 @@ mod tests {
                 {"id":"procurement-orchestrator","role":"system"}
             ]
         });
-        let f = Fleet::from_json(COOP_FLEET_ID, &body).unwrap();
+        let f = Fleet::from_json("ProcureIQ", &body).unwrap();
         assert!(f.allows_member("agent-a"));
         assert!(!f.allows_member("nobody"));
     }
@@ -399,17 +388,17 @@ mod tests {
     #[test]
     fn defaults_and_package() {
         let input = ContractPipelineInput {
-            fleet_id: COOP_FLEET_ID.into(),
+            fleet_id: "ProcureIQ".into(),
             run_key: "ctr:1".into(),
-            company: COOP_COMPANY.into(),
+            company: "ProcureIQ".into(),
             contract_id: Some("ctr:1".into()),
             tenant_id: Some("tenant-a".into()),
-            package: DraftPackage::for_company(COOP_COMPANY),
+            package: DraftPackage::for_company("ProcureIQ"),
             data: json!({"purpose": "Override"}),
         };
         let d = input.stage_data();
-        assert_eq!(d["fleetId"], COOP_FLEET_ID);
-        assert_eq!(d["company"], COOP_COMPANY);
+        assert_eq!(d["fleetId"], "ProcureIQ");
+        assert_eq!(d["company"], "ProcureIQ");
         assert_eq!(d["purpose"], "Override");
     }
 }

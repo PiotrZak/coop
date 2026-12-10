@@ -80,7 +80,7 @@ Agents/Lindle is **not** locked in deploy env. After the gateway is up, register
 | `deploy.yml` | push / manual | `coop-a2a` + optional `coop-temporal-worker` (`TEMPORAL_ADDRESS`) |
 | `dependabot.yml` | weekly | cargo / actions / docker / terraform |
 
-Fleet/company defaults live in Rust (`COOP_FLEET_ID` / `COOP_COMPANY` = `procurement`) — not GitHub env.
+Fleet/company required on Temporal start (`--fleet-id` / `--company`).
 
 ## 4. Local
 

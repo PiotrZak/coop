@@ -161,6 +161,8 @@ Protocol is **A2A-inspired** (card + JSON-RPC skills), not an external A2A SDK d
 | [FLEET.md](./FLEET.md) | Roster model |
 | [STRATEGY_PROCUREMENT.md](./STRATEGY_PROCUREMENT.md) | **Business operate** — two loops, gates, money path |
 | [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) | Fundamentals reconcile + fleet composition checklist |
+| [REDIS_IRIS.md](./REDIS_IRIS.md) | Redis Iris capabilities vs Coop benefit (evaluate) |
+| [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) | Persist A2A/Temporal answers (Redis and/or Redis Iris) |
 | [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot + skills / hop recipes (sub-doc) |
 | [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md) | Full P2P / sourcing cycle + pain-point map |
 | [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) | PrePilotAnalysis Temporal in Coop (domain → Lindle) |

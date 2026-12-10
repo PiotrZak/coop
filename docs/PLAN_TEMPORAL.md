@@ -179,7 +179,7 @@ Start payload is [`ContractPipelineInput`](../crates/coop-temporal/src/domain.rs
 
 `DraftPackage::for_company(company)` supplies defaults per pilot; put company-only fields in `package` extras (flattened) without forking the workflow. Hop body after `stage_data()` uses camelCase (`counterpartyA`, …) for Lindle.
 
-CLI: `coop-temporal-start --fleet … --company …` (or `COOP_COMPANY`).
+CLI: `coop-temporal-start --fleet-id … --company …` (required).
 
 v1: on approve, workflow may complete or pause with `next` recorded — **do not implement negotiate/close activities yet**. Same workflow type gains those stages later.
 

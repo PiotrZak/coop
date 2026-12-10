@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn speakers_vs_systems() {
         let f = Fleet {
-            id: "procurement".into(),
+            id: "ProcureIQ".into(),
             agents: vec![
                 FleetAgent::agent("agent-a", "tenant-a"),
                 FleetAgent::agent("agent-b", "tenant-b"),

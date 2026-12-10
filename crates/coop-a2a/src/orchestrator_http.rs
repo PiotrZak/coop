@@ -2,11 +2,11 @@
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::card::{security_for_auth, AgentCapabilities, AgentCard, McpBinding, Skill};
-use crate::lindle::AgentsHttpClient;
-use crate::mas::MasHttpClient;
-use crate::mcp::LindleMcpClient;
+use crate::connectors::lindle::AgentsHttpClient;
+use crate::connectors::mas::MasHttpClient;
+use crate::connectors::mcp::McpClient;
+use crate::connectors::procurement::ProcurementOrchestrator;
 use crate::peer::A2aPeerClient;
-use crate::procurement::ProcurementOrchestrator;
 use anyhow::{bail, Result};
 use coop_application::{AgentBackendConfig, AgentBackendKind, OrchestratorConfig};
 use coop_domain::Scope;
@@ -24,7 +24,7 @@ pub fn mcp_bindings_from_orch(orch: &OrchestratorConfig) -> Vec<McpBinding> {
 pub fn build_backend(cfg: &AgentBackendConfig) -> Option<Arc<dyn AgentBackend>> {
     match cfg.kind {
         AgentBackendKind::AgentsHttp => Some(Arc::new(AgentsHttpClient::new(cfg.clone()))),
-        AgentBackendKind::Mcp => Some(Arc::new(LindleMcpClient::new(cfg.clone()))),
+        AgentBackendKind::Mcp => Some(Arc::new(McpClient::new(cfg.clone()))),
         AgentBackendKind::A2aPeer => Some(Arc::new(A2aPeerClient::new(cfg.clone()))),
         AgentBackendKind::MasHttp => Some(Arc::new(MasHttpClient::new(cfg.clone()))),
         AgentBackendKind::LocalOrchestrator => None,

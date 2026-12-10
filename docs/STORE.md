@@ -1,6 +1,8 @@
-# Redis store (Iris)
+# Redis store (hub config)
 
 **Crate:** `coop-store`  
+**Note:** Older docs called this “Iris.” That nickname is **not** [Redis Iris](https://redis.io/iris/). Evaluation of Redis Iris for Coop: [REDIS_IRIS.md](./REDIS_IRIS.md). Result persistence plan: [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md).
+
 **Layers (SOLID / single responsibility):**
 
 | Module | Responsibility |
@@ -11,7 +13,8 @@
 | `agents` / `fleets` | Adapter registry / fleet roster |
 | `bootstrap` | Wire the above; no Redis commands of its own |
 
-**Not stored:** Temporal workflows, Lindle contracts/RFQs, JWT access tokens.
+**Not stored (yet):** Temporal workflow artifacts, A2A/`message/send` answers (MCP / AgentsHttp / MAS / peers) — see [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md).  
+Also not stored: Lindle contracts/RFQs as SoT, JWT access tokens.
 
 ---
 

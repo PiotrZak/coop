@@ -35,14 +35,14 @@ pub(crate) fn env_nonempty(var: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// `1`/`true`/`yes`/`on` → true; `0`/`false`/`no`/`off` → false; unset → `default`.
+/// `1` / `true` → true; `0` / `false` → false; unset / other → `default`.
 pub(crate) fn env_flag(var: &str, default: bool) -> bool {
-    match std::env::var(var) {
-        Ok(v) => match v.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "yes" | "on" => true,
-            "0" | "false" | "no" | "off" => false,
-            _ => default,
-        },
-        Err(_) => default,
+    let Ok(raw) = std::env::var(var) else {
+        return default;
+    };
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" => true,
+        "0" | "false" => false,
+        _ => default,
     }
 }

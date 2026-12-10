@@ -74,12 +74,21 @@ Principal AuthN ──► coop-gateway ──► system backends
 - [ ] Seed/connect former speakers as Iris `coop:agent:*` (`A2aPeer` via `COOP_PEERS_JSON` / connect) — no separate speaker registry
 - [ ] Rewrite spine docs (FLEET / ARCHITECTURE / STRATEGY / PLAN_TEMPORAL / README) for systems-only + Iris
 
+### Align fleets into agents
+
+- [ ] **Fleets = groups of agents only** — a fleet is a named set of agent ids for shared communication / trust boundary (who may talk to whom), not a parallel type system with `agent` vs `system` roles
+- [ ] Roster members always refer to Iris `coop:agent:*` (or connect registry); drop special-casing speakers vs backends in fleet model
+- [ ] Gate allow + Temporal ACL = membership in the group; AuthN stays on principals/API keys
+- [ ] Update [FLEET.md](./FLEET.md) + domain `Fleet` / `FleetRole` accordingly (collapse roles or delete role field)
+
 ### Other reconciliation
 
 - [ ] Mark in-hub `procurement.sequence` as demo/dev only; Temporal = prod waits
 - [ ] Prod Temporal → Cloud (compose Postgres stack = local demos only)
 - [x] `POST /agents/connect` (in-memory registry upsert; Operator+) — Iris persistence still TODO
 - [ ] Persist connect via Iris (`coop:agent:*` + API key mint) when store merges
+- [ ] Persist A2A answers + Temporal artifacts (Redis and/or Redis Iris) — [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) · [REDIS_IRIS.md](./REDIS_IRIS.md)
+- [ ] Stack Overflow MCP on A2A (OAuth vs secret) — [TODO_STACKOVERFLOW_MCP.md](./TODO_STACKOVERFLOW_MCP.md)
 - [ ] Default Lindle outbound `tenantId` from `principal.tenant_id` when payload omits it
 - [ ] Include `mcp` on demo/procurement fleet when `COOP_MCP_URL` is set
 - [ ] Align or drop journey hops without routes (`clutch.read`, Exa Discover)
@@ -90,7 +99,7 @@ Principal AuthN ──► coop-gateway ──► system backends
 | Endpoint | Today | Target |
 |----------|-------|--------|
 | `GET /.well-known/agent.json` | Ready | Keep |
-| `POST /a2a` `message/send` | Ready (runtime call) | Keep |
+| `POST /a2a` `message/send` | Ready (runtime call; result not stored) | Persist task/artifact — [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) |
 | `GET /whoami` · `GET /fleets` | Ready | Keep |
 | `POST /agents/connect` | In-memory upsert (`agents_http` / `a2a_peer` / `mcp` + card) | Persist to Iris; return API key |
 
