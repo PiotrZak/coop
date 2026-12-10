@@ -19,5 +19,5 @@ pub use connectors::procurement;
 pub use agent_backend::{AgentBackend, AgentRegistry};
 pub use card::{AgentCard, AgentCapabilities, AgentExtension, McpBinding};
 pub use client::A2aClient;
-pub use hub::HubService;
+pub use hub::{AuthContext, HubError, HubService};
 pub use models::*;
