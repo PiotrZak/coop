@@ -27,6 +27,9 @@ pub struct TenantOnboardingInput {
     pub seed_tier: String,
     #[serde(default)]
     pub answer_pack: Value,
+    /// Skip `onboard.review_tenant` after provision (form / auto path).
+    #[serde(default)]
+    pub auto_approve: bool,
 }
 
 fn default_seed_tier() -> String {
@@ -135,6 +138,19 @@ impl TenantOnboarding {
                 tenant_id,
                 seed_tier: input.seed_tier.clone(),
                 seed_summary: Some(provision),
+                gate: None,
+            });
+        }
+
+        if input.auto_approve {
+            return Ok(TenantOnboardingResult {
+                workflow_id: input.workflow_id(),
+                fleet_id: input.fleet_id,
+                run_key: input.run_key,
+                status: PipelineStatus::Completed,
+                tenant_id,
+                seed_tier: input.seed_tier,
+                seed_summary,
                 gate: None,
             });
         }

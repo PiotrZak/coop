@@ -26,10 +26,12 @@ allow_unauthenticated = true
 # mcp_server_secret_id = "mcp-server-secret"
 
 # Temporal worker on Cloud Run (Temporal Cloud — not local compose Postgres)
+# Setup: docs/DEPLOY.md § Temporal Cloud · docs/TODO_DEVOPS.md
+# temporal_address / temporal_namespace = full handle from `temporal cloud namespace list`
 # deploy_temporal_worker    = true
 # temporal_worker_image_tag = "placeholder"
 # temporal_address          = "your-namespace.account.tmprl.cloud:7233"
-# temporal_namespace        = "your-namespace"
+# temporal_namespace        = "your-namespace.account"   # full handle
 # temporal_task_queue       = "procurement"
 # coop_api_key_secret       = "coop-api-key"
 # coop_dry_run              = "0"

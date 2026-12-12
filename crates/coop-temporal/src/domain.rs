@@ -190,8 +190,8 @@ impl GateCommand {
         self.gate_id = match self.gate_id.as_str() {
             "4" | "human.review_drafts" | "review_drafts" => REVIEW_DRAFTS.into(),
             "onboard.review_tenant" | "review_tenant" => "onboard.review_tenant".into(),
-            "prepilot.review_conclusion" | "review_conclusion" => {
-                "prepilot.review_conclusion".into()
+            "prepilot.review" | "prepilot.review_conclusion" | "review_conclusion" => {
+                "prepilot.review".into()
             }
             other => other.into(),
         };

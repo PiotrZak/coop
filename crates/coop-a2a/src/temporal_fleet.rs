@@ -68,6 +68,12 @@ pub struct FleetStartBody {
     pub seed_tier: Option<String>,
     #[serde(default)]
     pub answer_pack: Option<Value>,
+    /// Opaque Lindle question-set names (optional; otherwise `prepilot.plan` supplies phases).
+    #[serde(default)]
+    pub question_sets: Option<Vec<String>>,
+    /// Skip collect/review gates and complete onboard after provision.
+    #[serde(default)]
+    pub auto_approve: Option<bool>,
     #[serde(default)]
     pub data: Option<Value>,
 }
@@ -162,8 +168,10 @@ pub async fn fleet_start(
                 company: body.company.clone(),
                 tenant_id: body.tenant_id.clone(),
                 seed_tier: body.seed_tier.unwrap_or_else(|| "standard".into()),
-                question_sets: vec!["report".into(), "interview".into()],
+                // Sets come from Lindle (request body or prepilot.plan) — Coop stays opaque.
+                question_sets: body.question_sets.clone().unwrap_or_default(),
                 answer_pack: body.answer_pack.unwrap_or(Value::Null),
+                auto_approve: body.auto_approve.unwrap_or(false),
             };
             let workflow_id = input.workflow_id();
             client
@@ -184,6 +192,7 @@ pub async fn fleet_start(
                 tenant_id: body.tenant_id.clone(),
                 seed_tier: body.seed_tier.unwrap_or_else(|| "lite".into()),
                 answer_pack: body.answer_pack.unwrap_or_else(|| json!({})),
+                auto_approve: body.auto_approve.unwrap_or(false),
             };
             let workflow_id = input.workflow_id();
             client
@@ -275,7 +284,7 @@ pub async fn fleet_signal(
                 let gate_id = body
                     .gate_id
                     .clone()
-                    .unwrap_or_else(|| "prepilot.collect_report".into());
+                    .unwrap_or_else(|| "prepilot.collect.report".into());
                 let payload = AnswerBatch {
                     gate_id,
                     actor: body.actor.clone(),
@@ -297,7 +306,7 @@ pub async fn fleet_signal(
                     gate_id: body
                         .gate_id
                         .clone()
-                        .unwrap_or_else(|| "prepilot.review_conclusion".into()),
+                        .unwrap_or_else(|| "prepilot.review".into()),
                     decision,
                     actor: body.actor.clone(),
                     comment: body.comment.clone(),

@@ -96,9 +96,11 @@ Configurable via `seed_tier` on `TenantOnboarding` input / `onboarding.provision
 
 | Tier | Graph (approx) | Scenarios | When |
 |------|----------------|-----------|------|
-| **`lite`** | ~2 suppliers, 1–2 contracts, few invoices | One sharp tension (e.g. renewal **or** leakage) | −1a 3-day default |
-| **`standard`** (MVP default) | Small fixed set (~3–5 suppliers, contracts + invoices) | Renewal + leakage + concentration | Kickoff after PrePilot |
-| **`full`** | Reserved (nvidia-scale) | Broader INS coverage | Post-MVP; not required |
+| **`lite`** | ~2 suppliers, 1–2 contracts, few invoices + **1** pilot user | One sharp tension (e.g. renewal **or** leakage) | −1a 3-day default |
+| **`standard`** (MVP default) | Small fixed set (~3–5 suppliers, contracts + invoices) + **2** pilot users | Renewal + leakage + concentration | Kickoff after PrePilot |
+| **`full`** | Reserved (nvidia-scale) + **3** pilot users | Broader INS coverage | Post-MVP; not required |
+
+Pilot users come from CUSTOMER_ONBOARDING §4.2 (procurement lead → executive sponsor → IT/InfoSec), labeled from answer-pack **A4/B7** when present. Deterministic ids `{tenant_id}_pilot_{seat}`; demo password `ONBOARD_DEMO_PASSWORD` (default `PilotDemo123!`).
 
 Prefix: `{tenantId}_onboard_*`. Idempotent MERGE.
 

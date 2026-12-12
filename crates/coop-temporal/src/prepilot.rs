@@ -1,4 +1,5 @@
-//! PrePilotAnalysis — ask → collect → synthesize → review → child TenantOnboarding.
+//! PrePilotAnalysis — Coop orchestration only.
+//! Domain plan (sets, gates, skills, answer shape) comes from Lindle `prepilot.plan`.
 
 use std::time::Duration;
 
@@ -16,10 +17,9 @@ use crate::domain::{
 use crate::onboard::{TenantOnboarding, TenantOnboardingInput, TenantOnboardingResult};
 use crate::workflows::activity_opts;
 
-pub const COLLECT_REPORT: &str = "prepilot.collect_report";
-pub const COLLECT_INTERVIEW: &str = "prepilot.collect_interview";
-pub const REVIEW_CONCLUSION: &str = "prepilot.review_conclusion";
-pub const COLLECT_TIMEOUT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+/// Fallback only when Lindle `prepilot.plan` is unavailable.
+const FALLBACK_REVIEW_GATE: &str = "prepilot.review";
+const COLLECT_TIMEOUT: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrePilotAnalysisInput {
@@ -30,10 +30,14 @@ pub struct PrePilotAnalysisInput {
     pub tenant_id: Option<String>,
     #[serde(default = "default_seed_tier")]
     pub seed_tier: String,
+    /// Opaque set names from Lindle (e.g. report / interview). Empty → ask Lindle plan.
     #[serde(default)]
     pub question_sets: Vec<String>,
     #[serde(default)]
     pub answer_pack: Value,
+    /// Form / API path: skip collect + review gates and start TenantOnboarding.
+    #[serde(default)]
+    pub auto_approve: bool,
 }
 
 fn default_seed_tier() -> String {
@@ -56,9 +60,12 @@ pub struct AnswerBatch {
 
 impl AnswerBatch {
     pub fn normalize(mut self) -> Self {
+        // Accept Lindle canonical + legacy aliases without encoding domain sets here.
         self.gate_id = match self.gate_id.as_str() {
-            "collect_report" | "prepilot.collect_report" => COLLECT_REPORT.into(),
-            "collect_interview" | "prepilot.collect_interview" => COLLECT_INTERVIEW.into(),
+            "collect_report" | "prepilot.collect_report" => "prepilot.collect.report".into(),
+            "collect_interview" | "prepilot.collect_interview" => {
+                "prepilot.collect.interview".into()
+            }
             other => other.into(),
         };
         self
@@ -79,6 +86,15 @@ pub struct PrePilotAnalysisResult {
     pub onboard: Option<TenantOnboardingResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<GateCommand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Value>,
+}
+
+#[derive(Debug, Clone)]
+struct CollectPhase {
+    set: String,
+    gate_id: String,
+    skill: String,
 }
 
 #[workflow]
@@ -124,50 +140,55 @@ impl PrePilotAnalysis {
             .await?;
         ctx.state_mut(|s| s.fleet = Some(fleet.clone()));
 
-        // Ask report
-        let _ = ctx
+        // Domain plan from Lindle — Coop does not invent report/interview phases.
+        let plan = ctx
             .execute_activity(
                 CoopActivities::invoke_skill,
                 InvokeSkillArgs {
-                    skill: "prepilot.ask".into(),
+                    skill: "prepilot.plan".into(),
                     target_agent: "agents-http".into(),
                     data: json!({
                         "company": input.company,
-                        "questionSet": "report",
                         "runKey": input.run_key,
+                        "questionSets": input.question_sets,
                     }),
                 },
                 opts.clone(),
             )
-            .await?;
+            .await
+            .unwrap_or_else(|_| json!({}));
 
-        if let Some(timed_out) =
-            wait_answers(ctx, &fleet, COLLECT_REPORT, COLLECT_TIMEOUT).await?
-        {
-            return Ok(timed_out);
-        }
+        let (phases, review_gate, synthesize_skill) =
+            resolve_plan(&plan, &input.question_sets);
+        // Form submits seed the pack up front — don't block on AnswerBatch races.
+        let auto = input.auto_approve || pack_has_answers(&input.answer_pack);
 
-        // Ask interview
-        let _ = ctx
-            .execute_activity(
-                CoopActivities::invoke_skill,
-                InvokeSkillArgs {
-                    skill: "prepilot.ask".into(),
-                    target_agent: "agents-http".into(),
-                    data: json!({
-                        "company": input.company,
-                        "questionSet": "interview",
-                        "runKey": input.run_key,
-                    }),
-                },
-                opts.clone(),
-            )
-            .await?;
+        for phase in &phases {
+            let _ = ctx
+                .execute_activity(
+                    CoopActivities::invoke_skill,
+                    InvokeSkillArgs {
+                        skill: phase.skill.clone(),
+                        target_agent: "agents-http".into(),
+                        data: json!({
+                            "company": input.company,
+                            "questionSet": phase.set,
+                            "runKey": input.run_key,
+                        }),
+                    },
+                    opts.clone(),
+                )
+                .await?;
 
-        if let Some(timed_out) =
-            wait_answers(ctx, &fleet, COLLECT_INTERVIEW, COLLECT_TIMEOUT).await?
-        {
-            return Ok(timed_out);
+            if pack_has_set(&ctx.state(|s| s.answer_pack.clone()), &phase.set) {
+                continue;
+            }
+
+            if let Some(timed_out) =
+                wait_answers(ctx, &fleet, &phase.gate_id, COLLECT_TIMEOUT).await?
+            {
+                return Ok(timed_out);
+            }
         }
 
         let answer_pack = ctx.state(|s| s.answer_pack.clone());
@@ -175,7 +196,7 @@ impl PrePilotAnalysis {
             .execute_activity(
                 CoopActivities::invoke_skill,
                 InvokeSkillArgs {
-                    skill: "prepilot.synthesize".into(),
+                    skill: synthesize_skill,
                     target_agent: "agents-http".into(),
                     data: json!({
                         "company": input.company,
@@ -187,9 +208,12 @@ impl PrePilotAnalysis {
             )
             .await?;
 
-        // Review conclusion gate
+        if auto {
+            return start_onboard_child(ctx, &input, conclusion, plan, None).await;
+        }
+
         ctx.state_mut(|s| {
-            s.pending_gate = Some(REVIEW_CONCLUSION.into());
+            s.pending_gate = Some(review_gate.clone());
             s.gate = None;
         });
         loop {
@@ -208,6 +232,7 @@ impl PrePilotAnalysis {
                     answer_pack: ctx.state(|s| s.answer_pack.clone()),
                     onboard: None,
                     gate: None,
+                    plan: Some(plan),
                 });
             }
             let Some(gate) = ctx.state_mut(|s| s.gate.take()) else {
@@ -220,38 +245,7 @@ impl PrePilotAnalysis {
             match gate.decision {
                 GateDecisionKind::Approve => {
                     ctx.state_mut(|s| s.pending_gate = None);
-                    let answer_pack = ctx.state(|s| s.answer_pack.clone());
-                    let child_input = TenantOnboardingInput {
-                        fleet_id: input.fleet_id.clone(),
-                        run_key: format!("onboard:{}", input.run_key),
-                        company: input.company.clone(),
-                        tenant_id: input.tenant_id.clone(),
-                        seed_tier: input.seed_tier.clone(),
-                        answer_pack: answer_pack.clone(),
-                    };
-                    let child_id = child_input.workflow_id();
-                    let started = ctx
-                        .start_child_workflow(
-                            TenantOnboarding::run,
-                            child_input,
-                            ChildWorkflowOptions::workflow_id(child_id),
-                        )
-                        .await?;
-                    let onboard = started.result().await?;
-                    return Ok(PrePilotAnalysisResult {
-                        workflow_id: input.workflow_id(),
-                        fleet_id: input.fleet_id,
-                        run_key: input.run_key,
-                        status: match onboard.status {
-                            PipelineStatus::Completed => PipelineStatus::Completed,
-                            PipelineStatus::Rejected => PipelineStatus::Rejected,
-                            PipelineStatus::TimedOut => PipelineStatus::TimedOut,
-                        },
-                        conclusion: Some(conclusion),
-                        answer_pack,
-                        onboard: Some(onboard),
-                        gate: Some(gate),
-                    });
+                    return start_onboard_child(ctx, &input, conclusion, plan, Some(gate)).await;
                 }
                 GateDecisionKind::Reject => {
                     ctx.state_mut(|s| s.pending_gate = None);
@@ -264,10 +258,10 @@ impl PrePilotAnalysis {
                         answer_pack: ctx.state(|s| s.answer_pack.clone()),
                         onboard: None,
                         gate: Some(gate),
+                        plan: Some(plan),
                     });
                 }
                 GateDecisionKind::Changes => {
-                    // Stay on review gate for a later approve/reject.
                     continue;
                 }
             }
@@ -289,6 +283,137 @@ impl PrePilotAnalysis {
             self.gate = Some(cmd);
         }
     }
+}
+
+fn pack_has_answers(pack: &Value) -> bool {
+    match pack {
+        Value::Object(map) => map.iter().any(|(k, v)| {
+            if k.starts_with('_') {
+                return false;
+            }
+            match v {
+                Value::Object(section) => !section.is_empty(),
+                Value::String(s) => !s.trim().is_empty(),
+                Value::Null => false,
+                _ => true,
+            }
+        }),
+        _ => false,
+    }
+}
+
+fn pack_has_set(pack: &Value, set: &str) -> bool {
+    pack.get(set)
+        .and_then(|v| v.as_object())
+        .map(|o| !o.is_empty())
+        .unwrap_or(false)
+}
+
+async fn start_onboard_child(
+    ctx: &mut WorkflowContext<PrePilotAnalysis>,
+    input: &PrePilotAnalysisInput,
+    conclusion: Value,
+    plan: Value,
+    gate: Option<GateCommand>,
+) -> WorkflowResult<PrePilotAnalysisResult> {
+    let answer_pack = ctx.state(|s| s.answer_pack.clone());
+    let child_input = TenantOnboardingInput {
+        fleet_id: input.fleet_id.clone(),
+        run_key: format!("onboard:{}", input.run_key),
+        company: input.company.clone(),
+        tenant_id: input.tenant_id.clone(),
+        seed_tier: input.seed_tier.clone(),
+        answer_pack: answer_pack.clone(),
+        auto_approve: input.auto_approve || pack_has_answers(&answer_pack),
+    };
+    let child_id = child_input.workflow_id();
+    let started = ctx
+        .start_child_workflow(
+            TenantOnboarding::run,
+            child_input,
+            ChildWorkflowOptions::workflow_id(child_id),
+        )
+        .await?;
+    let onboard = started.result().await?;
+    Ok(PrePilotAnalysisResult {
+        workflow_id: input.workflow_id(),
+        fleet_id: input.fleet_id.clone(),
+        run_key: input.run_key.clone(),
+        status: match onboard.status {
+            PipelineStatus::Completed => PipelineStatus::Completed,
+            PipelineStatus::Rejected => PipelineStatus::Rejected,
+            PipelineStatus::TimedOut => PipelineStatus::TimedOut,
+        },
+        conclusion: Some(conclusion),
+        answer_pack,
+        onboard: Some(onboard),
+        gate,
+        plan: Some(plan),
+    })
+}
+
+fn resolve_plan(plan: &Value, question_sets: &[String]) -> (Vec<CollectPhase>, String, String) {
+    let mut phases = Vec::new();
+    if let Some(arr) = plan.get("phases").and_then(|v| v.as_array()) {
+        for item in arr {
+            let set = item
+                .get("set")
+                .or_else(|| item.get("questionSet"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if set.is_empty() {
+                continue;
+            }
+            let gate_id = item
+                .get("gateId")
+                .or_else(|| item.get("gate_id"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("prepilot.collect.{set}"));
+            let skill = item
+                .get("skill")
+                .and_then(|v| v.as_str())
+                .unwrap_or("prepilot.ask")
+                .to_string();
+            phases.push(CollectPhase {
+                set,
+                gate_id,
+                skill,
+            });
+        }
+    }
+
+    if phases.is_empty() {
+        let sets = if question_sets.is_empty() {
+            // Last-resort opaque defaults — real sets should come from Lindle plan.
+            vec!["report".into(), "interview".into()]
+        } else {
+            question_sets.to_vec()
+        };
+        for set in sets {
+            phases.push(CollectPhase {
+                gate_id: format!("prepilot.collect.{set}"),
+                skill: "prepilot.ask".into(),
+                set,
+            });
+        }
+    }
+
+    let review_gate = plan
+        .get("reviewGateId")
+        .or_else(|| plan.get("review_gate_id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(FALLBACK_REVIEW_GATE)
+        .to_string();
+    let synthesize_skill = plan
+        .get("synthesizeSkill")
+        .or_else(|| plan.get("synthesize_skill"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("prepilot.synthesize")
+        .to_string();
+    (phases, review_gate, synthesize_skill)
 }
 
 async fn wait_answers(
@@ -318,6 +443,7 @@ async fn wait_answers(
                 answer_pack: ctx.state(|s| s.answer_pack.clone()),
                 onboard: None,
                 gate: None,
+                plan: None,
             }));
         }
         let Some(batch) = ctx.state_mut(|s| s.answers.take()) else {
@@ -343,8 +469,19 @@ fn merge_answers(pack: &mut Value, incoming: &Value) {
     };
     match incoming {
         Value::Object(src) => {
+            // Nested section objects (report/interview) merge one level deep.
             for (k, v) in src {
-                dst.insert(k.clone(), v.clone());
+                if let (Some(Value::Object(existing)), Value::Object(add)) =
+                    (dst.get(k).cloned(), v)
+                {
+                    let mut merged = existing;
+                    for (ik, iv) in add {
+                        merged.insert(ik.clone(), iv.clone());
+                    }
+                    dst.insert(k.clone(), Value::Object(merged));
+                } else {
+                    dst.insert(k.clone(), v.clone());
+                }
             }
         }
         other if !other.is_null() => {
