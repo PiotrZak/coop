@@ -136,6 +136,13 @@ impl CoopGateway for CoopHttpAdapter {
         if let Some(data) = task.pointer("/status/message/parts/0/data").cloned() {
             return Ok(data);
         }
+        if let Some(data) = task
+            .pointer("/artifact/data")
+            .or_else(|| task.pointer("/artifacts/0/data"))
+            .cloned()
+        {
+            return Ok(data);
+        }
         if let Some(data) = task.get("data").cloned() {
             return Ok(data);
         }

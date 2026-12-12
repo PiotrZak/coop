@@ -128,8 +128,16 @@ impl TenantOnboarding {
         let status_str = provision
             .get("status")
             .and_then(|v| v.as_str())
-            .unwrap_or("ok");
-        if status_str == "error" {
+            .unwrap_or("");
+        let phase = provision
+            .get("phase")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let provision_failed = status_str.eq_ignore_ascii_case("error")
+            || phase.eq_ignore_ascii_case("failed")
+            || provision.get("error").is_some()
+            || (seed_summary.is_none() && !status_str.eq_ignore_ascii_case("ok"));
+        if provision_failed {
             return Ok(TenantOnboardingResult {
                 workflow_id: input.workflow_id(),
                 fleet_id: input.fleet_id.clone(),
