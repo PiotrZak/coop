@@ -21,7 +21,9 @@ impl CoopStore {
         Ok(())
     }
 
-    /// If Redis has no auth principals, seed demo auth + env agents/fleets.
+    /// First-boot only: demo auth + env agents/fleets.
+    /// Skill catalog deltas after first boot are applied in `bootstrap` via
+    /// [`coop_application::reconcile_backends`] — this method must stay empty-only.
     pub async fn seed_if_empty(&self, orch: &OrchestratorConfig) -> Result<()> {
         let auth = self.auth();
         if self.is_seeded().await? || auth.principal_count().await? > 0 {

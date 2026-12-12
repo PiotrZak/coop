@@ -96,11 +96,11 @@ Configurable via `seed_tier` on `TenantOnboarding` input / `onboarding.provision
 
 | Tier | Graph (approx) | Scenarios | When |
 |------|----------------|-----------|------|
-| **`lite`** | ~2 suppliers, 1–2 contracts, few invoices + **1** pilot user | One sharp tension (e.g. renewal **or** leakage) | −1a 3-day default |
-| **`standard`** (MVP default) | Small fixed set (~3–5 suppliers, contracts + invoices) + **2** pilot users | Renewal + leakage + concentration | Kickoff after PrePilot |
-| **`full`** | Reserved (nvidia-scale) + **3** pilot users | Broader INS coverage | Post-MVP; not required |
+| **`lite`** | ~10 suppliers / 8 contracts / 28 invoices + **1** pilot user | One sharp tension (e.g. renewal **or** leakage) | −1a 3-day default |
+| **`standard`** (MVP default) | ~20 / 16 / 60 + **2** pilot users (or Lindle `_seed` plan) | Renewal + leakage + concentration | Kickoff after PrePilot |
+| **`full`** | ~30 / 24 / 90 + **3** pilot users | Broader INS coverage | Post-MVP; not required |
 
-Pilot users come from CUSTOMER_ONBOARDING §4.2 (procurement lead → executive sponsor → IT/InfoSec), labeled from answer-pack **A4/B7** when present. Deterministic ids `{tenant_id}_pilot_{seat}`; demo password `ONBOARD_DEMO_PASSWORD` (default `PilotDemo123!`).
+Pilot users come from CUSTOMER_ONBOARDING §4.2 (procurement lead → executive sponsor → IT/InfoSec), labeled from answer-pack **A4/B7** when present. Deterministic ids `{tenant_id}_pilot_{seat}`; emails `{seat}@{tenant_id}.pilot.lindle.dev` (public TLD — `/auth/login` rejects `.local`); demo password `ONBOARD_DEMO_PASSWORD` (default `PilotDemo123!`). Shared helpers live in Lindle `pilot_seats.py` (seed + pack UI must stay in sync).
 
 Prefix: `{tenantId}_onboard_*`. Idempotent MERGE.
 

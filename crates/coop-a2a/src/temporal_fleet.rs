@@ -129,10 +129,11 @@ fn infer_workflow(workflow_id: &str, explicit: Option<&str>) -> String {
     if let Some(w) = explicit {
         return w.to_string();
     }
-    if workflow_id.contains(":prepilot:") {
-        "PrePilotAnalysis".into()
-    } else if workflow_id.contains(":onboard:") {
+    // Onboard run keys can embed "prepilot:…" — check onboard first.
+    if workflow_id.contains(":onboard:") {
         "TenantOnboarding".into()
+    } else if workflow_id.contains(":prepilot:") {
+        "PrePilotAnalysis".into()
     } else {
         "ContractPipeline".into()
     }

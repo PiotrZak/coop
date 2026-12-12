@@ -11,7 +11,7 @@ use crate::activities::CoopActivities;
 use crate::domain::{
     Fleet, GateCommand, GateDecisionKind, InvokeSkillArgs, PipelineStatus, GATE_TIMEOUT,
 };
-use crate::workflows::activity_opts;
+use crate::workflows::{activity_opts, provision_activity_opts};
 
 pub const REVIEW_TENANT: &str = "onboard.review_tenant";
 pub const ONBOARDING_PROVISION: &str = "onboarding.provision";
@@ -93,6 +93,7 @@ impl TenantOnboarding {
     pub async fn run(ctx: &mut WorkflowContext<Self>) -> WorkflowResult<TenantOnboardingResult> {
         let input = ctx.state(|s| s.input.clone());
         let opts = activity_opts();
+        let provision_opts = provision_activity_opts();
 
         let fleet = ctx
             .execute_activity(
@@ -111,7 +112,7 @@ impl TenantOnboarding {
                     target_agent: "agents-http".into(),
                     data: input.provision_data(),
                 },
-                opts,
+                provision_opts,
             )
             .await?;
 
