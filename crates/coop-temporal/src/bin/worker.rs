@@ -3,7 +3,9 @@ use std::str::FromStr;
 use temporalio_client::{Client, ClientOptions, Connection, ConnectionOptions, Url};
 use temporalio_sdk::{Runtime, Worker, WorkerOptions};
 
-use coop_temporal::{CoopActivities, ContractPipeline, TASK_QUEUE};
+use coop_temporal::{
+    CoopActivities, ContractPipeline, PrePilotAnalysis, TenantOnboarding, TASK_QUEUE,
+};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -36,6 +38,8 @@ async fn main() -> anyhow::Result<()> {
     let opts = WorkerOptions::new(task_queue)
         .register_activities(activities)
         .register_workflow::<ContractPipeline>()?
+        .register_workflow::<TenantOnboarding>()?
+        .register_workflow::<PrePilotAnalysis>()?
         .build();
     let mut worker = Worker::new(&runtime, client, opts)?;
     let shutdown = worker.shutdown_handle();

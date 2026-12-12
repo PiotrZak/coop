@@ -12,6 +12,7 @@ use coop_a2a::connect::{self, ConnectRequest};
 use coop_a2a::hub::HubService;
 use coop_a2a::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
 use coop_a2a::orchestrator_http::{build_card, connect_backends, mcp_bindings_from_orch};
+use coop_a2a::temporal_fleet::{self, TemporalFleetState};
 use coop_domain::Fleet;
 use coop_identity::IdentityAuth;
 use coop_store::{bootstrap, CoopStore};
@@ -64,6 +65,19 @@ async fn main() -> Result<()> {
         connect_lock: Arc::new(tokio::sync::Mutex::new(())),
     };
 
+    let temporal = TemporalFleetState::from_env(state.auth.clone());
+    let temporal_routes = Router::new()
+        .route("/fleets/{id}/runs", post(temporal_fleet::fleet_start))
+        .route(
+            "/fleets/{id}/runs/{workflow_id}/signal",
+            post(temporal_fleet::fleet_signal),
+        )
+        .route(
+            "/fleets/{id}/runs/{workflow_id}",
+            get(temporal_fleet::fleet_status),
+        )
+        .with_state(temporal);
+
     let app = Router::new()
         .route("/.well-known/agent.json", get(agent_card))
         .route(
@@ -75,6 +89,7 @@ async fn main() -> Result<()> {
         .route("/fleets/{id}", get(get_fleet))
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
+        .merge(temporal_routes)
         .layer(CorsLayer::permissive())
         .with_state(state);
 

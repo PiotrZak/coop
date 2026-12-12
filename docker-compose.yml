@@ -45,6 +45,10 @@ services:
       COOP_REDIS_URL: ${COOP_REDIS_URL:-redis://redis:6379/0}
       COOP_SECRETS_KEK: ${COOP_SECRETS_KEK:-local-dev-kek-change-me}
       COOP_REQUIRE_REDIS: "1"
+      # Fleet start/signal client — must use compose DNS, not localhost.
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS:-temporal:7233}
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+      TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE:-procurement}
     depends_on:
       agents-stub:
         condition: service_started

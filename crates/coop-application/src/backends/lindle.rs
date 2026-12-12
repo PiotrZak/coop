@@ -29,6 +29,14 @@ pub fn default_agent_routes() -> Vec<SkillRoute> {
         "/agents/contract/{tenantId}/{contractId}",
         &["contract.read"],
     ));
+    r.extend(post("/agents/prepilot/plan", &["prepilot.plan"]));
+    r.extend(post("/agents/prepilot/ask", &["prepilot.ask"]));
+    r.extend(post("/agents/prepilot/synthesize", &["prepilot.synthesize"]));
+    r.extend(post("/agents/onboard", &["onboarding.provision"]));
+    r.extend(get(
+        "/agents/onboard/{tenantId}",
+        &["onboarding.status"],
+    ));
     r.extend(get("/agents/runs", &["runs.read"]));
     // Legacy demo skills
     r.extend(post("/agents/task.execute", &["task.execute"]));
@@ -124,6 +132,11 @@ mod tests {
             "contract.draft",
             "contract.dpa",
             "contract.read",
+            "prepilot.plan",
+            "prepilot.ask",
+            "prepilot.synthesize",
+            "onboarding.provision",
+            "onboarding.status",
             "runs.read",
         ] {
             assert!(r.iter().any(|x| x.skill == skill), "missing skill {skill}");

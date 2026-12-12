@@ -8,6 +8,15 @@ pub const CONTRACT_PIPELINE_DRAFT: &str = "contract.pipeline.draft";
 pub const REVIEW_DRAFTS: &str = "human.review_drafts";
 pub const GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
+/// Opaque skill invoke (e.g. `onboarding.provision`) via Coop `/a2a`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvokeSkillArgs {
+    pub skill: String,
+    pub target_agent: String,
+    #[serde(default)]
+    pub data: Value,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContractPipelineInput {
     pub fleet_id: String,
@@ -180,6 +189,10 @@ impl GateCommand {
     pub fn normalize(mut self) -> Self {
         self.gate_id = match self.gate_id.as_str() {
             "4" | "human.review_drafts" | "review_drafts" => REVIEW_DRAFTS.into(),
+            "onboard.review_tenant" | "review_tenant" => "onboard.review_tenant".into(),
+            "prepilot.review" | "prepilot.review_conclusion" | "review_conclusion" => {
+                "prepilot.review".into()
+            }
             other => other.into(),
         };
         self
