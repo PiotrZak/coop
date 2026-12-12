@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::domain::{Fleet, RunSequenceArgs, SequenceStageResult};
+use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
 use crate::error::{Error, Result};
 use crate::ports::CoopGateway;
 
@@ -116,5 +116,29 @@ impl CoopGateway for CoopHttpAdapter {
             return Err(Error::hop(failed.join(", ")));
         }
         Ok(stage)
+    }
+
+    async fn invoke_skill(&self, args: InvokeSkillArgs) -> Result<Value> {
+        if self.dry_run {
+            return Ok(json!({
+                "status": "ok",
+                "dryRun": true,
+                "skill": args.skill,
+                "tenantId": args.data.get("tenantId").cloned().unwrap_or(json!("acme")),
+                "seedTier": args.data.get("seedTier").cloned().unwrap_or(json!("standard")),
+                "seedSummary": { "dryRun": true }
+            }));
+        }
+        let task = self
+            .a2a_send(&args.skill, &args.target_agent, args.data)
+            .await?;
+        // Prefer nested data / artifact; else whole result.
+        if let Some(data) = task.pointer("/status/message/parts/0/data").cloned() {
+            return Ok(data);
+        }
+        if let Some(data) = task.get("data").cloned() {
+            return Ok(data);
+        }
+        Ok(task)
     }
 }

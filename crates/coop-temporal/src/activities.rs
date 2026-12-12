@@ -5,7 +5,9 @@ use temporalio_macros::activities;
 use temporalio_sdk::activities::{ActivityContext, ActivityError};
 
 use crate::adapters::CoopHttpAdapter;
-use crate::domain::{Fleet, RunSequenceArgs, SequenceStageResult};
+use serde_json::Value;
+
+use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
 use crate::error::IntoActivityResult;
 use crate::ports::CoopGateway;
 
@@ -48,5 +50,14 @@ impl CoopActivities {
         args: RunSequenceArgs,
     ) -> Result<SequenceStageResult, ActivityError> {
         self.coop.run_sequence(args).await.or_activity()
+    }
+
+    #[activity]
+    pub async fn invoke_skill(
+        self: std::sync::Arc<Self>,
+        _ctx: ActivityContext,
+        args: InvokeSkillArgs,
+    ) -> Result<Value, ActivityError> {
+        self.coop.invoke_skill(args).await.or_activity()
     }
 }

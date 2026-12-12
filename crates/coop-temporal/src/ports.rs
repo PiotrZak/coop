@@ -1,6 +1,8 @@
 //! Outbound port into the Coop bounded context (Identity & Routing).
 
-use crate::domain::{Fleet, RunSequenceArgs, SequenceStageResult};
+use serde_json::Value;
+
+use crate::domain::{Fleet, InvokeSkillArgs, RunSequenceArgs, SequenceStageResult};
 use crate::error::Result;
 
 /// Port — process BC depends on this, not on HTTP.
@@ -15,4 +17,9 @@ pub trait CoopGateway: Send + Sync {
         &self,
         args: RunSequenceArgs,
     ) -> impl std::future::Future<Output = Result<SequenceStageResult>> + Send;
+
+    fn invoke_skill(
+        &self,
+        args: InvokeSkillArgs,
+    ) -> impl std::future::Future<Output = Result<Value>> + Send;
 }
