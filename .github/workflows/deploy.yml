@@ -1,7 +1,7 @@
 name: "[PROD] Coop Cloud Run"
 
-# Lindle-shaped deploy: gateway (+ Temporal worker when TEMPORAL_ADDRESS is set).
-# Secrets stay in THIS repo — do not copy Lindle/Cognispace values.
+# Gateway + Temporal worker. Secret *values* live in GCP Secret Manager (Terraform shells).
+# This workflow mounts them by secret id — do not paste Lindle secrets here.
 
 on:
   push:
@@ -23,6 +23,12 @@ env:
   WORKER_SERVICE: coop-temporal-worker
   REGION: ${{ vars.GCP_REGION || 'europe-central2' }}
   ENVIRONMENT: prod
+  # Secret Manager ids (must match Terraform defaults / tfvars)
+  SM_AGENTS: agents-internal-secret
+  SM_REDIS: coop-redis-url
+  SM_KEK: coop-secrets-kek
+  SM_COOP_API: coop-api-key
+  SM_TEMPORAL: temporal-api-key
 
 jobs:
   deploy:
@@ -68,7 +74,7 @@ jobs:
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           echo "WORKER_IMAGE=$WORKER" >> "$GITHUB_ENV"
 
-      # AGENTS_* optional — prefer POST /agents/connect after deploy (no env lock-in).
+      # Non-secret env only; secrets mounted from Secret Manager (Terraform-created ids).
       - name: Deploy gateway
         id: gateway
         uses: google-github-actions/deploy-cloudrun@v2
@@ -81,10 +87,13 @@ jobs:
           env_vars: |
             RUST_LOG=info
             COOP_PROCUREMENT_ORCHESTRATOR=1
+            COOP_REQUIRE_REDIS=1
             MAS_BASE_URL=${{ vars.MAS_BASE_URL }}
-            MAS_SECRET=${{ secrets.MAS_SECRET }}
             COOP_MCP_URL=${{ vars.COOP_MCP_URL }}
-            MCP_SERVER_SECRET=${{ secrets.MCP_SERVER_SECRET }}
+          secrets: |
+            COOP_REDIS_URL=${{ env.SM_REDIS }}:latest
+            COOP_SECRETS_KEK=${{ env.SM_KEK }}:latest
+            AGENTS_INTERNAL_SECRET=${{ env.SM_AGENTS }}:latest
 
       - name: Resolve Coop URL for worker
         if: ${{ vars.TEMPORAL_ADDRESS != '' }}
@@ -105,10 +114,12 @@ jobs:
             RUST_LOG=info
             TEMPORAL_ADDRESS=${{ vars.TEMPORAL_ADDRESS }}
             TEMPORAL_NAMESPACE=${{ vars.TEMPORAL_NAMESPACE || 'default' }}
-            TEMPORAL_TASK_QUEUE=procurement
+            TEMPORAL_TASK_QUEUE=${{ vars.TEMPORAL_TASK_QUEUE || 'procurement' }}
             COOP_BASE_URL=${{ env.COOP_BASE_URL }}
             COOP_DRY_RUN=${{ vars.COOP_DRY_RUN || '0' }}
-            COOP_API_KEY=${{ secrets.COOP_API_KEY }}
+          secrets: |
+            COOP_API_KEY=${{ env.SM_COOP_API }}:latest
+            TEMPORAL_API_KEY=${{ env.SM_TEMPORAL }}:latest
 
       - name: Show URL
         run: echo "${{ steps.gateway.outputs.url }}"
