@@ -1,0 +1,30 @@
+name: Lindle Scout Slack test
+
+# Manual only — verifies SLACK_DEPLOY_WEBHOOK_URL without a GCP deploy.
+on:
+  workflow_dispatch:
+
+jobs:
+  notify-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Notify Slack (simulated failed deploy)
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_DEPLOY_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "SLACK_DEPLOY_WEBHOOK_URL secret not set; skipping notify"
+            exit 1
+          fi
+          EMOJI=":x:"
+          STATUS="failed"
+          COMMIT_MSG=$(git log -1 --pretty=%s ${{ github.sha }} | sed 's/"/\\"/g')
+          PAYLOAD=$(cat <<EOF
+          {
+            "text": "${EMOJI} *Coop* prod deploy ${STATUS} _(Slack test — no Cloud Run deploy ran)_\n• Commit: \"${COMMIT_MSG}\" - \`${{ github.sha }}\`\n• Service: \`coop-a2a\`\n• Actor: ${{ github.actor }}\n• Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          EOF
+          )
+          curl -sS -f -X POST -H 'Content-type: application/json' --data "$PAYLOAD" "$SLACK_WEBHOOK_URL"
