@@ -48,7 +48,12 @@ printf '%s' '…'          | gcloud secrets versions add coop-api-key --data-fil
 printf '%s' '…'          | gcloud secrets versions add temporal-api-key --data-file=-
 ```
 
-GitHub still needs `GCP_SA_KEY` (deployer) and optional `SLACK_DEPLOY_WEBHOOK_URL`. Runtime app secrets should not be duplicated as GitHub Actions secrets once SM is filled.
+GitHub still needs `GCP_SA_KEY` (deployer) and optional `SLACK_DEPLOY_WEBHOOK_URL` (**copy the same value as Lindle** → Lindle Scout deploy/lead channel). Runtime app secrets should not be duplicated as GitHub Actions secrets once SM is filled.
+
+```bash
+# One-time — Coop repo (paste webhook when prompted; do not commit)
+gh secret set SLACK_DEPLOY_WEBHOOK_URL -R PiotrZak/coop
+```
 
 **Note:** Rust worker must read `TEMPORAL_API_KEY` for Temporal Cloud auth ([TODO_TEMPORAL.md](./TODO_TEMPORAL.md)) — SM mount is ready; client wiring may still be pending.
 
@@ -144,7 +149,7 @@ Do **not** stand up a new Redis for prod. Use the cloud instance Nick already ru
 - [ ] `POST /agents/connect` for `agents-http` (and optional MCP/MAS)
 - [ ] Align `AGENTS_INTERNAL_SECRET` versions with Lindle
 - [ ] Smoke: fleet start (e.g. PrePilot / ContractPipeline) end-to-end
-- [ ] Optional Slack deploy webhook; Dependabot stays on
+- [ ] `SLACK_DEPLOY_WEBHOOK_URL` on **PiotrZak/coop** (same as Lindle) so deploy notifies hit Lindle Scout; Dependabot stays on
 - [ ] README links [DEPLOY.md](./DEPLOY.md) for prod vs local
 
 ## Non-goals

@@ -124,15 +124,31 @@ jobs:
       - name: Show URL
         run: echo "${{ steps.gateway.outputs.url }}"
 
-      - name: Notify Slack
+      - name: Notify Slack (Lindle Scout)
         if: always()
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_DEPLOY_WEBHOOK_URL }}
         run: |
-          if [ -z "$SLACK_WEBHOOK_URL" ]; then exit 0; fi
-          if [ "${{ job.status }}" = "success" ]; then EMOJI=":white_check_mark:"; STATUS="succeeded"
-          else EMOJI=":x:"; STATUS="failed"; fi
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "SLACK_DEPLOY_WEBHOOK_URL secret not set; skipping notify"
+            exit 0
+          fi
+          if [ "${{ job.status }}" = "success" ]; then
+            EMOJI=":white_check_mark:"
+            STATUS="succeeded"
+          else
+            EMOJI=":x:"
+            STATUS="failed"
+          fi
           COMMIT_MSG=$(git log -1 --pretty=%s ${{ github.sha }} | sed 's/"/\\"/g')
-          curl -sS -X POST -H 'Content-type: application/json' --data "{
-            \"text\": \"${EMOJI} *Coop* prod deploy ${STATUS}\\n• Commit: \\\"${COMMIT_MSG}\\\" - \\\`${{ github.sha }}\\\`\\n• Gateway: ${{ steps.gateway.outputs.url }}\\n• Actor: ${{ github.actor }}\\n• Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"
-          }" "$SLACK_WEBHOOK_URL"
+          WORKER_LINE=""
+          if [ -n "${{ vars.TEMPORAL_ADDRESS }}" ]; then
+            WORKER_LINE="\n• Worker service: \`${{ env.WORKER_SERVICE }}\`"
+          fi
+          PAYLOAD=$(cat <<EOF
+          {
+            "text": "${EMOJI} *Coop* prod deploy ${STATUS}\n• Commit: \"${COMMIT_MSG}\" - \`${{ github.sha }}\`\n• Service: \`${{ env.SERVICE }}\`${WORKER_LINE}\n• Actor: ${{ github.actor }}\n• URL: ${{ steps.gateway.outputs.url }}\n• Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          }
+          EOF
+          )
+          curl -sS -X POST -H 'Content-type: application/json' --data "$PAYLOAD" "$SLACK_WEBHOOK_URL"

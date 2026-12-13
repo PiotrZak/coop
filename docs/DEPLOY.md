@@ -71,7 +71,7 @@ printf '%s' '…kek…'      | gcloud secrets versions add coop-secrets-kek --da
 | Name | Purpose |
 |------|---------|
 | `GCP_SA_KEY` | Deployer SA JSON |
-| `SLACK_DEPLOY_WEBHOOK_URL` | optional deploy notify |
+| `SLACK_DEPLOY_WEBHOOK_URL` | optional — **same** incoming webhook as Lindle prod deploys (Lindle Scout deploy channel; leads + deploy notifies) |
 
 **Runtime secrets (GCP Secret Manager)** — Terraform creates shells (`Terraform/secrets.tf`); add versions with `gcloud secrets versions add`. `deploy.yml` mounts by id:
 
