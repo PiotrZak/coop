@@ -1,4 +1,4 @@
-//! Hub agent registry + fleet config.
+//! RegistrySeed — env/bootstrap adapter + fleet seed (Registry BC).
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind};
 use crate::backends::{
@@ -8,6 +8,7 @@ use crate::backends::{
 use anyhow::Result;
 use coop_domain::Fleet;
 
+/// Historical name kept for call sites; prefer [`crate::RegistrySeed`].
 #[derive(Debug, Clone, Default)]
 pub struct OrchestratorConfig {
     pub backends: Vec<AgentBackendConfig>,

@@ -1,7 +1,10 @@
-# Redis store (hub config)
+# Redis hub store (Identity + Registry persistence)
 
-**Crate:** `coop-store`  
-**Note:** Older docs called this “Iris.” That nickname is **not** [Redis Iris](https://redis.io/iris/). Evaluation of Redis Iris for Coop: [REDIS_IRIS.md](./REDIS_IRIS.md). Result persistence plan: [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md).
+**Crate:** `coop-store` · **BC:** Identity + Registry — [BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md)
+
+This is Coop’s **Redis-backed hub store** (auth, agents, fleets). It is **not** a product named “Iris,” and it is **not** [Redis Iris](https://redis.io/iris/). Optional Redis module ideas: [REDIS_IRIS.md](./REDIS_IRIS.md). Result persistence: [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md).
+
+**Prod:** set `COOP_REQUIRE_REDIS=1` (deploy.yml / compose / Cloud Run when Redis URL is configured).
 
 **Layers (SOLID / single responsibility):**
 
