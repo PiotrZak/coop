@@ -48,10 +48,7 @@ impl FleetStore {
                 "tenant": agent.tenant,
                 "role": "system",
             });
-            let _: () = conn
-                .hset(&members_key, &agent.id, json.to_string())
-                .await?;
-            let _ = agent.role; // FleetRole is always System
+            let _: () = conn.hset(&members_key, &agent.id, json.to_string()).await?;
         }
         Ok(())
     }

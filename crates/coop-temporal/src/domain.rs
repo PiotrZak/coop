@@ -266,7 +266,11 @@ impl Fleet {
             .into_iter()
             .flatten()
         {
-            let aid = a.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let aid = a
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if aid.is_empty() {
                 continue;
             }
@@ -345,7 +349,10 @@ impl SequenceStageResult {
             .collect();
         Self {
             on: stage.get("on").and_then(|v| v.as_str()).map(str::to_string),
-            next: stage.get("next").and_then(|v| v.as_str()).map(str::to_string),
+            next: stage
+                .get("next")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
             dry_run,
             awaiting_human: stage
                 .get("awaiting_human")

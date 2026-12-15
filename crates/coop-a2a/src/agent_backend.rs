@@ -104,11 +104,7 @@ impl AgentRegistry {
         out
     }
 
-    fn best_for_skill(
-        &self,
-        skill: &str,
-        exclude: Option<&str>,
-    ) -> Option<Arc<dyn AgentBackend>> {
+    fn best_for_skill(&self, skill: &str, exclude: Option<&str>) -> Option<Arc<dyn AgentBackend>> {
         self.map(|g| {
             g.iter()
                 .filter(|b| b.config().supports(skill) && exclude.is_none_or(|x| b.id() != x))

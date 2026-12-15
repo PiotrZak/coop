@@ -45,7 +45,9 @@ impl McpClient {
 
     async fn forward(&self, skill: &str, message: &Message) -> Result<Task> {
         let tenant = Self::tenant_id(message, &self.base.cfg.default_tenant_id);
-        let data = self.tools_call(skill, Self::tool_args(message), &tenant).await?;
+        let data = self
+            .tools_call(skill, Self::tool_args(message), &tenant)
+            .await?;
         Ok(completed_task(
             skill,
             Artifact {
