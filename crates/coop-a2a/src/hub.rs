@@ -32,10 +32,7 @@ pub enum HubError {
         message: String,
     },
     #[error("{message}")]
-    BadRequest {
-        code: i32,
-        message: String,
-    },
+    BadRequest { code: i32, message: String },
     #[error("upstream error: {0}")]
     Upstream(#[source] anyhow::Error),
 }
@@ -178,9 +175,7 @@ impl HubService {
                         error = %e,
                         "fallback"
                     );
-                    fb.dispatch_skill(skill, req)
-                        .await
-                        .map_err(upstream_err)
+                    fb.dispatch_skill(skill, req).await.map_err(upstream_err)
                 } else {
                     Err(upstream_err(e))
                 }

@@ -29,8 +29,7 @@ impl CoopHttpAdapter {
                 .unwrap_or_else(|_| "http://127.0.0.1:7090".into())
                 .trim_end_matches('/')
                 .into(),
-            api_key: std::env::var("COOP_API_KEY")
-                .unwrap_or_else(|_| "gateway-service-key".into()),
+            api_key: std::env::var("COOP_API_KEY").unwrap_or_else(|_| "gateway-service-key".into()),
             dry_run,
         }
     }

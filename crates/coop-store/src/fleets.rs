@@ -50,9 +50,7 @@ impl FleetStore {
                     FleetRole::System => "system",
                 },
             });
-            let _: () = conn
-                .hset(&members_key, &agent.id, json.to_string())
-                .await?;
+            let _: () = conn.hset(&members_key, &agent.id, json.to_string()).await?;
         }
         Ok(())
     }
