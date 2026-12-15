@@ -15,6 +15,7 @@ path = "src/bin/demo.rs"
 
 [dependencies]
 anyhow.workspace = true
+thiserror.workspace = true
 axum.workspace = true
 clap.workspace = true
 coop-application = { path = "../coop-application" }

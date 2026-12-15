@@ -1,5 +1,7 @@
 # TODO — Langfuse observability (not implemented)
 
+**Track checklist in:** [TODO_PLATFORM.md](./TODO_PLATFORM.md) (workstream #6)
+
 Intent only. No SDK, env vars, or spans in Coop yet.
 
 ## Why

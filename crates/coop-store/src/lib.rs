@@ -1,10 +1,8 @@
 //! Redis persistence for Coop — layered for single responsibility:
 //!
-//! - [`config`] — env loading (`COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`)
-//! - [`connectivity`] — connect / ping only
-//! - [`auth`] — principals + credentials under `coop:auth:*`
-//! - [`agents`] / [`fleets`] — registry layers
-//! - [`bootstrap`] — composition root only
+//! - [`config`] — Redis store env (`COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`)
+//! - [`bootstrap`] — [`AppConfig`] (store + orch) then wire Redis / demo
+//! - [`connectivity`] / [`auth`] / [`agents`] / [`fleets`] — layers
 
 pub mod agents;
 pub mod auth;
@@ -19,7 +17,7 @@ mod store;
 
 pub use agents::AgentStore;
 pub use auth::AuthStore;
-pub use bootstrap::{bootstrap, BootstrappedStore};
+pub use bootstrap::{bootstrap, bootstrap_with, AppConfig, BootstrappedStore};
 pub use config::StoreConfig;
 pub use connectivity::RedisConn;
 pub use crypto::hash_api_key;

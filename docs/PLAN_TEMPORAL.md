@@ -4,7 +4,8 @@
 **Status:** v1 scaffold in [`crates/coop-temporal/`](../crates/coop-temporal/) (Rust ContractPipeline draft)  
 **Business journeys:** **2** — same as [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md); optional pre-pilot intake is planned separately  
 **v1 scope:** **one workflow** — Contract pipeline (draft stage first)  
-**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) (intake before pilot) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)  
+**TODO (checklist):** [TODO_TEMPORAL.md](./TODO_TEMPORAL.md)  
+**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) (workstream index) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) (intake before pilot) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)  
 **Sequence source of truth:** [`journey.rs`](../crates/coop-application/src/journey.rs)
 
 ## Why Temporal here
@@ -179,7 +180,7 @@ Start payload is [`ContractPipelineInput`](../crates/coop-temporal/src/domain.rs
 
 `DraftPackage::for_company(company)` supplies defaults per pilot; put company-only fields in `package` extras (flattened) without forking the workflow. Hop body after `stage_data()` uses camelCase (`counterpartyA`, …) for Lindle.
 
-CLI: `coop-temporal-start --fleet … --company …` (or `COOP_COMPANY`).
+CLI: `coop-temporal-start --fleet-id … --company …` (required).
 
 v1: on approve, workflow may complete or pause with `next` recorded — **do not implement negotiate/close activities yet**. Same workflow type gains those stages later.
 

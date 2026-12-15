@@ -144,11 +144,11 @@ mod tests {
         let b = McpBinding {
             id: "mcp".into(),
             url: "https://mcp.example/mcp".into(),
-            fleet_id: Some("procurement".into()),
+            fleet_id: Some("ProcureIQ".into()),
             for_agent: Some("agents-http".into()),
         };
         let p = b.to_extension().params.unwrap();
         assert_eq!(p["target_agent"], "mcp");
-        assert_eq!(p["fleet_id"], "procurement");
+        assert_eq!(p["fleet_id"], "ProcureIQ");
     }
 }

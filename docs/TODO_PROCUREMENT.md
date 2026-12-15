@@ -259,9 +259,9 @@ Hops: risk/compliance `vote` → «legal» → «signature».
 |------|-------|-----|
 | In-hub orchestrator | Demos now | this file + [ORCHESTRATOR.md](./ORCHESTRATOR.md) |
 | **Temporal** | **Starts fleets**; durable contract pipeline + human gates | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [FLEET.md](./FLEET.md) |
-| **LangGraph** | Inside Lindle/MAS hops (MSA/DPA/negotiate brains) | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) |
+| **LangGraph** | Inside Lindle/MAS hops (MSA/DPA/negotiate brains) | [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) |
 
-Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside `coop-gateway`.
+Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside `coop-gateway`. Workstream **#4** (pair with LangGraph): [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md).
 
 ---
 
@@ -330,9 +330,11 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 
 | Plan | Doc |
 |------|-----|
-| Temporal — durable sequence + human gates | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) |
+| Temporal — durable sequence + human gates | [TODO_TEMPORAL.md](./TODO_TEMPORAL.md) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) |
 | Pre-pilot Analysis — ask / collect / Lindle-fit | [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) |
-| LangGraph — draft/negotiate hop reasoning | [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) |
+| LangGraph — draft/negotiate hop reasoning | [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) |
+| DevOps — Cloud Run / Temporal Cloud / Redis | [TODO_DEVOPS.md](./TODO_DEVOPS.md) · [DEPLOY.md](./DEPLOY.md) |
+| Platform — store / MCP / Langfuse | [TODO_PLATFORM.md](./TODO_PLATFORM.md) |
 | Contract Agent legal + PDF design (Lindle) | [CONTRACT_AGENT_IMPROVEMENT.md](../../Lindle/docs/plan(todo)/CONTRACT_AGENT_IMPROVEMENT.md) |
 
 ---
@@ -348,8 +350,10 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 - [ ] SP-3 Capability journey pilot slice live
 - [ ] SP-4 Contract Agent beyond stub (4.1 partial; **4.5** NDA/dates/design; **4.6** negotiate term pack)
 - [ ] SP-5 hardening / Langfuse
-- [ ] [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) (T1–T6)
-- [ ] [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) (L1–L5)
+- [ ] [TODO_TEMPORAL.md](./TODO_TEMPORAL.md) (T1–T5+)
+- [ ] [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) (L1–L5)
+- [ ] [TODO_DEVOPS.md](./TODO_DEVOPS.md)
+- [ ] [TODO_PLATFORM.md](./TODO_PLATFORM.md)
 - [ ] Invoice Agent (after SP-4)
 - [ ] Stage 03 autonomy: mark steps 1–6 AUTO; signature stays human boundary
 

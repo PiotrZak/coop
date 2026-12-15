@@ -24,13 +24,14 @@ pub fn fleets_from_env() -> Result<Vec<Fleet>> {
 /// Demo fleet aligned with demo API keys (`agent-a` / `agent-b`).
 pub fn demo_procurement_fleet() -> Fleet {
     Fleet {
-        id: "procurement".into(),
+        id: "ProcureIQ".into(),
         agents: vec![
             FleetAgent::agent("agent-a", "tenant-a"),
             FleetAgent::agent("agent-b", "tenant-b"),
             FleetAgent::system("procurement-orchestrator"),
             FleetAgent::system("agents-http"),
             FleetAgent::system("mas"),
+            FleetAgent::system("mcp"),
         ],
     }
 }
@@ -43,9 +44,10 @@ mod tests {
     #[test]
     fn demo_roles() {
         let f = demo_procurement_fleet();
-        assert_eq!(f.id, "procurement");
+        assert_eq!(f.id, "ProcureIQ");
         assert_eq!(f.speakers().count(), 2);
         assert_eq!(f.get("agent-a").unwrap().role, FleetRole::Agent);
         assert!(f.systems().any(|a| a.id == "mas"));
+        assert!(f.systems().any(|a| a.id == "mcp"));
     }
 }

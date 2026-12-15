@@ -33,16 +33,28 @@ impl IdentityAuth {
         Self { keys, jwt, mtls }
     }
 
+    /// Demo / no-Redis: in-memory keys + env JWT / mTLS directory.
     pub async fn from_env() -> Result<Self> {
+        Self::from_lookups_env(
+            Arc::new(ApiKeyDirectory::demo()),
+            MtlsDirectory::from_env().map(|m| Arc::new(m) as Arc<dyn MtlsLookup>),
+        )
+        .await
+    }
+
+    /// Shared construction: lookups + env JWT; mTLS only if a backend is provided.
+    pub async fn from_lookups_env(
+        keys: Arc<dyn SharedSecretLookup>,
+        mtls: Option<Arc<dyn MtlsLookup>>,
+    ) -> Result<Self> {
         let jwt = JwtAuth::from_env().await?;
-        let mtls = MtlsDirectory::from_env();
         if jwt.is_some() {
             tracing::info!("OIDC/OAuth2 JWT AuthN enabled");
         }
         if mtls.is_some() {
             tracing::info!("mTLS proxy-header AuthN enabled");
         }
-        Ok(Self::new(ApiKeyDirectory::demo(), jwt, mtls))
+        Ok(Self::with_lookups(keys, jwt, mtls))
     }
 
     pub fn jwt_enabled(&self) -> bool {

@@ -131,7 +131,6 @@ services:
       COOP_BASE_URL: ${COOP_BASE_URL:-http://coop-gateway:8080}
       COOP_API_KEY: ${COOP_API_KEY:-gateway-service-key}
       COOP_DRY_RUN: ${COOP_DRY_RUN:-1}
-      COOP_FLEET_ID: ${COOP_FLEET_ID:-procurement}
       RUST_LOG: ${RUST_LOG:-info}
 
 volumes:

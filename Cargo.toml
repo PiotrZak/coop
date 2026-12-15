@@ -19,6 +19,7 @@ repository = "https://github.com/PiotrZak/coop"
 
 [workspace.dependencies]
 anyhow = "1"
+thiserror = "2"
 axum = { version = "0.8", features = ["macros"] }
 http = "1"
 serde = { version = "1", features = ["derive"] }

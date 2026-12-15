@@ -9,7 +9,7 @@
 | [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) | Pilot phases, skills, hop recipes, SP checklist |
 | [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) | Durable *when* — two workflows, gates, timers |
 
-Also: [ARCHITECTURE.md](./ARCHITECTURE.md) (hub shape) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) (hop *how*) · [FLEET.md](./FLEET.md)
+Also: [ARCHITECTURE.md](./ARCHITECTURE.md) (hub shape) · [TODO_LANGGRAPH.md](./TODO_LANGGRAPH.md) / [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) (hop *how*) · [FLEET.md](./FLEET.md) · [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) (workstream index)
 
 ---
 

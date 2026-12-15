@@ -5,6 +5,8 @@ Shape mirrors Lindle’s Artifact Registry + Cloud Run + GitHub Actions flow
 
 **Do not copy Lindle Action secrets** — create Coop’s own GCP project (or SA) and secrets.
 
+**TODO (checklist):** [TODO_DEVOPS.md](./TODO_DEVOPS.md) · **Index:** [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) · [ENV.md](./ENV.md) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)
+
 ## Components
 
 | Piece | Local | GCP |
@@ -13,7 +15,7 @@ Shape mirrors Lindle’s Artifact Registry + Cloud Run + GitHub Actions flow
 | Temporal server | compose `127.0.0.1:7233` | **Temporal Cloud** |
 | Temporal UI | compose `127.0.0.1:8088` | Temporal Cloud UI |
 | `temporal-worker` | compose | Cloud Run `coop-temporal-worker` — `[PROD] Coop Temporal worker` |
-| Iris / Redis | optional | Redis Cloud (when Iris merged) |
+| Iris / Redis | compose Redis | Existing Redis Cloud (Nick) via Secret Manager |
 
 ## 1. GCP (once)
 
@@ -42,8 +44,11 @@ Terraform creates (Lindle-shaped):
 4. Add secret **versions** (values never in git):
 
 ```bash
-printf '%s' '…' | gcloud secrets versions add agents-internal-secret --data-file=-
-printf '%s' '…' | gcloud secrets versions add coop-api-key --data-file=-
+printf '%s' '…'          | gcloud secrets versions add agents-internal-secret --data-file=-
+printf '%s' '…'          | gcloud secrets versions add coop-api-key --data-file=-
+printf '%s' '…'          | gcloud secrets versions add temporal-api-key --data-file=-
+printf '%s' 'rediss://…' | gcloud secrets versions add coop-redis-url --data-file=-
+printf '%s' '…kek…'      | gcloud secrets versions add coop-secrets-kek --data-file=-
 ```
 
 ## 2. GitHub repo settings
@@ -61,16 +66,24 @@ printf '%s' '…' | gcloud secrets versions add coop-api-key --data-file=-
 | `COOP_DRY_RUN` | `0` |
 | `MAS_BASE_URL` / `COOP_MCP_URL` | optional |
 
-**Secrets**
+**Secrets (GitHub Actions)**
 
 | Name | Purpose |
 |------|---------|
 | `GCP_SA_KEY` | Deployer SA JSON |
-| `COOP_API_KEY` | Worker → gateway AuthN |
-| `MAS_SECRET` / `MCP_SERVER_SECRET` | optional |
-| `SLACK_DEPLOY_WEBHOOK_URL` | optional deploy notify (same pattern as Lindle) |
+| `SLACK_DEPLOY_WEBHOOK_URL` | optional — **same** incoming webhook as Lindle prod deploys (Lindle Scout deploy channel; leads + deploy notifies) |
 
-Agents/Lindle is **not** locked in deploy env. After the gateway is up, register via `POST /agents/connect` (see [ENV.md](./ENV.md)). Optional Terraform `agents_service_url` remains a seed only.
+**Runtime secrets (GCP Secret Manager)** — Terraform creates shells (`Terraform/secrets.tf`); add versions with `gcloud secrets versions add`. `deploy.yml` mounts by id:
+
+| Secret id | Env | Service |
+|-----------|-----|---------|
+| `coop-redis-url` | `COOP_REDIS_URL` | gateway |
+| `coop-secrets-kek` | `COOP_SECRETS_KEK` | gateway |
+| `agents-internal-secret` | `AGENTS_INTERNAL_SECRET` | gateway |
+| `coop-api-key` | `COOP_API_KEY` | worker |
+| `temporal-api-key` | `TEMPORAL_API_KEY` | worker |
+
+Agents/Lindle is **not** locked in deploy env. After the gateway is up, register via `POST /agents/connect` (see [ENV.md](./ENV.md)). Optional Terraform `agents_service_url` remains a seed only. Full checklist: [TODO_DEVOPS.md](./TODO_DEVOPS.md).
 
 ## 3. CI / CD workflows
 
@@ -80,7 +93,7 @@ Agents/Lindle is **not** locked in deploy env. After the gateway is up, register
 | `deploy.yml` | push / manual | `coop-a2a` + optional `coop-temporal-worker` (`TEMPORAL_ADDRESS`) |
 | `dependabot.yml` | weekly | cargo / actions / docker / terraform |
 
-Fleet/company defaults live in Rust (`COOP_FLEET_ID` / `COOP_COMPANY` = `procurement`) — not GitHub env.
+Fleet/company required on Temporal start (`--fleet-id` / `--company`).
 
 ## 4. Local
 

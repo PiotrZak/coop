@@ -1,8 +1,11 @@
 # Plan — Exa.ai as a Coop system backend
 
+**TODO (checklist):** [TODO_PLATFORM.md](./TODO_PLATFORM.md) · **Index:** [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md)
+
 **Status:** not implemented — implementation plan  
 **Spine:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [ENV.md](./ENV.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)  
-**External:** [Exa MCP](https://exa.ai/docs/get-started/exa-mcp) · [Search API](https://exa.ai/docs/search/quickstart) · `https://mcp.exa.ai/mcp`
+**External:** [Exa MCP](https://exa.ai/docs/get-started/exa-mcp) · [Search API](https://exa.ai/docs/search/quickstart) · `https://mcp.exa.ai/mcp`  
+**Related OAuth MCP:** [TODO_STACKOVERFLOW_MCP.md](./TODO_STACKOVERFLOW_MCP.md) (Stack Overflow — different auth model)
 
 ## Verdict
 
@@ -42,7 +45,7 @@ speakers (agent-a / agent-b / Temporal)
 
 ## Preferred design — option A (MCP)
 
-Reuse [`LindleMcpClient`](../crates/coop-a2a/src/mcp.rs): skill name = MCP tool name; body = message `data` → `tools/call`.
+Reuse [`McpClient`](../crates/coop-a2a/src/connectors/mcp/mod.rs): skill name = MCP tool name; body = message `data` → `tools/call`.
 
 | Exa MCP tool | Coop skill | v0? |
 |--------------|------------|-----|

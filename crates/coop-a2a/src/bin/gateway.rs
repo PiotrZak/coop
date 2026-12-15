@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use clap::Parser;
 use coop_a2a::card::McpBinding;
 use coop_a2a::connect::{self, ConnectRequest};
-use coop_a2a::hub::{HubError, HubService};
+use coop_a2a::hub::HubService;
 use coop_a2a::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
 use coop_a2a::orchestrator_http::{build_card, connect_backends, mcp_bindings_from_orch};
 use coop_domain::Fleet;
@@ -236,21 +236,7 @@ async fn a2a_rpc(
     let id = req.id.clone();
     match s.hub.handle_message_send(&headers, req).await {
         Ok(resp) => Json(resp).into_response(),
-        Err(HubError::Auth {
-            status,
-            code,
-            message,
-        }) => (status, Json(JsonRpcResponse::err(id, code, message))).into_response(),
-        Err(HubError::BadRequest { code, message }) => (
-            axum::http::StatusCode::BAD_REQUEST,
-            Json(JsonRpcResponse::err(id, code, message)),
-        )
-            .into_response(),
-        Err(HubError::Upstream { message }) => (
-            axum::http::StatusCode::BAD_GATEWAY,
-            Json(JsonRpcResponse::err(id, -32002, message)),
-        )
-            .into_response(),
+        Err(e) => e.into_rpc_response(id),
     }
 }
 

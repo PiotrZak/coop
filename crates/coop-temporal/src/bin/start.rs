@@ -6,9 +6,7 @@ use temporalio_client::{
     Client, ClientOptions, Connection, ConnectionOptions, Url, WorkflowStartOptions,
 };
 
-use coop_temporal::{
-    ContractPipeline, ContractPipelineInput, DraftPackage, COOP_COMPANY, COOP_FLEET_ID, TASK_QUEUE,
-};
+use coop_temporal::{ContractPipeline, ContractPipelineInput, DraftPackage, TASK_QUEUE};
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -16,6 +14,10 @@ struct Args {
     run_key: Option<String>,
     #[arg(long, env = "COOP_TENANT_ID", default_value = "tenant-a")]
     tenant: String,
+    #[arg(long)]
+    fleet_id: String,
+    #[arg(long)]
+    company: String,
     #[arg(long, default_value = "localhost:7233", env = "TEMPORAL_ADDRESS")]
     temporal: String,
     #[arg(long, default_value = "default", env = "TEMPORAL_NAMESPACE")]
@@ -39,12 +41,12 @@ async fn main() -> anyhow::Result<()> {
         )
     });
     let input = ContractPipelineInput {
-        fleet_id: COOP_FLEET_ID.into(),
+        fleet_id: args.fleet_id.clone(),
         run_key: run_key.clone(),
-        company: COOP_COMPANY.into(),
+        company: args.company.clone(),
         contract_id: Some(run_key.clone()),
         tenant_id: Some(args.tenant),
-        package: DraftPackage::for_company(COOP_COMPANY),
+        package: DraftPackage::for_company(&args.company),
         data: json!({}),
     };
     let workflow_id = input.workflow_id();
@@ -62,8 +64,8 @@ async fn main() -> anyhow::Result<()> {
         json!({
             "started": true,
             "workflowId": workflow_id,
-            "fleetId": COOP_FLEET_ID,
-            "company": COOP_COMPANY,
+            "fleetId": args.fleet_id,
+            "company": args.company,
             "hint": format!(
                 "cargo run -p coop-temporal --bin coop-temporal-signal -- --workflow-id {workflow_id} --decision approve --actor agent-a"
             ),

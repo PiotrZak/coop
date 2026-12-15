@@ -91,7 +91,7 @@ resource "google_cloud_run_v2_service" "coop" {
       }
 
       dynamic "env" {
-        for_each = var.coop_redis_url != "" ? [1] : []
+        for_each = var.coop_redis_url_secret != "" ? [1] : []
         content {
           name  = "COOP_REQUIRE_REDIS"
           value = "1"
@@ -99,18 +99,28 @@ resource "google_cloud_run_v2_service" "coop" {
       }
 
       dynamic "env" {
-        for_each = var.coop_redis_url != "" ? [1] : []
+        for_each = var.coop_redis_url_secret != "" ? [1] : []
         content {
-          name  = "COOP_REDIS_URL"
-          value = var.coop_redis_url
+          name = "COOP_REDIS_URL"
+          value_source {
+            secret_key_ref {
+              secret  = var.coop_redis_url_secret
+              version = "latest"
+            }
+          }
         }
       }
 
       dynamic "env" {
-        for_each = var.coop_secrets_kek != "" ? [1] : []
+        for_each = var.coop_secrets_kek_secret != "" ? [1] : []
         content {
-          name  = "COOP_SECRETS_KEK"
-          value = var.coop_secrets_kek
+          name = "COOP_SECRETS_KEK"
+          value_source {
+            secret_key_ref {
+              secret  = var.coop_secrets_kek_secret
+              version = "latest"
+            }
+          }
         }
       }
 
@@ -195,6 +205,19 @@ resource "google_cloud_run_v2_service" "temporal_worker" {
           value_source {
             secret_key_ref {
               secret  = var.coop_api_key_secret
+              version = "latest"
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.temporal_api_key_secret != "" ? [1] : []
+        content {
+          name = "TEMPORAL_API_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = var.temporal_api_key_secret
               version = "latest"
             }
           }

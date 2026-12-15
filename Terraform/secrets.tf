@@ -1,10 +1,13 @@
 # Secret Manager shells — set values out-of-band (`gcloud secrets versions add`).
-# Cloud Run mounts them; do not put secret values in tfvars.
+# Cloud Run mounts them; do not put secret values in tfvars or git.
 
 locals {
   secret_ids = toset(compact([
     var.agents_internal_secret_id,
     var.coop_api_key_secret,
+    var.coop_redis_url_secret,
+    var.coop_secrets_kek_secret,
+    var.temporal_api_key_secret,
     var.mas_secret_id,
     var.mcp_server_secret_id,
   ]))

@@ -93,7 +93,7 @@ pub fn mcp_config(
         base_url,
         auth_secret: auth_secret.into(),
         auth_style: AuthStyle::McpSecret,
-        health_path: "/mcp".into(),
+        health_path: "/mcp/".into(),
         default_tenant_id: "demo-tenant".into(),
         skills: if skills.is_empty() {
             vec!["task.read".into()]

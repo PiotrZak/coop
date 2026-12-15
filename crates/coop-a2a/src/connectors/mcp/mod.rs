@@ -1,4 +1,4 @@
-//! MCP adapter — opaque `tools/call` with skill as tool name.
+//! MCP Streamable HTTP adapter — skill name → `tools/call`.
 
 use crate::agent_backend::AgentBackend;
 use crate::http_base::HttpBackendBase;
@@ -10,20 +10,42 @@ use coop_application::AgentBackendConfig;
 use serde_json::{json, Value};
 
 #[derive(Clone)]
-pub struct LindleMcpClient {
+pub struct McpClient {
     base: HttpBackendBase,
 }
 
-impl LindleMcpClient {
+impl McpClient {
     pub fn new(cfg: AgentBackendConfig) -> Self {
         Self {
             base: HttpBackendBase::new(cfg),
         }
     }
 
+    fn tenant_id(message: &Message, fallback: &str) -> String {
+        message
+            .data_value()
+            .and_then(|v| {
+                v.get("tenant_id")
+                    .or_else(|| v.get("tenant"))
+                    .and_then(|t| t.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_else(|| fallback.to_string())
+    }
+
+    fn tool_args(message: &Message) -> Value {
+        let mut args = message.data_value().unwrap_or_else(|| json!({}));
+        if let Some(obj) = args.as_object_mut() {
+            obj.remove("tenant_id");
+            obj.remove("tenant");
+        }
+        args
+    }
+
     async fn forward(&self, skill: &str, message: &Message) -> Result<Task> {
-        let args = message.data_value().unwrap_or_else(|| json!({}));
-        let data = self.tools_call(skill, args).await?;
+        let tenant = Self::tenant_id(message, &self.base.cfg.default_tenant_id);
+        let data = self.tools_call(skill, Self::tool_args(message), &tenant).await?;
         Ok(completed_task(
             skill,
             Artifact {
@@ -38,33 +60,40 @@ impl LindleMcpClient {
         ))
     }
 
-    async fn tools_call(&self, name: &str, arguments: Value) -> Result<Value> {
+    async fn tools_call(&self, name: &str, arguments: Value, tenant: &str) -> Result<Value> {
         let body = json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
             "params": { "name": name, "arguments": arguments }
         });
-        let resp = self.post_mcp(&body).await?;
+        let resp = self.post_mcp(&body, tenant).await?;
         if let Some(err) = resp.get("error") {
             return Err(anyhow!("MCP tools/call error: {err}"));
         }
         Ok(resp.get("result").cloned().unwrap_or(resp))
     }
 
-    async fn post_mcp(&self, body: &Value) -> Result<Value> {
-        let url = if self.base.cfg.base_url.ends_with("/mcp") {
-            self.base.cfg.base_url.clone()
+    fn mcp_url(base: &str) -> String {
+        // Some hosts 307 `/mcp` → `http://…/mcp/`; keep HTTPS + trailing slash.
+        let base = base.trim_end_matches('/');
+        if base.ends_with("/mcp") {
+            format!("{base}/")
         } else {
-            format!("{}/mcp", self.base.cfg.base_url)
-        };
+            format!("{base}/mcp/")
+        }
+    }
+
+    async fn post_mcp(&self, body: &Value, tenant: &str) -> Result<Value> {
+        let url = Self::mcp_url(&self.base.cfg.base_url);
 
         let resp = self
             .base
             .authed(self.base.http.post(&url))
+            .timeout(std::time::Duration::from_secs(30))
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
-            .header("X-Tenant-ID", &self.base.cfg.default_tenant_id)
+            .header("X-Tenant-ID", tenant)
             .json(body)
             .send()
             .await
@@ -91,7 +120,7 @@ impl LindleMcpClient {
     }
 }
 
-impl AgentBackend for LindleMcpClient {
+impl AgentBackend for McpClient {
     fn config(&self) -> &AgentBackendConfig {
         self.base.config()
     }
@@ -110,7 +139,10 @@ impl AgentBackend for LindleMcpClient {
                     "clientInfo": { "name": "coop-gateway", "version": "0.1.0" }
                 }
             });
-            let resp = self.post_mcp(&body).await.context("MCP initialize")?;
+            let resp = self
+                .post_mcp(&body, &self.base.cfg.default_tenant_id)
+                .await
+                .context("MCP initialize")?;
             if resp.get("error").is_some() {
                 bail!("MCP initialize error: {resp}");
             }
