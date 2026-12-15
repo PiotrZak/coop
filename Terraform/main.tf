@@ -7,8 +7,8 @@ terraform {
     }
   }
 
-  # Optional remote state — set via backend.hcl / -backend-config(no secrets in git).
-  backend "gcs" {}
+  # Optional remote state — set via backend.hcl / -backend-config ( no secrets in git ).
+  # backend "gcs" {}
 }
 
 provider "google" {
