@@ -1,10 +1,9 @@
-//! First-boot seeding — uses auth / agents / fleets layers; does not own connectivity.
+//! First-boot seeding — Identity principals only (no agent/fleet env seed).
 
 use crate::auth::AuthStore;
 use crate::keys;
 use crate::store::CoopStore;
-use anyhow::{bail, Result};
-use coop_application::OrchestratorConfig;
+use anyhow::Result;
 use coop_identity::{ApiKeyDirectory, MtlsDirectory};
 use redis::AsyncCommands;
 
@@ -21,32 +20,17 @@ impl CoopStore {
         Ok(())
     }
 
-    /// If Redis has no auth principals, seed demo auth + env agents/fleets.
-    pub async fn seed_if_empty(&self, orch: &OrchestratorConfig) -> Result<()> {
+    /// If Redis has no auth principals, seed demo Identity only.
+    /// Agents/fleets are registered later via Identity-gated `POST /agents/connect`.
+    pub async fn seed_if_empty(&self) -> Result<()> {
         let auth = self.auth();
         if self.is_seeded().await? || auth.principal_count().await? > 0 {
             tracing::info!("Redis already seeded — skipping");
             return Ok(());
         }
 
-        let needs_kek = orch.backends.iter().any(|b| !b.auth_secret.is_empty());
-        if needs_kek && !self.has_secrets_kek() {
-            bail!("COOP_SECRETS_KEK is required to seed agent outbound secrets into Redis");
-        }
-
-        tracing::info!("seeding Redis from demo auth + env orchestrator config");
+        tracing::info!("seeding Redis with demo Identity principals (no agent/fleet seed)");
         seed_demo_auth(&auth).await?;
-
-        let agents = self.agents();
-        for cfg in &orch.backends {
-            agents.put_agent(cfg, true).await?;
-        }
-
-        let fleets = self.fleets();
-        for fleet in &orch.fleets {
-            fleets.put_fleet(fleet).await?;
-        }
-
         self.mark_seeded().await?;
         Ok(())
     }

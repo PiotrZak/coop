@@ -241,7 +241,7 @@ pub struct ContractPipelineResult {
     pub next: Option<String>,
 }
 
-/// Roster: gate ACL = membership (Iris systems-only).
+/// Roster: gate ACL = membership (systems-only fleets).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fleet {
     pub id: String,
@@ -283,10 +283,11 @@ impl Fleet {
         if members.is_empty() {
             return Err(crate::error::Error::fleet(&id, "has no members"));
         }
-        if !members.iter().any(|s| s == "procurement-orchestrator") {
+        // Any registered system on the fleet is enough (demo sequencer id optional).
+        if systems.is_empty() {
             return Err(crate::error::Error::fleet(
                 &id,
-                "missing system `procurement-orchestrator`",
+                "missing at least one system member",
             ));
         }
         Ok(Self {
@@ -373,12 +374,23 @@ mod tests {
         let body = json!({
             "agents":[
                 {"id":"agent-a","role":"agent"},
-                {"id":"procurement-orchestrator","role":"system"}
+                {"id":"lindle","role":"system"}
             ]
         });
         let f = Fleet::from_json("ProcureIQ", &body).unwrap();
         assert!(f.allows_member("agent-a"));
         assert!(!f.allows_member("nobody"));
+        assert!(f.systems.iter().any(|s| s == "lindle"));
+    }
+
+    #[test]
+    fn fleet_requires_system_not_orchestrator_id() {
+        let no_system = json!({"agents":[{"id":"human-1","role":"speaker"}]});
+        assert!(Fleet::from_json("x", &no_system).is_err());
+        let with_system = json!({
+            "agents":[{"id":"mas","role":"system"}]
+        });
+        assert!(Fleet::from_json("x", &with_system).is_ok());
     }
 
     #[test]

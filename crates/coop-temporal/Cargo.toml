@@ -21,6 +21,7 @@ path = "src/bin/signal.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+coop-recipes = { path = "../coop-recipes" }
 futures = "0.3"
 reqwest.workspace = true
 serde.workspace = true

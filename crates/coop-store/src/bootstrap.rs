@@ -5,31 +5,31 @@ use crate::connectivity::RedisConn;
 use crate::crypto::derive_kek;
 use crate::store::CoopStore;
 use anyhow::{bail, Result};
-use coop_application::OrchestratorConfig;
 use coop_identity::{IdentityAuth, MtlsDirectory, MtlsLookup};
+use coop_registry::RegistryConfig;
 use std::sync::Arc;
 
-/// Nested env config: store (infra) + orch (registry seed). Not inheritance.
+/// Nested env config: store (infra) + registry (optional sequencer only).
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub store: StoreConfig,
-    pub orch: OrchestratorConfig,
+    pub registry: RegistryConfig,
 }
 
 impl AppConfig {
     pub fn from_env() -> Result<Self> {
         Ok(Self {
             store: StoreConfig::from_env()?,
-            orch: OrchestratorConfig::from_env()?,
+            registry: RegistryConfig::from_env()?,
         })
     }
 }
 
-/// Wired runtime: optional Redis + auth + effective orchestrator.
+/// Wired runtime: optional Redis + auth + effective registry.
 pub struct BootstrappedStore {
     pub store: Option<Arc<CoopStore>>,
     pub auth: IdentityAuth,
-    pub orch: OrchestratorConfig,
+    pub registry: RegistryConfig,
 }
 
 pub async fn bootstrap() -> Result<BootstrappedStore> {
@@ -39,7 +39,7 @@ pub async fn bootstrap() -> Result<BootstrappedStore> {
 pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
     let AppConfig {
         store: store_cfg,
-        orch: env_orch,
+        registry: env_registry,
     } = cfg;
 
     let Some(url) = store_cfg.redis_url.clone() else {
@@ -47,17 +47,18 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
             bail!(
                 "COOP_REQUIRE_REDIS=1 but COOP_REDIS_URL (or REDIS_URL) is unset. \
                  Start Docker Redis (`docker compose up -d redis`) or set a Redis Cloud rediss:// URL, \
-                 plus COOP_SECRETS_KEK when seeding agent secrets"
+                 plus COOP_SECRETS_KEK when connecting agents with secrets"
             );
         }
         tracing::warn!(
             "Redis unset — using in-memory demo auth (dev only). \
+             Register backends via POST /agents/connect. \
              Set COOP_REDIS_URL=redis://127.0.0.1:6379/0 and optionally COOP_REQUIRE_REDIS=1"
         );
         return Ok(BootstrappedStore {
             store: None,
             auth: IdentityAuth::from_env().await?,
-            orch: env_orch,
+            registry: env_registry,
         });
     };
 
@@ -68,28 +69,35 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         .map(|raw| derive_kek(raw))
         .transpose()?;
     let store = Arc::new(CoopStore::new(conn, kek));
-    store.seed_if_empty(&env_orch).await?;
+    store.seed_if_empty().await?;
 
     let auth_store = Arc::new(store.auth());
     let mtls = MtlsDirectory::mtls_proxy_headers_enabled()
         .then(|| auth_store.clone() as Arc<dyn MtlsLookup>);
     let auth = IdentityAuth::from_lookups_env(auth_store, mtls).await?;
 
-    let mut backends = store.agents().list_agents().await?;
-    if backends.is_empty() {
-        tracing::warn!("Redis has no agents — falling back to env OrchestratorConfig backends");
-        backends = env_orch.backends.clone();
-    }
+    let backends = store.agents().list_agents().await?;
+    let fleets = store.fleets().list_fleets().await?;
 
-    let mut fleets = store.fleets().list_fleets().await?;
-    if fleets.is_empty() {
-        tracing::warn!("Redis has no fleets — falling back to env fleets");
-        fleets = env_orch.fleets.clone();
+    let mut registry = env_registry;
+    for b in backends {
+        if !registry.backends.iter().any(|x| x.id == b.id) {
+            registry.push(b);
+        }
+    }
+    registry.fleets = fleets;
+
+    if registry
+        .backends
+        .iter()
+        .all(|b| b.kind == coop_registry::AgentBackendKind::LocalOrchestrator)
+    {
+        tracing::info!("no connected agents in Redis — POST /agents/connect (Identity-gated)");
     }
 
     Ok(BootstrappedStore {
         store: Some(store),
         auth,
-        orch: OrchestratorConfig { backends, fleets },
+        registry,
     })
 }

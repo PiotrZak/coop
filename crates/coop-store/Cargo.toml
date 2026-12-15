@@ -3,14 +3,14 @@ name = "coop-store"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Redis Iris persistence — auth principals, agent registry, fleets"
+description = "Redis hub store — Identity auth + Registry agents/fleets"
 
 [dependencies]
 aes-gcm = "0.10"
 anyhow.workspace = true
 async-trait = "0.1"
 base64 = "0.22"
-coop-application = { path = "../coop-application" }
+coop-registry = { path = "../coop-registry" }
 coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }
 hex = "0.4"

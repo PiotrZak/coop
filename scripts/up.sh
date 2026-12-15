@@ -27,6 +27,14 @@ for i in $(seq 1 60); do
   sleep 2
 done
 
+echo "==> Connecting agents-stub as agents-http (Identity-gated)"
+# Service key → High trust + agent:register. Stub is in-compose; replace for live Lindle.
+curl -fsS -X POST "http://127.0.0.1:7090/agents/connect" \
+  -H "Authorization: Bearer gateway-service-key" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"agents_http","base_url":"http://agents-stub:8080","auth_secret":"dev-secret","fleet_id":"procurement"}' \
+  >/dev/null
+
 echo "==> Waiting for Temporal"
 for i in $(seq 1 60); do
   if docker compose exec -T temporal temporal operator cluster health --address temporal:7233 >/dev/null 2>&1; then
@@ -49,6 +57,7 @@ Stack is up.
   Temporal UI    http://127.0.0.1:8088/namespaces/default/workflows
   Temporal gRPC  127.0.0.1:7233
 
+  (agents-http stub connected via POST /agents/connect — see docs/ENV.md)
   (Coop has no HTML homepage — / is 404 by design.)
 
 Demo ContractPipeline draft (dry-run worker):

@@ -1,9 +1,7 @@
-//! MAS FastAPI skill→route factory (`MAS_BASE_URL` + `MAS_SECRET`).
+//! MAS FastAPI skill→route factory (`POST /agents/connect` kind=mas).
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
 use crate::backends::routes::{get, post, post_query};
-use crate::backends::url_secret;
-use anyhow::Result;
 
 fn default_routes() -> Vec<SkillRoute> {
     let mut r = Vec::new();
@@ -17,20 +15,19 @@ fn default_routes() -> Vec<SkillRoute> {
     r
 }
 
-/// One `mas` adapter with the fixed procurement route map.
-pub fn mas_from_env() -> Result<Vec<AgentBackendConfig>> {
-    let Some((base_url, auth_secret)) = url_secret("MAS_BASE_URL", "MAS_SECRET")? else {
-        return Ok(Vec::new());
-    };
-
+/// Build a `mas` adapter config for `POST /agents/connect`.
+pub fn mas_config(
+    id: impl Into<String>,
+    base_url: impl Into<String>,
+    auth_secret: impl Into<String>,
+) -> AgentBackendConfig {
     let routes = default_routes();
     let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
-
-    Ok(vec![AgentBackendConfig {
-        id: "mas".into(),
+    AgentBackendConfig {
+        id: id.into(),
         kind: AgentBackendKind::MasHttp,
-        base_url,
-        auth_secret,
+        base_url: base_url.into().trim_end_matches('/').into(),
+        auth_secret: auth_secret.into(),
         auth_style: AuthStyle::Bearer,
         health_path: "/docs".into(),
         default_tenant_id: "demo-tenant".into(),
@@ -38,7 +35,7 @@ pub fn mas_from_env() -> Result<Vec<AgentBackendConfig>> {
         priority: 20,
         required: false,
         routes,
-    }])
+    }
 }
 
 #[cfg(test)]

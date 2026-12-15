@@ -28,7 +28,7 @@ flowchart TB
   PROC[Process Temporal] -->|HTTP| GW
 ```
 
-Language: **RegistrySeed** (not “orchestrator config”). **Redis hub store** (not “Iris product”). Systems-only **fleet** membership.
+Language: connect-first Registry (not env seed). **Redis hub store** (not “Iris product”). Systems-only **fleet** membership. Identity trust gates `agent.register`.
 
 ## Checklist (hub / fleet)
 
@@ -65,15 +65,16 @@ Language: **RegistrySeed** (not “orchestrator config”). **Redis hub store** 
 - [x] sequencer-off-prod — `COOP_PROCUREMENT_ORCHESTRATOR` default false / TF default `0`
 - [x] move-recipes — SoT in `coop-temporal`; demo mirror only in a2a
 - [x] purge-deal-leakage — no counterparty fields in Temporal packages
+- [x] connect-first — Identity `agent.register` + High trust; no env agent/fleet seed; `kind=mas`
 
 ## Connect surface
 
 | Endpoint | Today | Target |
 |----------|-------|--------|
 | `GET /.well-known/agent.json` | Ready | Keep |
-| `POST /a2a` `message/send` | Ready | + fleet membership AuthZ |
+| `POST /a2a` `message/send` | Ready | Keep (+ membership AuthZ) |
 | `GET /whoami` · `GET /fleets` | Ready | Keep |
-| `POST /agents/connect` | Redis + memory when store set | Optional API key mint |
+| `POST /agents/connect` | Identity-gated; kinds `agents_http` · `mas` · `mcp` · `peer` | Optional API key mint |
 
 ## Tenant reminder
 

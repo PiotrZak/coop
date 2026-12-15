@@ -6,7 +6,7 @@ use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
 use anyhow::{bail, Result};
-use coop_application::AgentBackendConfig;
+use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
 
 #[derive(Clone)]

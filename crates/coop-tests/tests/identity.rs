@@ -1,5 +1,6 @@
 use coop_domain::{IdentityProof, Principal, Role, Scope, TrustScore};
 use coop_identity::{ApiKeyDirectory, IdentityAuth};
+use coop_registry::for_skill;
 use http::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 
 fn bearer(key: &str) -> HeaderMap {
@@ -14,10 +15,10 @@ fn bearer(key: &str) -> HeaderMap {
 #[tokio::test]
 async fn operator_ok_reader_denied_admin_not_act() {
     let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
-    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.execute")
+    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), Scope::TaskExecute)
         .await
         .unwrap();
-    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), "task.read")
+    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), Scope::TaskRead)
         .await
         .unwrap();
 
@@ -26,31 +27,26 @@ async fn operator_ok_reader_denied_admin_not_act() {
         tenant_id: "t".into(),
         roles: vec![Role::Reader],
     };
-    assert!(reader.authorize("task.read").is_ok());
-    assert!(reader.authorize("task.execute").is_err());
+    assert!(reader.authorize(Scope::TaskRead).is_ok());
+    assert!(reader.authorize(Scope::TaskExecute).is_err());
 
     let admin = Principal {
         agent_id: "a".into(),
         tenant_id: "t".into(),
         roles: vec![Role::Admin],
     };
-    assert!(admin.authorize("task.execute").is_err());
+    assert!(admin.authorize(Scope::TaskExecute).is_err());
     assert!(Role::Admin.grants(Scope::AuditRead));
     assert!(!Role::Admin.grants(Scope::TaskExecute));
 }
 
 #[test]
 fn skill_convention() {
-    assert_eq!(Scope::for_skill("task.read").unwrap(), Scope::TaskRead);
-    assert_eq!(
-        Scope::for_skill("agent.consult").unwrap(),
-        Scope::AgentConsult
-    );
-    assert_eq!(Scope::for_skill("peer.message").unwrap(), Scope::ToolInvoke);
-    assert_eq!(
-        Scope::for_skill("task.execute").unwrap(),
-        Scope::TaskExecute
-    );
+    assert_eq!(for_skill("task.read").unwrap(), Scope::TaskRead);
+    assert_eq!(for_skill("agent.consult").unwrap(), Scope::AgentConsult);
+    assert_eq!(for_skill("peer.message").unwrap(), Scope::ToolInvoke);
+    assert_eq!(for_skill("task.execute").unwrap(), Scope::TaskExecute);
+    assert_eq!(for_skill("agent.register").unwrap(), Scope::AgentRegister);
 }
 
 #[test]

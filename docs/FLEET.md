@@ -25,8 +25,9 @@ Fleet "ProcureIQ"          ← one fleet for the Lindle-led pilot (all role: sys
 | Same company actors? | One fleet; list their agent ids as members. |
 | Hold Lindle on a fleet? | List `agents-http` as a member. |
 | Mix MAS? | Add `mas` on the **same** fleet. |
-| Add MCP / Exa? | Add `mcp` when configured — not a second fleet. |
+| Add MCP / Exa? | Connect `kind=mcp` onto the same fleet — not a second fleet. |
 | Separate fleet per backend? | **No** — split only for different companies / pilots. |
+| Env fleet JSON? | **No** — `COOP_FLEETS_JSON` ignored; use connect `fleet_id`. |
 
 ```text
 Principal AuthN ──► Routing /a2a
@@ -46,24 +47,35 @@ Legacy JSON `"role":"agent"` deserializes as `system`. Helpers: `members()`, `co
 
 ## Config
 
-`COOP_FLEETS_JSON` — or demo `ProcureIQ` when the **demo sequencer** is on (`COOP_PROCUREMENT_ORCHESTRATOR=1`).
+Rosters are built by **Identity-gated connect** (Lindle first, then MAS), not env seed:
+
+```bash
+# Service key → TrustScore High + agent:register
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer gateway-service-key" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"agents_http","base_url":"…","auth_secret":"…","fleet_id":"procurement"}'
+
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer gateway-service-key" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"mas","base_url":"…","auth_secret":"…","fleet_id":"procurement"}'
+```
+
+Shape in Redis / API:
 
 ```json
-[{
-  "id": "ProcureIQ",
+{
+  "id": "procurement",
   "agents": [
-    {"id": "agent-a", "tenant": "tenant-a", "role": "system"},
-    {"id": "agent-b", "tenant": "tenant-b", "role": "system"},
     {"id": "agents-http", "tenant": "shared", "role": "system"},
     {"id": "mas", "tenant": "shared", "role": "system"}
   ]
-}]
+}
 ```
-
-Adapter registry still comes from env / connect (`RegistrySeed`); the fleet declares which ids this pilot **may** invoke.
 
 ## HTTP
 
-`GET /fleets` · `GET /fleets/{id}` · `POST /agents/connect` (optional `fleet_id`)
+`GET /fleets` · `GET /fleets/{id}` · `POST /agents/connect` (optional `fleet_id`) — AuthZ via Identity `agent.register`
 
 Process (Temporal) loads fleets via these endpoints — not via shared Rust types in the gateway.

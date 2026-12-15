@@ -13,7 +13,7 @@ No RFQ/INS payloads in Coop; Fleet is roster only; contract counterparties stay 
 | Hub | Auth + route `/a2a` |
 | Fleet `procurement` | Who speaks (`agent`) vs who is called (`system`) |
 | `procurement.sequence` | Demo multi-hop via domain events (`on`) |
-| Journeys | Capability journey + contract pipeline ([`journey.rs`](../crates/coop-application/src/journey.rs)) |
+| Journeys | Capability journey + contract pipeline ([`journey.rs`](../crates/coop-recipes/src/lib.rs)) |
 | Temporal | Starts fleet runs + durable gates ([PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)) |
 
 **Register adapters + identity + fleet → then `on` event (or Temporal.start).**
@@ -113,7 +113,7 @@ flowchart LR
 **One skill:** `procurement.sequence` — open a stage with `on` (or inject custom `sequence[]`).  
 Enable: default on · disable `COOP_PROCUREMENT_ORCHESTRATOR=0`. See [ORCHESTRATOR.md](./ORCHESTRATOR.md).
 
-**Rule:** orchestrator never embeds RFQ/INS types — only opaque hops. Recipes live in [`journey.rs`](../crates/coop-application/src/journey.rs).
+**Rule:** orchestrator never embeds RFQ/INS types — only opaque hops. Recipes live in [`journey.rs`](../crates/coop-recipes/src/lib.rs).
 
 ### Fleet domain
 
@@ -177,7 +177,7 @@ flowchart TB
 | 5. Act | `contract.request` / `contract.draft`, `feedback.execute` | — |
 | 6. Audit | `runs.read`, `investigate.read`, `contract.read` | — |
 
-**Hop table** (also in [`journey.rs`](../crates/coop-application/src/journey.rs)):
+**Hop table** (also in [`journey.rs`](../crates/coop-recipes/src/lib.rs)):
 
 | Hop id | `target_agent` | Skill |
 |--------|----------------|-------|

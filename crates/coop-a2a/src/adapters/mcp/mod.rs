@@ -6,7 +6,7 @@ use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
 use anyhow::{anyhow, bail, Context, Result};
-use coop_application::AgentBackendConfig;
+use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
 
 #[derive(Clone)]
@@ -138,7 +138,7 @@ impl AgentBackend for McpClient {
                 "params": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": { "name": "coop-gateway", "version": "0.1.0" }
+                    "clientInfo": { "name": "coop-gateway", "version": env!("CARGO_PKG_VERSION") }
                 }
             });
             let resp = self

@@ -6,7 +6,7 @@
 **v1 scope:** **one workflow** — Contract pipeline (draft stage first)  
 **TODO (checklist):** [TODO_TEMPORAL.md](./TODO_TEMPORAL.md)  
 **Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) (workstream index) · [TODO_PROCUREMENT.md](./TODO_PROCUREMENT.md) · [PLAN_PREPILOT.md](./PLAN_PREPILOT.md) (intake before pilot) · [PLAN_LANGGRAPH.md](./PLAN_LANGGRAPH.md) · [FLEET.md](./FLEET.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)  
-**Sequence source of truth:** [`journey.rs`](../crates/coop-application/src/journey.rs)
+**Sequence source of truth:** [`journey.rs`](../crates/coop-recipes/src/lib.rs)
 
 ## Why Temporal here
 
@@ -25,7 +25,7 @@ Temporal owns *when* hops and gates run. Coop stays auth + route.
 **Reuse Coop — do not fork hop tables:** Temporal activities call existing Coop APIs:
 
 - `GET /fleets/{fleetId}` — roster (speakers approve gates; systems include `procurement-orchestrator`)
-- `message/send` → `procurement.sequence` + `on` — hop tables from [`journey.rs`](../crates/coop-application/src/journey.rs)
+- `message/send` → `procurement.sequence` + `on` — hop tables from [`journey.rs`](../crates/coop-recipes/src/lib.rs)
 
 Temporal owns durable *when* (gates / retries); Coop owns *what* hops run.
 

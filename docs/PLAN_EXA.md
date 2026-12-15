@@ -45,7 +45,7 @@ speakers (agent-a / agent-b / Temporal)
 
 ## Preferred design — option A (MCP)
 
-Reuse [`McpClient`](../crates/coop-a2a/src/connectors/mcp/mod.rs): skill name = MCP tool name; body = message `data` → `tools/call`.
+Reuse [`McpClient`](../crates/coop-a2a/src/adapters/mcp/mod.rs): skill name = MCP tool name; body = message `data` → `tools/call`.
 
 | Exa MCP tool | Coop skill | v0? |
 |--------------|------------|-----|
@@ -102,7 +102,7 @@ capability.journey
        └──► Analyze → Decide → … (unchanged)
 ```
 
-Wire into [`journey.rs`](../crates/coop-application/src/journey.rs) only after product yes — not required for adapter v0.
+Wire into [`journey.rs`](../crates/coop-recipes/src/lib.rs) only after product yes — not required for adapter v0.
 
 ## Implementation checklist
 
@@ -111,7 +111,7 @@ Wire into [`journey.rs`](../crates/coop-application/src/journey.rs) only after p
 | # | Task | Touch |
 |---|------|-------|
 | 0.1 | Lock option **A** (MCP) unless spike fails | this doc |
-| 0.2 | `AuthStyle::ApiKeyHeader` (+ apply in `http_base.rs`) | `coop-application`, `coop-a2a` |
+| 0.2 | `AuthStyle::ApiKeyHeader` (+ apply in `http_base.rs`) | `coop-registry`, `coop-a2a` |
 | 0.3 | `exa_from_env()` → `AgentBackendConfig { id: "exa", kind: Mcp, … }` | `backends/` + orchestrator load |
 | 0.4 | Document `EXA_MCP_URL` / `EXA_API_KEY` | [ENV.md](./ENV.md) |
 | 0.5 | Skills on config + Agent Card | backend config / card builder |

@@ -11,10 +11,10 @@ This is Coop’s **Redis-backed hub store** (auth, agents, fleets). It is **not*
 | Module | Responsibility |
 |--------|----------------|
 | `config` | Load env (`COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`) |
-| `connectivity` | Connect + PING only |
-| `auth` | Principals + credentials under `coop:auth:*` |
-| `agents` / `fleets` | Adapter registry / fleet roster |
-| `bootstrap` | Wire the above; no Redis commands of its own |
+| `connectivity` | Redis infra — connect + PING |
+| `auth` | Identity port — principals + credentials under `coop:auth:*` |
+| `agents` / `fleets` | Registry port — adapter registry / fleet roster |
+| `bootstrap` | Wire store + `registry: RegistryConfig`; no Redis commands of its own |
 
 **Not stored (yet):** Temporal workflow artifacts, A2A/`message/send` answers (MCP / AgentsHttp / MAS / peers) — see [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md).  
 Also not stored: Lindle contracts/RFQs as SoT, JWT access tokens.
@@ -87,5 +87,6 @@ coop:meta:seeded
 1. `StoreConfig::from_env()`
 2. `RedisConn::connect(url)` if URL set
 3. `AuthStore` / `AgentStore` / `FleetStore` via `CoopStore` facade
-4. `seed_if_empty` once
+4. `seed_if_empty` once — **Identity principals only** (no agent/fleet env seed)
 5. `IdentityAuth` built from **`AuthStore` only** (not mixed into connectivity)
+6. Agents/fleets loaded from Redis; register more via Identity-gated `POST /agents/connect`

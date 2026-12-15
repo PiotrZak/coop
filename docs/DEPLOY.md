@@ -64,7 +64,7 @@ printf '%s' '…kek…'      | gcloud secrets versions add coop-secrets-kek --da
 | `TEMPORAL_NAMESPACE` | Temporal Cloud namespace |
 | `TEMPORAL_TASK_QUEUE` | `procurement` |
 | `COOP_DRY_RUN` | `0` |
-| `MAS_BASE_URL` / `COOP_MCP_URL` | optional |
+| (Lindle/MAS) | register post-deploy via `POST /agents/connect` — [ENV.md](./ENV.md) |
 
 **Secrets (GitHub Actions)**
 

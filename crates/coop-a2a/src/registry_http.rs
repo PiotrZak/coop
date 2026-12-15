@@ -2,19 +2,19 @@
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::card::{security_for_auth, AgentCapabilities, AgentCard, McpBinding, Skill};
-use crate::connectors::lindle::AgentsHttpClient;
-use crate::connectors::mas::MasHttpClient;
-use crate::connectors::mcp::McpClient;
-use crate::connectors::procurement::ProcurementOrchestrator;
+use crate::adapters::demo::procurement::ProcurementOrchestrator;
+use crate::adapters::lindle::AgentsHttpClient;
+use crate::adapters::mas::MasHttpClient;
+use crate::adapters::mcp::McpClient;
 use crate::peer::A2aPeerClient;
 use anyhow::{bail, Result};
-use coop_application::{AgentBackendConfig, AgentBackendKind, OrchestratorConfig};
-use coop_domain::Scope;
+use coop_registry::{AgentBackendConfig, AgentBackendKind, RegistryConfig};
 use coop_identity::IdentityAuth;
 use std::sync::Arc;
 
-pub fn mcp_bindings_from_orch(orch: &OrchestratorConfig) -> Vec<McpBinding> {
-    orch.backends
+pub fn mcp_bindings_from_registry(registry: &RegistryConfig) -> Vec<McpBinding> {
+    registry
+        .backends
         .iter()
         .filter(|b| b.kind == AgentBackendKind::Mcp)
         .map(|b| McpBinding::from_backend(&b.id, &b.base_url))
@@ -31,12 +31,12 @@ pub fn build_backend(cfg: &AgentBackendConfig) -> Option<Arc<dyn AgentBackend>> 
     }
 }
 
-/// Env-seeded backends. Empty OK — use `POST /agents/connect`.
-pub async fn connect_backends(orch: &OrchestratorConfig) -> Result<AgentRegistry> {
+/// Wire backends from Redis/connect config. Empty OK — use Identity-gated `POST /agents/connect`.
+pub async fn connect_backends(registry: &RegistryConfig) -> Result<AgentRegistry> {
     let mut connected = Vec::new();
     let mut orchestrators = Vec::new();
 
-    for cfg in &orch.backends {
+    for cfg in &registry.backends {
         if cfg.kind == AgentBackendKind::LocalOrchestrator {
             orchestrators.push(cfg.clone());
             continue;
@@ -62,7 +62,7 @@ pub async fn connect_backends(orch: &OrchestratorConfig) -> Result<AgentRegistry
     }
 
     if registry.is_empty() {
-        tracing::warn!("no agents yet — POST /agents/connect or set env upstreams");
+        tracing::warn!("no agents yet — POST /agents/connect with gateway-service-key (or Admin/OIDC/mTLS)");
     }
     Ok(registry)
 }
@@ -77,14 +77,14 @@ pub fn build_card(
         name: "coop-gateway".into(),
         description: "Auth hub — route A2A to registered agent adapters.".into(),
         url: public_url.into(),
-        version: "0.1.0".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
         skills: agents
             .skill_catalog()
             .into_iter()
             .map(|(id, via)| Skill {
                 name: id.clone(),
                 description: format!("via agent `{via}`"),
-                scopes: Scope::for_skill(&id).into_iter().collect(),
+                scopes: coop_registry::for_skill(&id).into_iter().collect(),
                 id,
             })
             .collect(),

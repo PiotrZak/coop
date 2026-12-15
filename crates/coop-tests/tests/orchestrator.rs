@@ -1,7 +1,7 @@
 //! Hub agent registry config.
 
-use coop_application::{
-    AgentBackendConfig, AgentBackendKind, AuthStyle, OrchestratorConfig, SkillRoute,
+use coop_registry::{
+    AgentBackendConfig, AgentBackendKind, AuthStyle, RegistryConfig, SkillRoute,
 };
 
 fn agents_http() -> AgentBackendConfig {
@@ -75,7 +75,7 @@ fn mas_agents() -> AgentBackendConfig {
 
 #[test]
 fn mcp_preferred_for_task_read() {
-    let mut orch = OrchestratorConfig::default();
+    let mut orch = RegistryConfig::default();
     orch.push(agents_http());
     orch.push(mcp());
     assert_eq!(
@@ -86,7 +86,7 @@ fn mcp_preferred_for_task_read() {
 
 #[test]
 fn task_execute_uses_agents_http() {
-    let mut orch = OrchestratorConfig::default();
+    let mut orch = RegistryConfig::default();
     orch.push(agents_http());
     orch.push(mcp());
     assert_eq!(
@@ -97,7 +97,7 @@ fn task_execute_uses_agents_http() {
 
 #[test]
 fn peer_by_id() {
-    let mut orch = OrchestratorConfig::default();
+    let mut orch = RegistryConfig::default();
     orch.push(agents_http());
     orch.push(peer_a());
     assert_eq!(
@@ -108,7 +108,7 @@ fn peer_by_id() {
 
 #[test]
 fn mas_by_id_and_skill() {
-    let mut orch = OrchestratorConfig::default();
+    let mut orch = RegistryConfig::default();
     orch.push(agents_http());
     orch.push(mas_agents());
     assert_eq!(orch.by_id("mas").unwrap().kind, AgentBackendKind::MasHttp);

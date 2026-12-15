@@ -85,14 +85,14 @@ impl Principal {
 
     pub fn authorize_with_trust(
         &self,
-        skill: &str,
+        scope: Scope,
         proof: IdentityProof,
     ) -> anyhow::Result<TrustScore> {
-        let scope = self.authorize(skill)?;
+        let scope = self.authorize(scope)?;
         let trust = self.trust_score(proof);
         if trust < scope.min_trust() {
             anyhow::bail!(
-                "principal {} trust {trust} below {:?} for `{skill}`",
+                "principal {} trust {trust} below {:?} for `{scope}`",
                 self.agent_id,
                 scope.min_trust()
             );

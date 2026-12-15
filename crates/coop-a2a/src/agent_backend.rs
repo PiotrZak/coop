@@ -2,7 +2,7 @@
 
 use crate::models::{JsonRpcRequest, JsonRpcResponse};
 use anyhow::Result;
-use coop_application::AgentBackendConfig;
+use coop_registry::AgentBackendConfig;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, RwLock};
