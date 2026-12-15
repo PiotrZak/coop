@@ -13,11 +13,15 @@ on:
       - "Dockerfile"
       - "crates/coop-temporal/Dockerfile"
       - ".github/workflows/deploy.yml"
-      - "Terraform/**"
   workflow_dispatch:
+    inputs:
+        deploy:
+          description: "Deploy to Cloud Run after building (untick = build and push image only)"
+          type: boolean
+          default: true
 
 env:
-  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
   GAR_LOCATION: ${{ vars.GAR_LOCATION || 'europe-central2' }}
   SERVICE: coop-a2a
   WORKER_SERVICE: coop-temporal-worker
@@ -27,7 +31,7 @@ env:
 jobs:
   deploy:
     name: Build & deploy
-    if: ${{ vars.GCP_PROJECT_ID != '' }}
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
     permissions:
       contents: read
       id-token: write
@@ -71,6 +75,7 @@ jobs:
       # AGENTS_* optional — prefer POST /agents/connect after deploy (no env lock-in).
       - name: Deploy gateway
         id: gateway
+        if: ${{ github.event_name == 'push' || inputs.deploy }}
         uses: google-github-actions/deploy-cloudrun@v2
         with:
           service: ${{ env.SERVICE }}
@@ -87,7 +92,7 @@ jobs:
             MCP_SERVER_SECRET=${{ secrets.MCP_SERVER_SECRET }}
 
       - name: Resolve Coop URL for worker
-        if: ${{ vars.TEMPORAL_ADDRESS != '' }}
+        if: ${{ vars.TEMPORAL_ADDRESS != '' && (github.event_name == 'push' || inputs.deploy) }}
         run: |
           echo "COOP_BASE_URL=${{ vars.COOP_BASE_URL || steps.gateway.outputs.url }}" >> "$GITHUB_ENV"
 
@@ -111,10 +116,11 @@ jobs:
             COOP_API_KEY=${{ secrets.COOP_API_KEY }}
 
       - name: Show URL
+        if: ${{ github.event_name == 'push' || inputs.deploy }}
         run: echo "${{ steps.gateway.outputs.url }}"
 
       - name: Notify Slack
-        if: always()
+        if: ${{ always() && (github.event_name == 'push' || inputs.deploy) }}
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_DEPLOY_WEBHOOK_URL }}
         run: |
