@@ -1,18 +1,34 @@
 //! Fleet — agents that talk through Coop.
 //!
-//! Roles: **agent** (converses) vs **system** (orchestrator / backend).
+//! Systems-only roster: every member is an invocable system backend (or peer).
+//! Principals AuthN separately; gate/dispatch allow = membership on the fleet.
 //! Deal counterparties live only on contracts (Lindle), not here.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// How an agent participates in fleet conversation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// How an agent participates in a fleet. Collapsed to systems-only.
+///
+/// Legacy JSON `"agent"` deserializes as [`FleetRole::System`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FleetRole {
-    /// Speaks on the fleet (principal / peer).
-    Agent,
-    /// Hub helper — orchestrator or backend adapter.
+    /// Invocable roster member (adapter, peer, or gate actor id).
     System,
+}
+
+impl Serialize for FleetRole {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str("system")
+    }
+}
+
+impl<'de> Deserialize<'de> for FleetRole {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        match s.as_str() {
+            "system" | "agent" => Ok(FleetRole::System),
+            other => Err(serde::de::Error::unknown_variant(other, &["system", "agent"])),
+        }
+    }
 }
 
 /// One entry in a fleet.
@@ -24,14 +40,16 @@ pub struct FleetAgent {
 }
 
 impl FleetAgent {
+    /// Roster member with a tenant label (legacy speaker ids use this).
     pub fn agent(id: impl Into<String>, tenant: impl Into<String>) -> Self {
         Self {
             id: id.into(),
             tenant: tenant.into(),
-            role: FleetRole::Agent,
+            role: FleetRole::System,
         }
     }
 
+    /// Shared-tenant system backend.
     pub fn system(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -41,7 +59,7 @@ impl FleetAgent {
     }
 }
 
-/// Named set of agents for a collaboration.
+/// Named set of agents for a collaboration / trust boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fleet {
     pub id: String,
@@ -56,12 +74,23 @@ impl Fleet {
         }
     }
 
-    pub fn speakers(&self) -> impl Iterator<Item = &FleetAgent> {
-        self.agents.iter().filter(|a| a.role == FleetRole::Agent)
+    /// All roster members (systems-only model).
+    pub fn members(&self) -> impl Iterator<Item = &FleetAgent> {
+        self.agents.iter()
     }
 
+    /// Alias of [`Self::members`] — kept for older call sites.
+    pub fn speakers(&self) -> impl Iterator<Item = &FleetAgent> {
+        self.members()
+    }
+
+    /// Alias of [`Self::members`] — every member is a system.
     pub fn systems(&self) -> impl Iterator<Item = &FleetAgent> {
-        self.agents.iter().filter(|a| a.role == FleetRole::System)
+        self.members()
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.agents.iter().any(|a| a.id == id)
     }
 
     pub fn get(&self, id: &str) -> Option<&FleetAgent> {
@@ -93,7 +122,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn speakers_vs_systems() {
+    fn systems_only_roster() {
         let f = Fleet {
             id: "ProcureIQ".into(),
             agents: vec![
@@ -103,8 +132,20 @@ mod tests {
                 FleetAgent::system("agents-http"),
             ],
         };
-        assert_eq!(f.speakers().count(), 2);
-        assert_eq!(f.systems().count(), 2);
-        assert_eq!(f.get("agent-a").unwrap().role, FleetRole::Agent);
+        assert_eq!(f.members().count(), 4);
+        assert_eq!(f.speakers().count(), 4);
+        assert_eq!(f.systems().count(), 4);
+        assert_eq!(f.get("agent-a").unwrap().role, FleetRole::System);
+        assert!(f.contains("agent-a"));
+        assert!(!f.contains("nobody"));
+    }
+
+    #[test]
+    fn legacy_agent_json_deserializes_as_system() {
+        let raw = r#"{"id":"a","tenant":"t","role":"agent"}"#;
+        let a: FleetAgent = serde_json::from_str(raw).unwrap();
+        assert_eq!(a.role, FleetRole::System);
+        let out = serde_json::to_value(&a).unwrap();
+        assert_eq!(out["role"], "system");
     }
 }

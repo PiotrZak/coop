@@ -86,7 +86,7 @@ jobs:
           flags: "--allow-unauthenticated --min-instances=0 --cpu=1 --memory=512Mi --port=8080 --timeout=60"
           env_vars: |
             RUST_LOG=info
-            COOP_PROCUREMENT_ORCHESTRATOR=1
+            COOP_PROCUREMENT_ORCHESTRATOR=0
             COOP_REQUIRE_REDIS=1
             MAS_BASE_URL=${{ vars.MAS_BASE_URL }}
             COOP_MCP_URL=${{ vars.COOP_MCP_URL }}

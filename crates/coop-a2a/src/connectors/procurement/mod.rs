@@ -1,11 +1,14 @@
-//! In-hub `procurement-orchestrator` — event-driven journey stages + optional hop inject.
+//! In-hub `procurement-orchestrator` — demo sequencer (Process BC recipes live in coop-temporal).
+
+mod demo_journey;
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message,
 };
 use anyhow::{bail, Result};
-use coop_application::{resolve_sequence, AgentBackendConfig, SequenceHop};
+use coop_application::AgentBackendConfig;
+use demo_journey::{resolve_sequence, SequenceHop};
 use serde_json::{json, Value};
 
 pub struct ProcurementOrchestrator {

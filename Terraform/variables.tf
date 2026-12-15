@@ -72,9 +72,9 @@ variable "mcp_url" {
 }
 
 variable "procurement_orchestrator" {
-  description = "COOP_PROCUREMENT_ORCHESTRATOR (1/0)"
+  description = "COOP_PROCUREMENT_ORCHESTRATOR (1/0). Default 0 — Temporal owns multi-hop in prod; set 1 only for demo sequencer."
   type        = string
-  default     = "1"
+  default     = "0"
 }
 
 # --- Secret Manager secret ids (values set out-of-band via gcloud) ---

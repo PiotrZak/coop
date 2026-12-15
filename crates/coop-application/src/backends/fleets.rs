@@ -22,6 +22,7 @@ pub fn fleets_from_env() -> Result<Vec<Fleet>> {
 }
 
 /// Demo fleet aligned with demo API keys (`agent-a` / `agent-b`).
+/// Systems-only: former speakers are roster members with tenant labels.
 pub fn demo_procurement_fleet() -> Fleet {
     Fleet {
         id: "ProcureIQ".into(),
@@ -42,12 +43,12 @@ mod tests {
     use coop_domain::FleetRole;
 
     #[test]
-    fn demo_roles() {
+    fn demo_systems_only() {
         let f = demo_procurement_fleet();
         assert_eq!(f.id, "ProcureIQ");
-        assert_eq!(f.speakers().count(), 2);
-        assert_eq!(f.get("agent-a").unwrap().role, FleetRole::Agent);
-        assert!(f.systems().any(|a| a.id == "mas"));
-        assert!(f.systems().any(|a| a.id == "mcp"));
+        assert_eq!(f.members().count(), 6);
+        assert_eq!(f.get("agent-a").unwrap().role, FleetRole::System);
+        assert!(f.contains("mas"));
+        assert!(f.contains("mcp"));
     }
 }

@@ -1,15 +1,15 @@
 # Coop
 
-A2A **auth hub**: agents authenticate here; Coop routes to registered adapters (AgentsHttp, MAS, MCP, peers, in-hub sequencer).
+A2A **auth hub**: callers authenticate here; Coop routes one skill to a registered adapter. Four internal bounded contexts — **Identity · Registry · Routing · Process** — see [docs/BOUNDED_CONTEXTS.md](docs/BOUNDED_CONTEXTS.md).
 
 ```text
 agent-a / agent-b ──┐
 service / Temporal ─┼──► coop-gateway ──► agents-http · mas · …
-                    │      AuthN + trust + RBAC
+                    │      AuthN + membership + RBAC
                     │      GET /fleets  (roster only)
 ```
 
-**Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Env vars:** [docs/ENV.md](docs/ENV.md) · **Redis Iris:** [docs/STORE.md](docs/STORE.md) · **Coop5. Agents (plan):** [docs/COOP5_AGENTS.md](docs/COOP5_AGENTS.md)
+**Architecture:** [BOUNDED_CONTEXTS](docs/BOUNDED_CONTEXTS.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROCESS](docs/PROCESS.md) · [ENV](docs/ENV.md) · [STORE](docs/STORE.md) · [FLEET](docs/FLEET.md) · [COOP5_AGENTS](docs/COOP5_AGENTS.md)
 
 Also: [ORCHESTRATOR.md](docs/ORCHESTRATOR.md) · [FLEET.md](docs/FLEET.md) · [TODO_ARCHITECTURE.md](docs/TODO_ARCHITECTURE.md) (**6 workstreams**, 2 per person) · [TODO_TEMPORAL.md](docs/TODO_TEMPORAL.md) · [TODO_LANGGRAPH.md](docs/TODO_LANGGRAPH.md) · [TODO_PROCUREMENT.md](docs/TODO_PROCUREMENT.md) · [TODO_DEVOPS.md](docs/TODO_DEVOPS.md) · [TODO_PLATFORM.md](docs/TODO_PLATFORM.md) · [PROCUREMENT_PROCESS.md](docs/PROCUREMENT_PROCESS.md) · [PLAN_PREPILOT.md](docs/PLAN_PREPILOT.md) · [PLAN_TEMPORAL.md](docs/PLAN_TEMPORAL.md) · [PLAN_LANGGRAPH.md](docs/PLAN_LANGGRAPH.md) · [DEPLOY.md](docs/DEPLOY.md) · [PLAN_EXA.md](docs/PLAN_EXA.md) · [crates/coop-temporal/](crates/coop-temporal/) (Temporal ContractPipeline draft, Rust)
 

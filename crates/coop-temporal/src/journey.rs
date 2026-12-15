@@ -1,4 +1,7 @@
-//! Procurement journeys — DDD stages opened by domain events (EDA).
+//! Process BC — journey hop recipes (Temporal SoT).
+//!
+//! Owned by the Process bounded context. Demo in-hub sequencer keeps a mirror
+//! under `coop-a2a` connectors; do not reintroduce recipes into `coop-application`.
 //!
 //! Source of truth for hop tables: [TODO_PROCUREMENT.md](../../docs/TODO_PROCUREMENT.md).
 //!
