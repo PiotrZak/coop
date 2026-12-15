@@ -87,7 +87,8 @@ async fn connect(address: &str, namespace: &str) -> anyhow::Result<Client> {
     } else {
         format!("http://{address}")
     };
-    let connection = Connection::connect(ConnectionOptions::new(Url::from_str(&url)?).build()).await?;
+    let connection =
+        Connection::connect(ConnectionOptions::new(Url::from_str(&url)?).build()).await?;
     Ok(Client::new(
         connection,
         ClientOptions::new(namespace.to_string()).build(),

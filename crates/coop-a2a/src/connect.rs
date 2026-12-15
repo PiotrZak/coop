@@ -72,9 +72,12 @@ impl ConnectRequest {
             "agents_http" | "agents-http" => {
                 agents_http_config(id.unwrap_or_else(|| "agents-http".into()), base_url, secret)
             }
-            "a2a_peer" | "peer" => {
-                peer_config(id.unwrap_or_else(|| "peer".into()), base_url, secret, skills)
-            }
+            "a2a_peer" | "peer" => peer_config(
+                id.unwrap_or_else(|| "peer".into()),
+                base_url,
+                secret,
+                skills,
+            ),
             "mcp" => mcp_config(id.unwrap_or_else(|| "mcp".into()), base_url, secret, skills),
             other => {
                 return Err(format!(

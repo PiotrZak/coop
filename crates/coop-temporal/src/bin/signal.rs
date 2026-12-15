@@ -73,8 +73,9 @@ async fn main() -> anyhow::Result<()> {
     );
 
     if args.wait {
-        let result: ContractPipelineResult =
-            handle.get_result(WorkflowGetResultOptions::default()).await?;
+        let result: ContractPipelineResult = handle
+            .get_result(WorkflowGetResultOptions::default())
+            .await?;
         println!("{}", serde_json::to_string_pretty(&result)?);
     }
 

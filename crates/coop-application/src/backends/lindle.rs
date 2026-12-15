@@ -41,7 +41,11 @@ pub fn lindle_orleans_from_env() -> Result<Option<AgentBackendConfig>> {
     else {
         return Ok(None);
     };
-    Ok(Some(agents_http_config("agents-http", base_url, auth_secret)))
+    Ok(Some(agents_http_config(
+        "agents-http",
+        base_url,
+        auth_secret,
+    )))
 }
 
 /// Build an `agents-http` adapter config (env seed or `POST /agents/connect`).

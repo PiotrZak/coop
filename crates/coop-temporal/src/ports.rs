@@ -9,7 +9,8 @@ pub trait CoopGateway: Send + Sync {
     fn base_url(&self) -> &str;
     fn dry_run(&self) -> bool;
 
-    fn load_fleet(&self, fleet_id: &str) -> impl std::future::Future<Output = Result<Fleet>> + Send;
+    fn load_fleet(&self, fleet_id: &str)
+        -> impl std::future::Future<Output = Result<Fleet>> + Send;
 
     fn run_sequence(
         &self,

@@ -32,19 +32,17 @@ pub fn after_gate(
     strategy: GateStrategy,
 ) -> SagaStep {
     match strategy {
-        GateStrategy::Complete { next } => SagaStep::Done(input.result(
-            PipelineStatus::Completed,
+        GateStrategy::Complete { next } => {
+            SagaStep::Done(input.result(PipelineStatus::Completed, hops, Some(gate), next))
+        }
+        GateStrategy::Reject | GateStrategy::Unauthorized => {
+            SagaStep::Done(input.result(PipelineStatus::Rejected, hops, Some(gate), None))
+        }
+        GateStrategy::RedoDraft { comment } => SagaStep::RedoDraft {
+            comment,
             hops,
-            Some(gate),
-            next,
-        )),
-        GateStrategy::Reject | GateStrategy::Unauthorized => SagaStep::Done(input.result(
-            PipelineStatus::Rejected,
-            hops,
-            Some(gate),
-            None,
-        )),
-        GateStrategy::RedoDraft { comment } => SagaStep::RedoDraft { comment, hops, gate },
+            gate,
+        },
     }
 }
 
