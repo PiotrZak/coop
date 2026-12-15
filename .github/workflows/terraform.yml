@@ -61,8 +61,8 @@ env:
 jobs:
   plan:
     name: Plan
-    # Skip when GCP_TF_SA_KEY is unavailable (e.g. Dependabot PRs) — empty credentials_json makes auth@v2 fail.
-    if: ${{ vars.DEPLOY_ENABLED == 'true' && vars.TF_STATE_BUCKET != '' && secrets.GCP_TF_SA_KEY != '' && (github.event_name == 'pull_request' || github.event_name == 'push' || inputs.action == 'plan') }}
+    # Dependabot PRs do not receive repo secrets; skip so auth@v2 is not called with empty credentials_json.
+    if: ${{ vars.DEPLOY_ENABLED == 'true' && vars.TF_STATE_BUCKET != '' && github.actor != 'dependabot[bot]' && (github.event_name == 'pull_request' || github.event_name == 'push' || inputs.action == 'plan') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
