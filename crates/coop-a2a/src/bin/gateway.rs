@@ -19,8 +19,19 @@ use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
 struct Args {
-    #[arg(long, default_value = "127.0.0.1:7090")]
+    /// Listen address. Cloud Run sets `PORT` — when unset, defaults to local `127.0.0.1:7090`.
+    #[arg(long, default_value_t = default_listen_addr())]
     addr: SocketAddr,
+}
+
+fn default_listen_addr() -> SocketAddr {
+    if let Ok(port) = std::env::var("PORT") {
+        format!("0.0.0.0:{port}")
+            .parse()
+            .unwrap_or_else(|_| "0.0.0.0:8080".parse().expect("addr"))
+    } else {
+        "127.0.0.1:7090".parse().expect("addr")
+    }
 }
 
 #[tokio::main]
@@ -30,6 +41,7 @@ async fn main() -> Result<()> {
         .init();
 
     let args = Args::parse();
+    tracing::info!(%args.addr, "starting coop-gateway");
     let boot = bootstrap().await?;
     let agents = connect_backends(&boot.registry).await?;
     let auth = Arc::new(boot.auth);

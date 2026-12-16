@@ -33,9 +33,9 @@ pub fn build_backend(cfg: &AgentBackendConfig) -> Option<Arc<dyn AgentBackend>> 
 
 /// Wire backends from Redis/connect config. Empty OK — use Identity-gated `POST /agents/connect`.
 ///
-/// Boot must not exit if an upstream is down (Cloud Run / connect-first): health failures
-/// are warnings; adapters are still registered so the gateway can listen. Use `GET /ready`
-/// (or request-time errors) to observe upstream health. `required` is ignored at boot.
+/// **No upstream health at boot** — Cloud Run must bind `:PORT` quickly. Redis-registered
+/// adapters are loaded without `ensure_ready` (that runs on `POST /agents/connect` and
+/// `GET /ready`). A dead Lindle must not prevent the hub from starting.
 pub async fn connect_backends(registry: &RegistryConfig) -> Result<AgentRegistry> {
     let mut connected = Vec::new();
     let mut orchestrators = Vec::new();
@@ -48,29 +48,20 @@ pub async fn connect_backends(registry: &RegistryConfig) -> Result<AgentRegistry
         let Some(backend) = build_backend(cfg) else {
             continue;
         };
-        if let Err(e) = backend.ensure_ready().await {
-            tracing::warn!(
-                id = %cfg.id,
-                required = cfg.required,
-                error = %e,
-                "agent not ready at boot — registering anyway (gateway still starts)"
-            );
-        }
+        tracing::info!(
+            id = %cfg.id,
+            kind = ?cfg.kind,
+            url = %cfg.base_url,
+            "loaded agent from registry (health deferred to /ready)"
+        );
         connected.push(backend);
     }
 
     let registry = AgentRegistry::new(connected);
     for cfg in orchestrators {
         let orch_agent = Arc::new(ProcurementOrchestrator::new(cfg.clone(), registry.clone()));
-        if let Err(e) = orch_agent.ensure_ready().await {
-            tracing::warn!(
-                id = %cfg.id,
-                required = cfg.required,
-                error = %e,
-                "orchestrator not ready at boot — registering anyway"
-            );
-        }
         registry.upsert(orch_agent);
+        tracing::info!(id = %cfg.id, "loaded in-hub orchestrator");
     }
 
     if registry.is_empty() {
