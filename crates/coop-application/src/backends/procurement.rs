@@ -4,9 +4,10 @@ use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle};
 use crate::backends::env_flag;
 use anyhow::Result;
 
-/// On by default (`COOP_PROCUREMENT_ORCHESTRATOR=0` to disable).
+/// Off by default in prod (`COOP_PROCUREMENT_ORCHESTRATOR=1` enables demo in-hub sequencer).
+/// Temporal owns multi-hop waits in production.
 pub fn procurement_orchestrator_from_env() -> Result<Option<AgentBackendConfig>> {
-    if !env_flag("COOP_PROCUREMENT_ORCHESTRATOR", true) {
+    if !env_flag("COOP_PROCUREMENT_ORCHESTRATOR", false) {
         return Ok(None);
     }
 
@@ -30,10 +31,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_sequence_skill() {
+    fn only_sequence_skill_when_enabled() {
+        std::env::set_var("COOP_PROCUREMENT_ORCHESTRATOR", "1");
         let cfg = procurement_orchestrator_from_env().unwrap().unwrap();
         assert_eq!(cfg.id, "procurement-orchestrator");
         assert!(cfg.supports("procurement.sequence"));
         assert!(!cfg.supports("capability.journey"));
+        std::env::remove_var("COOP_PROCUREMENT_ORCHESTRATOR");
+    }
+
+    #[test]
+    fn off_by_default() {
+        std::env::remove_var("COOP_PROCUREMENT_ORCHESTRATOR");
+        assert!(procurement_orchestrator_from_env().unwrap().is_none());
     }
 }

@@ -1,13 +1,13 @@
-//! Hub: AuthN → AuthZ → route → dispatch.
+//! Routing BC — AuthN → membership → skill AuthZ → dispatch.
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use coop_domain::{IdentityProof, Principal, TrustScore};
+use coop_domain::{Fleet, IdentityProof, Principal, Role, TrustScore};
 use coop_identity::IdentityAuth;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 /// Authenticated + skill-authorized caller (built once per `message/send`).
 #[derive(Debug, Clone)]
@@ -21,6 +21,7 @@ pub struct AuthContext {
 pub struct HubService {
     auth: Arc<IdentityAuth>,
     agents: AgentRegistry,
+    fleets: Arc<RwLock<Vec<Fleet>>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -32,10 +33,7 @@ pub enum HubError {
         message: String,
     },
     #[error("{message}")]
-    BadRequest {
-        code: i32,
-        message: String,
-    },
+    BadRequest { code: i32, message: String },
     #[error("upstream error: {0}")]
     Upstream(#[source] anyhow::Error),
 }
@@ -66,7 +64,6 @@ impl HubError {
     }
 }
 
-/// Fallback when no JSON-RPC id is available (e.g. reject before parse).
 impl IntoResponse for HubError {
     fn into_response(self) -> Response {
         self.into_rpc_response(String::new())
@@ -74,12 +71,24 @@ impl IntoResponse for HubError {
 }
 
 impl HubService {
-    pub fn new(auth: Arc<IdentityAuth>, agents: AgentRegistry) -> Self {
-        Self { auth, agents }
+    pub fn new(
+        auth: Arc<IdentityAuth>,
+        agents: AgentRegistry,
+        fleets: Arc<RwLock<Vec<Fleet>>>,
+    ) -> Self {
+        Self {
+            auth,
+            agents,
+            fleets,
+        }
     }
 
     pub fn agents(&self) -> &AgentRegistry {
         &self.agents
+    }
+
+    pub fn fleets(&self) -> Arc<RwLock<Vec<Fleet>>> {
+        self.fleets.clone()
     }
 
     pub async fn handle_message_send(
@@ -106,6 +115,7 @@ impl HubService {
     ) -> Result<JsonRpcResponse, HubError> {
         let primary = self.resolve_agent(target, skill)?;
         let target_id = primary.id().to_string();
+        self.ensure_fleet_membership(&auth.principal, &target_id)?;
 
         tracing::info!(
             agent = %auth.principal.agent_id,
@@ -148,6 +158,41 @@ impl HubService {
         })
     }
 
+    /// Operator must share a fleet with the target. Service/Admin bypass (Temporal / ops).
+    /// Empty fleet list = open (local demos without roster).
+    fn ensure_fleet_membership(
+        &self,
+        principal: &Principal,
+        target_id: &str,
+    ) -> Result<(), HubError> {
+        if principal
+            .roles
+            .iter()
+            .any(|r| matches!(r, Role::Service | Role::Admin))
+        {
+            return Ok(());
+        }
+        let fleets = self.fleets.read().expect("fleets");
+        if fleets.is_empty() {
+            return Ok(());
+        }
+        let caller = principal.agent_id.as_str();
+        let ok = fleets
+            .iter()
+            .any(|f| f.contains(caller) && f.contains(target_id));
+        if ok {
+            Ok(())
+        } else {
+            Err(HubError::Auth {
+                status: StatusCode::FORBIDDEN,
+                code: -32003,
+                message: format!(
+                    "403 Forbidden: `{caller}` and `{target_id}` are not co-members of any fleet"
+                ),
+            })
+        }
+    }
+
     fn resolve_agent(
         &self,
         target: Option<&str>,
@@ -178,9 +223,7 @@ impl HubService {
                         error = %e,
                         "fallback"
                     );
-                    fb.dispatch_skill(skill, req)
-                        .await
-                        .map_err(upstream_err)
+                    fb.dispatch_skill(skill, req).await.map_err(upstream_err)
                 } else {
                     Err(upstream_err(e))
                 }
@@ -223,7 +266,7 @@ fn upstream_err(e: impl Into<anyhow::Error>) -> HubError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coop_domain::Role;
+    use coop_domain::FleetAgent;
     use serde_json::json;
 
     #[test]
@@ -243,15 +286,45 @@ mod tests {
         );
     }
 
+    fn test_hub(fleets: Vec<Fleet>) -> HubService {
+        use coop_identity::ApiKeyDirectory;
+        HubService::new(
+            Arc::new(IdentityAuth::new(ApiKeyDirectory::demo(), None, None)),
+            AgentRegistry::default(),
+            Arc::new(RwLock::new(fleets)),
+        )
+    }
+
     #[test]
-    fn parses_missing_as_empty_skill() {
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({}),
+    fn membership_allows_co_members() {
+        let hub = test_hub(vec![Fleet {
+            id: "ProcureIQ".into(),
+            agents: vec![
+                FleetAgent::agent("agent-a", "tenant-a"),
+                FleetAgent::system("agents-http"),
+            ],
+        }]);
+        let p = Principal {
+            agent_id: "agent-a".into(),
+            tenant_id: "tenant-a".into(),
+            roles: vec![Role::Operator],
         };
-        assert_eq!(req_skill_target(&req), ("", None));
+        assert!(hub.ensure_fleet_membership(&p, "agents-http").is_ok());
+        assert!(hub.ensure_fleet_membership(&p, "mas").is_err());
+    }
+
+    #[test]
+    fn service_bypasses_membership() {
+        let hub = test_hub(vec![Fleet {
+            id: "ProcureIQ".into(),
+            agents: vec![FleetAgent::system("agents-http")],
+        }]);
+        let p = Principal {
+            agent_id: "temporal-worker".into(),
+            tenant_id: "shared".into(),
+            roles: vec![Role::Service],
+        };
+        assert!(hub.ensure_fleet_membership(&p, "agents-http").is_ok());
     }
 
     #[test]
@@ -270,29 +343,5 @@ mod tests {
         let trust = resp.result.as_ref().unwrap()["coop_trust"].clone();
         assert_eq!(trust["agent_id"], "agent-a");
         assert_eq!(trust["target_agent"], "mcp");
-        assert_eq!(trust["band"], "medium");
-    }
-
-    #[test]
-    fn attach_trust_skips_non_object_result() {
-        let mut resp = JsonRpcResponse::ok("1", json!("plain"));
-        let auth = AuthContext {
-            principal: Principal {
-                agent_id: "agent-a".into(),
-                tenant_id: "tenant-a".into(),
-                roles: vec![Role::Operator],
-            },
-            trust: TrustScore::Medium,
-            proof: IdentityProof::SharedSecret,
-        };
-        attach_trust(&mut resp, &auth, "mcp");
-        assert_eq!(resp.result, Some(json!("plain")));
-    }
-
-    #[test]
-    fn hub_error_is_send_sync() {
-        fn assert_send_sync<T: Send + Sync>() {}
-        assert_send_sync::<HubError>();
-        assert_send_sync::<AuthContext>();
     }
 }

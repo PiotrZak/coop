@@ -43,16 +43,12 @@ impl FleetStore {
 
         let _: () = conn.del(&members_key).await?;
         for agent in &fleet.agents {
+            // Systems-only: always persist as "system" (legacy "agent" still reads as System).
             let json = serde_json::json!({
                 "tenant": agent.tenant,
-                "role": match agent.role {
-                    FleetRole::Agent => "agent",
-                    FleetRole::System => "system",
-                },
+                "role": "system",
             });
-            let _: () = conn
-                .hset(&members_key, &agent.id, json.to_string())
-                .await?;
+            let _: () = conn.hset(&members_key, &agent.id, json.to_string()).await?;
         }
         Ok(())
     }
@@ -74,14 +70,12 @@ impl FleetStore {
                 .and_then(|t| t.as_str())
                 .unwrap_or("shared")
                 .to_string();
-            let role = match v.get("role").and_then(|r| r.as_str()).unwrap_or("agent") {
-                "system" => FleetRole::System,
-                _ => FleetRole::Agent,
-            };
+            // Legacy "agent" → System
+            let _ = v.get("role");
             agents.push(FleetAgent {
                 id: agent_id,
                 tenant,
-                role,
+                role: FleetRole::System,
             });
         }
         let fleet_id = map
@@ -103,7 +97,6 @@ impl FleetStore {
                 out.push(f);
             }
         }
-        out.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(out)
     }
 }

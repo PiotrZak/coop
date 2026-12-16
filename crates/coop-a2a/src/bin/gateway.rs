@@ -55,11 +55,12 @@ async fn main() -> Result<()> {
                 store.agents().get_mcp_scope(&binding.id).await?;
         }
     }
+    let fleets = Arc::new(RwLock::new(boot.orch.fleets.clone()));
     let state = AppState {
         public_url: format!("http://{}", args.addr),
-        hub: HubService::new(auth.clone(), agents),
+        hub: HubService::new(auth.clone(), agents, fleets.clone()),
         auth,
-        fleets: Arc::new(RwLock::new(boot.orch.fleets.clone())),
+        fleets,
         mcp: Arc::new(RwLock::new(mcp)),
         store: boot.store,
         connect_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -269,11 +270,12 @@ mod tests {
             None,
             Some(MtlsDirectory::demo()),
         ));
+        let fleets = Arc::new(RwLock::new(vec![]));
         AppState {
             public_url: "http://127.0.0.1:7090".into(),
-            hub: HubService::new(auth.clone(), AgentRegistry::default()),
+            hub: HubService::new(auth.clone(), AgentRegistry::default(), fleets.clone()),
             auth,
-            fleets: Arc::new(RwLock::new(vec![])),
+            fleets,
             mcp: Arc::new(RwLock::new(vec![])),
             store: None,
             connect_lock: Arc::new(tokio::sync::Mutex::new(())),

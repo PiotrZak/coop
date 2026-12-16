@@ -51,20 +51,6 @@ variable "allow_unauthenticated" {
   default     = true
 }
 
-variable "coop_redis_url" {
-  description = "Redis Cloud TLS URL (rediss://default:…@….cloud.redislabs.com:…). Empty skips Redis env injection."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "coop_secrets_kek" {
-  description = "App KEK for encrypting outbound agent secrets in Redis. Required with coop_redis_url."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
 # --- Gateway upstreams (non-secret) ---
 
 variable "agents_service_url" {
@@ -86,17 +72,41 @@ variable "mcp_url" {
 }
 
 variable "procurement_orchestrator" {
-  description = "COOP_PROCUREMENT_ORCHESTRATOR (1/0)"
+  description = "COOP_PROCUREMENT_ORCHESTRATOR (1/0). Default 0 — Temporal owns multi-hop in prod; set 1 only for demo sequencer."
   type        = string
-  default     = "1"
+  default     = "0"
 }
 
-# --- Secret Manager secret ids (values set out-of-band) ---
+# --- Secret Manager secret ids (values set out-of-band via gcloud) ---
 
 variable "agents_internal_secret_id" {
   description = "Secret id for AGENTS_INTERNAL_SECRET (empty = skip)"
   type        = string
   default     = "agents-internal-secret"
+}
+
+variable "coop_redis_url_secret" {
+  description = "Secret id for COOP_REDIS_URL (Nick Redis Cloud rediss://). Empty = skip Iris."
+  type        = string
+  default     = "coop-redis-url"
+}
+
+variable "coop_secrets_kek_secret" {
+  description = "Secret id for COOP_SECRETS_KEK (Iris outbound agent encryption). Empty = skip."
+  type        = string
+  default     = "coop-secrets-kek"
+}
+
+variable "coop_api_key_secret" {
+  description = "Secret id for worker COOP_API_KEY"
+  type        = string
+  default     = "coop-api-key"
+}
+
+variable "temporal_api_key_secret" {
+  description = "Secret id for TEMPORAL_API_KEY (Temporal Cloud worker auth). Empty = skip."
+  type        = string
+  default     = "temporal-api-key"
 }
 
 variable "mas_secret_id" {
@@ -109,12 +119,6 @@ variable "mcp_server_secret_id" {
   description = "Secret id for MCP_SERVER_SECRET (empty = skip)"
   type        = string
   default     = ""
-}
-
-variable "coop_api_key_secret" {
-  description = "Secret id for worker COOP_API_KEY"
-  type        = string
-  default     = "coop-api-key"
 }
 
 # --- Temporal worker ---

@@ -33,9 +33,7 @@ impl CoopStore {
 
         let needs_kek = orch.backends.iter().any(|b| !b.auth_secret.is_empty());
         if needs_kek && !self.has_secrets_kek() {
-            bail!(
-                "COOP_SECRETS_KEK is required to seed agent outbound secrets into Redis"
-            );
+            bail!("COOP_SECRETS_KEK is required to seed agent outbound secrets into Redis");
         }
 
         tracing::info!("seeding Redis from demo auth + env orchestrator config");

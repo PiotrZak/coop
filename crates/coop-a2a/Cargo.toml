@@ -3,7 +3,7 @@ name = "coop-a2a"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Coop A2A presentation — auth hub over registered agent adapters"
+description = "Coop A2A presentation — auth hub over registered agent adapters (Routing BC; no Temporal SDK)"
 
 [[bin]]
 name = "coop-gateway"

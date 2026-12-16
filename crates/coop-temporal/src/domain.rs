@@ -32,6 +32,7 @@ pub struct ContractPipelineInput {
     pub data: Value,
 }
 
+/// Opaque package for draft hops — Lindle refs only (no counterparty/deal aggregates).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DraftPackage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,10 +41,6 @@ pub struct DraftPackage {
     pub data_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_categories: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub counterparty_a: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub counterparty_b: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
     #[serde(default, flatten)]
@@ -56,8 +53,6 @@ impl DraftPackage {
             record_count: Some(50_000),
             data_bytes: Some(12_000_000),
             data_categories: vec!["commercial".into(), "contact".into()],
-            counterparty_a: Some("BuyerCo".into()),
-            counterparty_b: Some("VendorCo".into()),
             purpose: Some("Pilot spend analytics".into()),
             extra: Map::new(),
         };
@@ -77,12 +72,6 @@ impl DraftPackage {
         }
         if !self.data_categories.is_empty() {
             m.insert("dataCategories".into(), json!(&self.data_categories));
-        }
-        if let Some(v) = &self.counterparty_a {
-            m.insert("counterpartyA".into(), json!(v));
-        }
-        if let Some(v) = &self.counterparty_b {
-            m.insert("counterpartyB".into(), json!(v));
         }
         if let Some(v) = &self.purpose {
             m.insert("purpose".into(), json!(v));
@@ -290,7 +279,11 @@ impl Fleet {
             .into_iter()
             .flatten()
         {
-            let aid = a.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let aid = a
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             if aid.is_empty() {
                 continue;
             }
@@ -369,7 +362,10 @@ impl SequenceStageResult {
             .collect();
         Self {
             on: stage.get("on").and_then(|v| v.as_str()).map(str::to_string),
-            next: stage.get("next").and_then(|v| v.as_str()).map(str::to_string),
+            next: stage
+                .get("next")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
             dry_run,
             awaiting_human: stage
                 .get("awaiting_human")
