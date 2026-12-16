@@ -1,17 +1,18 @@
 # A2A auth + gateway flow
 
-Part of [ARCHITECTURE.md](./ARCHITECTURE.md).
+Part of [ARCHITECTURE.md](./ARCHITECTURE.md).  
+**Target:** [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (Identity · Assurance · Authorization) · fleets: [PLAN_FLEETS.md](./PLAN_FLEETS.md)
 
 1. Agent Card advertises Bearer (and optional OAuth2 / mTLS).
 2. Caller sends `Authorization: Bearer …`.
-3. `coop-identity` AuthN → `Principal`.
+3. `coop-identity` AuthN → `Principal` + `IdentityProof`.
 4. Domain: skill → [`Scope`](../crates/coop-domain/src/rbac.rs); role presets (Admin ≠ Act) + [`TrustScore`](../crates/coop-domain/src/trust.rs).
-5. Hub routes by `target_agent` or skill priority to an `AgentBackend`.
-6. Optional: `GET /fleets` — roster only; **not** used for AuthZ yet.
+5. Hub: fleet membership AuthZ (co-members for `/a2a`) — see fleet plan.
+6. Hub routes by `target_agent` or skill priority to an `AgentBackend`.
 
 ```text
 agent --A2A message/send--> coop-gateway
-                              | AuthN → TrustScore → AuthZ
+                              | AuthN → identity → assurance → permission → Fleet → dispatch
                               +--> adapters (AgentsHttp / MAS / MCP / peers / sequencer)
 ```
 

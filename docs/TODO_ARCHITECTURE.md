@@ -46,6 +46,8 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 - [x] Fleets = named groups of agent ids (systems-only members)
 - [x] Gate allow + Temporal ACL = membership (Temporal + hub dispatch)
 - [x] Update FLEET.md + domain `Fleet` / `FleetRole`
+- [ ] Fleet rewrite — as-built [RESEARCH_FLEETS.md](./RESEARCH_FLEETS.md) · plan [PLAN_FLEETS.md](./PLAN_FLEETS.md)
+- [ ] Identity · Assurance · Authorization — [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (split trust model, no blanket bypass, shared AuthZ contract)
 
 ### Hub leftovers
 

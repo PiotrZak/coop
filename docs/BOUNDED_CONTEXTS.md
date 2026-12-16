@@ -64,7 +64,7 @@ flowchart TB
 | **Skill gate** | `authorize_with_trust` requires `trust ≥ scope.min_trust()` |
 | **Connect** | skill `agent.register` → `agent:register` → **High** (Service/Admin key, or Operator+OIDC/mTLS) |
 
-Fleet membership is **not** part of TrustScore (Routing AuthZ).
+Fleet membership is **not** assurance and **not** a role grant (Routing AuthZ). Security contract: [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (Identity · Assurance · Authorization) + [PLAN_FLEETS.md](./PLAN_FLEETS.md).
 
 Lindle/MAS are **not** Identity principals — they are Registry systems registered after Identity allows connect.
 

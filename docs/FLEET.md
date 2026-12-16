@@ -1,21 +1,17 @@
 # Fleet domain (Coop) — Registry BC
 
-**Status:** systems-only roster  
-**Related:** [BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) · [STORE.md](./STORE.md)
+**Status:** systems-only roster · **Target:** [PLAN_FLEETS.md](./PLAN_FLEETS.md)  
+**Related:** [BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) · [STORE.md](./STORE.md) · [RESEARCH_FLEETS.md](./RESEARCH_FLEETS.md)
 
 ## Idea
 
-A **Fleet** is a named set of **agent ids** for a company / pilot trust boundary. Every roster member is a **system** (invocable adapter, peer, or gate actor id). Principals AuthN separately; **membership** authorizes dispatch and Temporal gates.
+A **Fleet** is a named set of **agent ids** for a company / pilot **trust boundary**. Principals AuthN separately; **membership** authorizes Hub dispatch and Temporal gate/run ops.
 
 **Counterparties** (A/B on a deal) belong only on **contracts** (Lindle), not in Fleet.
 
 ```text
-Fleet "ProcureIQ"          ← one fleet for the Lindle-led pilot (all role: system)
-  agent-a · agent-b              (demo gate actors / peers when connected)
-  procurement-orchestrator       (optional demo sequencer)
-  agents-http                    (Lindle — primary)
-  mas                            (optional)
-  mcp                            (optional)
+Fleet id "procurement"   name "ProcureIQ"
+  agents-http · mas · mcp · procurement-orchestrator · agent-a · agent-b
 ```
 
 ## Composition rules
@@ -24,58 +20,39 @@ Fleet "ProcureIQ"          ← one fleet for the Lindle-led pilot (all role: sys
 |----------|--------|
 | Same company actors? | One fleet; list their agent ids as members. |
 | Hold Lindle on a fleet? | List `agents-http` as a member. |
-| Mix MAS? | Add `mas` on the **same** fleet. |
-| Add MCP / Exa? | Connect `kind=mcp` onto the same fleet — not a second fleet. |
-| Separate fleet per backend? | **No** — split only for different companies / pilots. |
-| Env fleet JSON? | **No** — `COOP_FLEETS_JSON` ignored; use connect `fleet_id`. |
+| Mix MAS / MCP? | Same fleet — not a second fleet per backend. |
+| Env fleet JSON? | **No** — `COOP_FLEETS_JSON` ignored. |
+| Authority? | **Registry** (Redis/memory = projections). See [PLAN_FLEETS](./PLAN_FLEETS.md). |
 
-```text
-Principal AuthN ──► Routing /a2a
-                         │ membership check
-                         ├─► agents-http  (Lindle)
-                         ├─► mas
-                         └─► mcp
-```
+## Model (current → target)
 
-## Model
+**Today (shipped):**
 
 ```text
 Fleet { id, agents: [{ id, tenant, role: system }] }
 ```
 
-Legacy JSON `"role":"agent"` deserializes as `system`. Helpers: `members()`, `contains(id)`, `systems()` / `speakers()` aliases.
+**Target (plan):** `name`, `status` (Active|Suspended|Archived), `revision`, member `status` (Active|Suspended), membership as edges — full schema in [PLAN_FLEETS §3](./PLAN_FLEETS.md).
 
-## Config
+Legacy JSON `"role":"agent"` still deserializes as `system`.
 
-Rosters are built by **Identity-gated connect** (Lindle first, then MAS), not env seed:
+## How fleets are created
+
+**Today:** no `POST /fleets`. Connect with `fleet_id` **implicitly creates** the fleet if missing and adds the agent.
 
 ```bash
-# Service key → TrustScore High + agent:register
 curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
   -d '{"kind":"agents_http","base_url":"…","auth_secret":"…","fleet_id":"procurement"}'
-
-curl -sS -X POST "$COOP_URL/agents/connect" \
-  -H "Authorization: Bearer gateway-service-key" \
-  -H "Content-Type: application/json" \
-  -d '{"kind":"mas","base_url":"…","auth_secret":"…","fleet_id":"procurement"}'
 ```
 
-Shape in Redis / API:
-
-```json
-{
-  "id": "procurement",
-  "agents": [
-    {"id": "agents-http", "tenant": "shared", "role": "system"},
-    {"id": "mas", "tenant": "shared", "role": "system"}
-  ]
-}
-```
+**Target:** explicit `POST /fleets` first, then connect / `PUT …/members/{agent}` to join. Connect to unknown fleet → 404. Full flow: [PLAN_FLEETS §3](./PLAN_FLEETS.md).
 
 ## HTTP
 
-`GET /fleets` · `GET /fleets/{id}` · `POST /agents/connect` (optional `fleet_id`) — AuthZ via Identity `agent.register`
+**Today:** `GET /fleets` · `GET /fleets/{id}` · `POST /agents/connect` · `/fleets/{id}/runs*`  
 
-Process (Temporal) loads fleets via these endpoints — not via shared Rust types in the gateway.
+**Target:** `POST /fleets` · AuthN on reads · `PUT/DELETE /fleets/{id}/members/{agent}` · `If-Match` · membership on runs — [PLAN_FLEETS §7](./PLAN_FLEETS.md).
+
+Process loads fleets via HTTP — never creates them.
