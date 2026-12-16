@@ -3,9 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use temporalio_macros::{workflow, workflow_methods};
-use temporalio_sdk::{
-    SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult,
-};
+use temporalio_sdk::{SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};
 
 use crate::activities::CoopActivities;
 use crate::domain::{
@@ -123,7 +121,9 @@ impl TenantOnboarding {
             .map(str::to_string)
             .or_else(|| input.tenant_id.clone());
 
-        let seed_summary = provision.get("seedSummary").cloned()
+        let seed_summary = provision
+            .get("seedSummary")
+            .cloned()
             .or_else(|| provision.get("seed_summary").cloned());
 
         let status_str = provision

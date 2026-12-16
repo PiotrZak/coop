@@ -1,10 +1,10 @@
 //! Auth hub over registered [`AgentBackend`] adapters.
 
+pub mod adapters;
 pub mod agent_backend;
 pub mod card;
 pub mod client;
 pub mod connect;
-pub mod adapters;
 pub mod http;
 pub mod http_base;
 pub mod hub;

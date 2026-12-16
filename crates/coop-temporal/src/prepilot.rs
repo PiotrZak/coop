@@ -158,8 +158,7 @@ impl PrePilotAnalysis {
             .await
             .unwrap_or_else(|_| json!({}));
 
-        let (phases, review_gate, synthesize_skill) =
-            resolve_plan(&plan, &input.question_sets);
+        let (phases, review_gate, synthesize_skill) = resolve_plan(&plan, &input.question_sets);
         // Form submits seed the pack up front — don't block on AnswerBatch races.
         let auto = input.auto_approve || pack_has_answers(&input.answer_pack);
 

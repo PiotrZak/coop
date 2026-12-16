@@ -35,8 +35,7 @@ impl TemporalFleetState {
                 .unwrap_or_else(|_| "localhost:7233".into()),
             temporal_namespace: std::env::var("TEMPORAL_NAMESPACE")
                 .unwrap_or_else(|_| "default".into()),
-            task_queue: std::env::var("TEMPORAL_TASK_QUEUE")
-                .unwrap_or_else(|_| TASK_QUEUE.into()),
+            task_queue: std::env::var("TEMPORAL_TASK_QUEUE").unwrap_or_else(|_| TASK_QUEUE.into()),
         }
     }
 
@@ -305,7 +304,9 @@ pub async fn fleet_signal(
                         WorkflowSignalOptions::default(),
                     )
                     .await?;
-                Ok::<_, anyhow::Error>(json!({ "signaled": true, "signal": "AnswerBatch", "payload": payload }))
+                Ok::<_, anyhow::Error>(
+                    json!({ "signaled": true, "signal": "AnswerBatch", "payload": payload }),
+                )
             }
             ("PrePilotAnalysis", "gatedecision" | "gate_decision" | "gate") => {
                 let decision = parse_decision(&body.decision)?;

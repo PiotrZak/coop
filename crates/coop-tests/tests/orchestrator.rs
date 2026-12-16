@@ -1,8 +1,6 @@
 //! Hub agent registry config.
 
-use coop_registry::{
-    AgentBackendConfig, AgentBackendKind, AuthStyle, RegistryConfig, SkillRoute,
-};
+use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle, RegistryConfig, SkillRoute};
 
 fn agents_http() -> AgentBackendConfig {
     AgentBackendConfig {

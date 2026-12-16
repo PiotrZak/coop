@@ -1,15 +1,15 @@
 //! Connect adapters + build Agent Card.
 
-use crate::agent_backend::{AgentBackend, AgentRegistry};
-use crate::card::{security_for_auth, AgentCapabilities, AgentCard, McpBinding, Skill};
 use crate::adapters::demo::procurement::ProcurementOrchestrator;
 use crate::adapters::lindle::AgentsHttpClient;
 use crate::adapters::mas::MasHttpClient;
 use crate::adapters::mcp::McpClient;
+use crate::agent_backend::{AgentBackend, AgentRegistry};
+use crate::card::{security_for_auth, AgentCapabilities, AgentCard, McpBinding, Skill};
 use crate::peer::A2aPeerClient;
 use anyhow::{bail, Result};
-use coop_registry::{AgentBackendConfig, AgentBackendKind, RegistryConfig};
 use coop_identity::IdentityAuth;
+use coop_registry::{AgentBackendConfig, AgentBackendKind, RegistryConfig};
 use std::sync::Arc;
 
 pub fn mcp_bindings_from_registry(registry: &RegistryConfig) -> Vec<McpBinding> {
@@ -62,7 +62,9 @@ pub async fn connect_backends(registry: &RegistryConfig) -> Result<AgentRegistry
     }
 
     if registry.is_empty() {
-        tracing::warn!("no agents yet — POST /agents/connect with gateway-service-key (or Admin/OIDC/mTLS)");
+        tracing::warn!(
+            "no agents yet — POST /agents/connect with gateway-service-key (or Admin/OIDC/mTLS)"
+        );
     }
     Ok(registry)
 }

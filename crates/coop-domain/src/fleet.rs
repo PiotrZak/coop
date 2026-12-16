@@ -26,7 +26,10 @@ impl<'de> Deserialize<'de> for FleetRole {
         let s = String::deserialize(deserializer)?;
         match s.as_str() {
             "system" | "agent" => Ok(FleetRole::System),
-            other => Err(serde::de::Error::unknown_variant(other, &["system", "agent"])),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["system", "agent"],
+            )),
         }
     }
 }
