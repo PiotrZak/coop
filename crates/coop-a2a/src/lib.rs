@@ -11,6 +11,7 @@ pub mod hub;
 pub mod models;
 pub mod peer;
 pub mod registry_http;
+pub mod temporal_fleet;
 
 pub use adapters::demo::procurement;
 pub use adapters::lindle;

@@ -3,7 +3,7 @@
 **Status:** planned (not implemented)  
 **Workflow:** **PrePilotAnalysis** — durable ask → collect → review  
 **Domain owner:** Lindle — [Lindle PLAN_PREPILOT.md](../../Lindle/docs/plan(todo)/PLAN_PREPILOT.md) (questions, answers, Lindle-fit conclusion)  
-**Related:** [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md)
+**Related:** [PLAN_ONBOARDING.md](./PLAN_ONBOARDING.md) (−1→0 spine) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md)
 
 ## Split
 
@@ -17,9 +17,11 @@
 Procurement Temporal workflows stay in Coop next to ContractPipeline / CapabilityJourney. Coop does **not** own questionnaire or fit-report models — opaque skill I/O only.
 
 ```text
-PrePilotAnalysis  →  CapabilityJourney  →  ContractPipeline
-  (this doc)         (PLAN_TEMPORAL)       (PLAN_TEMPORAL)
+PrePilotAnalysis  →  TenantOnboarding  →  CapabilityJourney  →  ContractPipeline
+  (this doc)         (PLAN_ONBOARDING)    (PLAN_TEMPORAL)       (PLAN_TEMPORAL)
 ```
+
+**Handoff (MVP):** on `prepilot.review_conclusion` **approve**, start **TenantOnboarding** as a Temporal **child workflow** (opaque `answer_pack`, `seed_tier` default `standard`). Standalone onboard (−1a) via Coop `fleet.start`. Full spine, tiers, FastAPI seed path: [PLAN_ONBOARDING.md](./PLAN_ONBOARDING.md).
 
 ---
 
@@ -103,12 +105,13 @@ Gates: `prepilot.collect_report` · `prepilot.collect_interview` · `prepilot.re
 
 | Step | Do | Done when |
 |------|----|-----------|
-| P0 | Workflow + start/signal CLI next to ContractPipeline | `proc:…:prepilot:…` starts |
+| P0 | Workflow next to ContractPipeline; Coop `fleet.start` / signal | `proc:…:prepilot:…` starts |
 | P1 | Ask → Collect → Ask → Collect | Signals fill opaque answer pack |
 | P2 | Synthesize activity via Coop → Lindle | Conclusion artifact returned |
 | P3 | Review gate + timers | Approve completes; timeout → `TimedOut` |
+| P4 | Child `TenantOnboarding` on approve | −1→0 chain in one Temporal parent/child |
 
-**Order:** after ContractPipeline draft gate is proven; can ship before CapabilityJourney.
+**Order:** ship with [PLAN_ONBOARDING.md](./PLAN_ONBOARDING.md) MVP (TenantOnboarding + child handoff); before CapabilityJourney.
 
 ## Non-goals
 

@@ -4,9 +4,9 @@ use crate::config::StoreConfig;
 use crate::connectivity::RedisConn;
 use crate::crypto::derive_kek;
 use crate::store::CoopStore;
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use coop_identity::{IdentityAuth, MtlsDirectory, MtlsLookup};
-use coop_registry::RegistryConfig;
+use coop_registry::{default_agent_routes, reconcile_backends, AgentBackendConfig, RegistryConfig};
 use std::sync::Arc;
 
 /// Nested env config: store (infra) + registry (optional sequencer only).
@@ -76,7 +76,10 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         .then(|| auth_store.clone() as Arc<dyn MtlsLookup>);
     let auth = IdentityAuth::from_lookups_env(auth_store, mtls).await?;
 
-    let backends = store.agents().list_agents().await?;
+    let mut backends = store.agents().list_agents().await?;
+    if !backends.is_empty() {
+        persist_reconciled_agent_routes(store.as_ref(), &mut backends).await?;
+    }
     let fleets = store.fleets().list_fleets().await?;
 
     let mut registry = env_registry;
@@ -100,4 +103,29 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         auth,
         registry,
     })
+}
+
+/// Merge code skill catalog into persisted AgentsHttp entries.
+async fn persist_reconciled_agent_routes(
+    store: &CoopStore,
+    backends: &mut [AgentBackendConfig],
+) -> Result<()> {
+    let catalog = default_agent_routes();
+    let updated = reconcile_backends(backends, &catalog);
+    for id in &updated {
+        let cfg = backends
+            .iter()
+            .find(|b| b.id == *id)
+            .context("reconciled agent missing from backends")?;
+        // Do not re-write secrets — routes/skills only.
+        let mut routes_only = cfg.clone();
+        routes_only.auth_secret.clear();
+        store
+            .agents()
+            .put_agent(&routes_only, true)
+            .await
+            .with_context(|| format!("persist reconciled routes for `{id}`"))?;
+        tracing::info!(agent_id = %id, "reconciled agent skill routes from catalog");
+    }
+    Ok(())
 }

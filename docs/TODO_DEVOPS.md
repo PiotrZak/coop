@@ -1,7 +1,7 @@
 # TODO — DevOps (full production deploy)
 
-**Status:** full prod cutover not done — GCP + Temporal Cloud + existing Redis Cloud  
-**Runbook:** [DEPLOY.md](./DEPLOY.md) · **Env:** [ENV.md](./ENV.md) · **Store:** [STORE.md](./STORE.md)  
+**Status:** full prod cutover not done — GCP + Temporal Cloud + existing Redis Cloud
+**Runbook:** [DEPLOY.md](./DEPLOY.md) · **Env:** [ENV.md](./ENV.md) · **Store:** [STORE.md](./STORE.md)
 **Workstream index:** [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) (workstream #5; pair with Platform)
 
 **Prod target (required):** GCP **Cloud Run** gateway + worker · **Temporal Cloud** (no compose Temporal) · **Redis Cloud already provisioned** (Iris — get access from **Nick**) · Lindle Agents via runtime `POST /agents/connect`. Coop’s own GCP project and secrets — do not copy Lindle Action secrets.
@@ -90,7 +90,7 @@ flowchart TB
   GAR --> TW
   SM --> GW
   SM --> TW
-  TW -->|"poll + API key"| TC
+  TW -->|"poll (API-key auth wiring pending)"| TC
   TW -->|"/a2a COOP_API_KEY"| GW
   GW -->|"COOP_REQUIRE_REDIS=1"| Iris
   GW -->|"agents-http"| AG
@@ -116,17 +116,20 @@ flowchart LR
 - [ ] Deployer SA → GitHub secret `GCP_SA_KEY`
 - [ ] Secret Manager shells created; add **versions** (table above)
 - [ ] GitHub vars: `GCP_PROJECT_ID`, `GAR_LOCATION`, `GCP_REGION`
+- [ ] GitHub Variables + Secrets filled (not Lindle’s); first successful `deploy.yml` (gateway-only deployment is sufficient)
 
 ### 2. Temporal Cloud (required)
 
-Official setup: [cloud-setup.md](https://cloud.temporal.io/quickstart/cloud-setup.md) · [DEPLOY.md](./DEPLOY.md#temporal-cloud-once)
+Official agent quickstart: [cloud-setup.md](https://cloud.temporal.io/quickstart/cloud-setup.md) · runbook steps in [DEPLOY.md](./DEPLOY.md#temporal-cloud-once)
 
-- [ ] Temporal Cloud account; CLI `temporal cloud` logged in
-- [ ] Namespace near Coop (`gcp-europe-west3` preferred next to `europe-central2`)
-- [ ] Long-lived worker API key → `gcloud secrets versions add temporal-api-key`
-- [ ] GitHub vars: `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE`=`procurement`
-- [ ] Worker uses `TEMPORAL_API_KEY` from SM ([TODO_TEMPORAL.md](./TODO_TEMPORAL.md))
-- [ ] Confirm Cloud Run worker polls; start a workflow from UI or API
+- [ ] Account at [temporal.io/get-cloud](https://temporal.io/get-cloud); CLI `temporal cloud` ≥ 0.2.0 (`brew install temporalio/brew/temporal-cloud`)
+- [ ] `temporal cloud login` + `whoami`; pick region (prefer `gcp-europe-west3` near Coop `europe-central2`)
+- [ ] Namespace with API-key auth (`quickstartai-…` or Coop-named); record full handle `NAME.ACCOUNT`
+- [ ] Long-lived API key for the worker (not the 24h quickstart key) → Secret Manager / GitHub `TEMPORAL_API_KEY`
+- [ ] GitHub vars: `TEMPORAL_ADDRESS`=`HANDLE.tmprl.cloud:7233`, `TEMPORAL_NAMESPACE`=`HANDLE`, `TEMPORAL_TASK_QUEUE`=`procurement`
+- [ ] Add the API key version with `gcloud secrets versions add temporal-api-key`; the Rust client still needs API-key auth wiring ([TODO_TEMPORAL.md](./TODO_TEMPORAL.md))
+- [ ] Enable worker in Terraform (`deploy_temporal_worker`) + redeploy; confirm Cloud Run worker polls
+- [ ] Start a workflow from UI or API
 
 ### 3. Redis Cloud (existing — Nick)
 
@@ -157,6 +160,7 @@ Do **not** stand up a new Redis for prod. Use the cloud instance Nick already ru
 - No prod Temporal from docker compose
 - No new Redis Cloud DB if Nick’s instance can be shared (confirm quotas / key prefix with him)
 - No Lindle GCP SA keys or Action secrets in this repo
+- No money-transfer sample as a Coop deliverable (quickstart sample is optional connectivity proof only)
 - No Ansible as duplicate Terraform for Cloud Run / IAM
 - No baking Lindle base URL into the gateway image as the only connect path
 - No secret **values** in `terraform.tfvars` or GitHub Actions env (ids + SM versions only)

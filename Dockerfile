@@ -1,5 +1,11 @@
 # Coop A2A gateway — Lindle Orleans edge
 FROM rust:1-bookworm AS build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        protobuf-compiler \
+        libprotobuf-dev \
+    && rm -rf /var/lib/apt/lists/*
+ENV PROTOC=/usr/bin/protoc
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates

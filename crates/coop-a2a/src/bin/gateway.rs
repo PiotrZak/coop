@@ -10,6 +10,7 @@ use coop_a2a::http::{
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
+use coop_a2a::temporal_fleet::{self, TemporalFleetState};
 use coop_identity::IdentityAuth;
 use coop_store::bootstrap;
 use std::net::SocketAddr;
@@ -51,6 +52,19 @@ async fn main() -> Result<()> {
         connect_lock: Arc::new(tokio::sync::Mutex::new(())),
     };
 
+    let temporal = TemporalFleetState::from_env(state.auth.clone());
+    let temporal_routes = Router::new()
+        .route("/fleets/{id}/runs", post(temporal_fleet::fleet_start))
+        .route(
+            "/fleets/{id}/runs/{workflow_id}/signal",
+            post(temporal_fleet::fleet_signal),
+        )
+        .route(
+            "/fleets/{id}/runs/{workflow_id}",
+            get(temporal_fleet::fleet_status),
+        )
+        .with_state(temporal);
+
     let app = Router::new()
         .route("/.well-known/agent.json", get(agent_card))
         .route(
@@ -62,6 +76,7 @@ async fn main() -> Result<()> {
         .route("/fleets/{id}", get(get_fleet))
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
+        .merge(temporal_routes)
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -74,9 +89,9 @@ async fn main() -> Result<()> {
 mod tests {
     use super::*;
     use axum::body::to_bytes;
+    use axum::extract::State;
     use axum::http::{HeaderMap, HeaderValue, StatusCode};
     use axum::response::IntoResponse;
-    use axum::extract::State;
     use coop_a2a::agent_backend::AgentRegistry;
     use coop_a2a::connect::ConnectRequest;
     use coop_domain::Fleet;

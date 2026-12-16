@@ -4,6 +4,9 @@ name: Lindle Scout Slack test
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   notify-test:
     runs-on: ubuntu-latest

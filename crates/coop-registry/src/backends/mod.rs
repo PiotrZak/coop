@@ -9,7 +9,7 @@ mod routes;
 
 #[cfg(test)]
 pub use fleets::demo_procurement_fleet;
-pub use lindle::{agents_http_config, mcp_config};
+pub use lindle::{agents_http_config, default_agent_routes, mcp_config};
 pub use mas::mas_config;
 pub use peers::peer_config;
 pub use procurement::procurement_orchestrator_from_env;
