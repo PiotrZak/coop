@@ -8,3 +8,8 @@ import {
   to = google_secret_manager_secret.app["agents-internal-secret"]
   id = "projects/${var.project_id}/secrets/${var.agents_internal_secret_id}"
 }
+# Adopt the Cloud Run gateway created earlier by deploy.yml.
+import {
+  to = google_cloud_run_v2_service.coop
+  id = "projects/${var.project_id}/locations/${var.region}/services/${var.service_name}"
+}
