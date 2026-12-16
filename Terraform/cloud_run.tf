@@ -147,6 +147,14 @@ resource "google_cloud_run_v2_service" "coop" {
     google_artifact_registry_repository.coop,
     google_project_service.run,
   ]
+    lifecycle {
+    # deploy.yml owns the image; Terraform only sets it on first create/import.
+    ignore_changes = [
+      template[0].containers[0].image,
+      client,
+      client_version,
+    ]
+  }
 }
 
 resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
@@ -247,4 +255,12 @@ resource "google_cloud_run_v2_service" "temporal_worker" {
     google_artifact_registry_repository.coop,
     google_project_service.run,
   ]
+  lifecycle {
+    # deploy.yml owns the image; Terraform only sets it on first create/import.
+    ignore_changes = [
+      template[0].containers[0].image,
+      client,
+      client_version,
+    ]
+  }
 }
