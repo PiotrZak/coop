@@ -7,7 +7,7 @@ use crate::adapters::mcp::McpClient;
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::card::{security_for_auth, AgentCapabilities, AgentCard, McpBinding, Skill};
 use crate::peer::A2aPeerClient;
-use anyhow::{bail, Result};
+use anyhow::Result;
 use coop_identity::IdentityAuth;
 use coop_registry::{AgentBackendConfig, AgentBackendKind, RegistryConfig};
 use std::sync::Arc;
@@ -32,6 +32,10 @@ pub fn build_backend(cfg: &AgentBackendConfig) -> Option<Arc<dyn AgentBackend>> 
 }
 
 /// Wire backends from Redis/connect config. Empty OK — use Identity-gated `POST /agents/connect`.
+///
+/// Boot must not exit if an upstream is down (Cloud Run / connect-first): health failures
+/// are warnings; adapters are still registered so the gateway can listen. Use `GET /ready`
+/// (or request-time errors) to observe upstream health. `required` is ignored at boot.
 pub async fn connect_backends(registry: &RegistryConfig) -> Result<AgentRegistry> {
     let mut connected = Vec::new();
     let mut orchestrators = Vec::new();
@@ -44,21 +48,29 @@ pub async fn connect_backends(registry: &RegistryConfig) -> Result<AgentRegistry
         let Some(backend) = build_backend(cfg) else {
             continue;
         };
-        match backend.ensure_ready().await {
-            Ok(()) => connected.push(backend),
-            Err(e) if cfg.required => bail!("required agent `{}` failed: {e}", cfg.id),
-            Err(e) => tracing::warn!(id = %cfg.id, error = %e, "optional agent down"),
+        if let Err(e) = backend.ensure_ready().await {
+            tracing::warn!(
+                id = %cfg.id,
+                required = cfg.required,
+                error = %e,
+                "agent not ready at boot — registering anyway (gateway still starts)"
+            );
         }
+        connected.push(backend);
     }
 
     let registry = AgentRegistry::new(connected);
     for cfg in orchestrators {
         let orch_agent = Arc::new(ProcurementOrchestrator::new(cfg.clone(), registry.clone()));
-        match orch_agent.ensure_ready().await {
-            Ok(()) => registry.upsert(orch_agent),
-            Err(e) if cfg.required => bail!("required agent `{}` failed: {e}", cfg.id),
-            Err(e) => tracing::warn!(id = %cfg.id, error = %e, "optional agent down"),
+        if let Err(e) = orch_agent.ensure_ready().await {
+            tracing::warn!(
+                id = %cfg.id,
+                required = cfg.required,
+                error = %e,
+                "orchestrator not ready at boot — registering anyway"
+            );
         }
+        registry.upsert(orch_agent);
     }
 
     if registry.is_empty() {

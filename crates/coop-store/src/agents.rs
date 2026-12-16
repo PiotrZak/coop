@@ -185,7 +185,8 @@ fn agent_from_hash(
         .get("priority")
         .and_then(|s| s.parse().ok())
         .unwrap_or(100);
-    let required = map.get("required").map(|s| s == "1").unwrap_or(false);
+    // Connect-first: never treat Redis agents as boot-fatal (legacy required=1 ignored).
+    let _ = map.get("required");
     Ok(AgentBackendConfig {
         id,
         kind,
@@ -202,7 +203,7 @@ fn agent_from_hash(
             .unwrap_or_else(|| "demo-tenant".into()),
         skills,
         priority,
-        required,
+        required: false,
         routes,
     })
 }
