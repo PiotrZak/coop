@@ -48,11 +48,22 @@ Empty Redis seeds **demo Identity principals only** — never agents/fleets from
 
 ---
 
+## Health probes
+
+| Path | Role | Checks |
+|------|------|--------|
+| `GET /health` | Liveness | Process up (`{ "ok": true, "role": "auth_hub" }`) — Docker / Cloud Run |
+| `GET /ready` | Readiness | Redis · Temporal · each connected outside agent · BC summary; **503** if any required check fails |
+
+`/ready` dependencies: Redis PING when `COOP_REDIS_URL` is set; Temporal connect via `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE`; `ensure_ready` on every registered agent (`POST /agents/connect`). Empty agent roster is OK (connect-first).
+
 ## Optional (hub)
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `COOP_PROCUREMENT_ORCHESTRATOR` | **off** | In-hub `procurement.sequence` demo (`1` to enable) |
+| `TEMPORAL_ADDRESS` | `localhost:7233` | Process BC + `/ready` Temporal check (compose: `temporal:7233`) |
+| `TEMPORAL_NAMESPACE` | `default` | Temporal namespace for fleet runs / readiness |
 | `EXA_MCP_URL` + `EXA_API_KEY` | none | **Planned** — Exa system backend ([PLAN_EXA.md](./PLAN_EXA.md)) |
 
 Skill→route maps are **fixed in code** (`agents_http_config`, `mas_config`) and applied on connect. Journey recipes: Process BC `coop-temporal` / `journey.rs`.

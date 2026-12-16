@@ -53,6 +53,12 @@ impl TemporalFleetState {
             ClientOptions::new(self.temporal_namespace.clone()).build(),
         )?)
     }
+
+    /// Process BC readiness: open a Temporal frontend connection.
+    pub async fn ping(&self) -> anyhow::Result<()> {
+        let _ = self.client().await?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]

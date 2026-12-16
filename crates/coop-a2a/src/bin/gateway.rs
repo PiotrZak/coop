@@ -2,16 +2,15 @@
 
 use anyhow::Result;
 use axum::routing::{get, post};
-use axum::Json;
 use axum::Router;
 use clap::Parser;
 use coop_a2a::http::{
-    a2a_rpc, agent_card, connect_agent, get_fleet, list_fleets, whoami, AppState,
+    a2a_rpc, agent_card, connect_agent, get_fleet, health, list_fleets, ready, whoami, AppState,
+    ReadyState,
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
 use coop_a2a::temporal_fleet::{self, TemporalFleetState};
-use coop_identity::IdentityAuth;
 use coop_store::bootstrap;
 use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
@@ -63,19 +62,24 @@ async fn main() -> Result<()> {
             "/fleets/{id}/runs/{workflow_id}",
             get(temporal_fleet::fleet_status),
         )
-        .with_state(temporal);
+        .with_state(temporal.clone());
+
+    let ready_routes = Router::new()
+        .route("/ready", get(ready))
+        .with_state(ReadyState {
+            app: state.clone(),
+            temporal,
+        });
 
     let app = Router::new()
         .route("/.well-known/agent.json", get(agent_card))
-        .route(
-            "/health",
-            get(|| async { Json(serde_json::json!({ "ok": true, "role": "auth_hub" })) }),
-        )
+        .route("/health", get(health))
         .route("/whoami", get(whoami))
         .route("/fleets", get(list_fleets))
         .route("/fleets/{id}", get(get_fleet))
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
+        .merge(ready_routes)
         .merge(temporal_routes)
         .layer(CorsLayer::permissive())
         .with_state(state);
@@ -92,10 +96,11 @@ mod tests {
     use axum::extract::State;
     use axum::http::{HeaderMap, HeaderValue, StatusCode};
     use axum::response::IntoResponse;
+    use axum::Json;
     use coop_a2a::agent_backend::AgentRegistry;
     use coop_a2a::connect::ConnectRequest;
     use coop_domain::Fleet;
-    use coop_identity::{ApiKeyDirectory, MtlsDirectory};
+    use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory};
 
     fn state() -> AppState {
         let auth = Arc::new(IdentityAuth::new(

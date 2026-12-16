@@ -1,9 +1,11 @@
 //! Gateway HTTP handlers split by BC: Identity · Registry · Routing.
 
+mod health;
 mod identity;
 mod registry;
 mod routing;
 
+pub use health::{health, ready, ReadyState};
 pub use identity::whoami;
 pub use registry::{agent_card, connect_agent, get_fleet, list_fleets};
 pub use routing::a2a_rpc;
