@@ -51,6 +51,48 @@ printf '%s' 'rediss://…' | gcloud secrets versions add coop-redis-url --data-f
 printf '%s' '…kek…'      | gcloud secrets versions add coop-secrets-kek --data-file=-
 ```
 
+## Temporal Cloud (once)
+
+Checklist: [TODO_DEVOPS.md](./TODO_DEVOPS.md) · agent guide: [cloud-setup.md](https://cloud.temporal.io/quickstart/cloud-setup.md).  
+Local compose Temporal stays for demos; prod worker talks to Cloud only.
+
+1. Install CLI (≥ 0.2.0) and sign in:
+
+```bash
+brew install temporalio/brew/temporal-cloud
+temporal cloud --version
+temporal cloud login
+temporal cloud whoami
+temporal cloud region list
+```
+
+2. Create (or reuse) a namespace with API-key auth. Prefer **`gcp-europe-west3`** (Frankfurt) next to Coop `europe-central2`. Example:
+
+```bash
+NAME=quickstartai-piotrzak77   # or coop-procurement / agreed ending
+temporal cloud namespace create \
+  --name "$NAME" \
+  --region gcp-europe-west3 \
+  --api-key-auth-enabled \
+  --retention-days 30 \
+  --auto-confirm
+HANDLE=$(temporal cloud namespace list --name "$NAME" -o json | jq -r '.Namespaces[0].namespace')
+echo "$HANDLE"   # → NAME.<account-id>
+```
+
+3. Mint a **worker** API key (longer than the 24h quickstart key). Capture the token into Secret Manager / GitHub only — never commit it. Wire GitHub:
+
+| Kind | Name | Value |
+|------|------|--------|
+| Variable | `TEMPORAL_ADDRESS` | `$HANDLE.tmprl.cloud:7233` |
+| Variable | `TEMPORAL_NAMESPACE` | `$HANDLE` |
+| Variable | `TEMPORAL_TASK_QUEUE` | `procurement` |
+| Secret | `TEMPORAL_API_KEY` | Cloud API key (worker auth) |
+
+4. Enable the worker in `terraform.tfvars` (`deploy_temporal_worker = true`, same address/namespace) and redeploy. `deploy.yml` deploys `coop-temporal-worker` when `TEMPORAL_ADDRESS` is set. Pass `TEMPORAL_API_KEY` into the worker service (Secret Manager) once the Rust client supports it — today the worker only sets address/namespace ([TODO_TEMPORAL.md](./TODO_TEMPORAL.md)).
+
+5. Connectivity check (local CLI profile optional): `temporal workflow list --limit 1` against the namespace. Prod proof = Cloud Run worker logs show poll + a `ContractPipeline` start.
+
 ## 2. GitHub repo settings
 
 **Variables**
@@ -61,7 +103,7 @@ printf '%s' '…kek…'      | gcloud secrets versions add coop-secrets-kek --da
 | `GAR_LOCATION` | `europe-central2` |
 | `GCP_REGION` | `europe-central2` |
 | `TEMPORAL_ADDRESS` | `NAMESPACE.ACCOUNT.tmprl.cloud:7233` (enables worker deploy) |
-| `TEMPORAL_NAMESPACE` | Temporal Cloud namespace |
+| `TEMPORAL_NAMESPACE` | Temporal Cloud namespace (full handle) |
 | `TEMPORAL_TASK_QUEUE` | `procurement` |
 | `COOP_DRY_RUN` | `0` |
 | `MAS_BASE_URL` / `COOP_MCP_URL` | optional |
@@ -72,6 +114,9 @@ printf '%s' '…kek…'      | gcloud secrets versions add coop-secrets-kek --da
 |------|---------|
 | `GCP_SA_KEY` | Deployer SA JSON (preferred for `deploy.yml`) |
 | `GCP_TF_SA_KEY` | Terraform SA JSON; also used as deploy auth fallback if `GCP_SA_KEY` is unset |
+| `COOP_API_KEY` | Worker → gateway AuthN |
+| `TEMPORAL_API_KEY` | Worker → Temporal Cloud AuthN |
+| `MAS_SECRET` / `MCP_SERVER_SECRET` | optional |
 | `SLACK_DEPLOY_WEBHOOK_URL` | optional — **same** incoming webhook as Lindle prod deploys (Lindle Scout deploy channel; leads + deploy notifies) |
 
 **Runtime secrets (GCP Secret Manager)** — Terraform creates shells (`Terraform/secrets.tf`); add versions with `gcloud secrets versions add`. `deploy.yml` mounts by id:

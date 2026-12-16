@@ -4,8 +4,10 @@ use crate::config::StoreConfig;
 use crate::connectivity::RedisConn;
 use crate::crypto::derive_kek;
 use crate::store::CoopStore;
-use anyhow::{bail, Result};
-use coop_application::OrchestratorConfig;
+use anyhow::{bail, Context, Result};
+use coop_application::{
+    default_agent_routes, reconcile_backends, OrchestratorConfig,
+};
 use coop_identity::{IdentityAuth, MtlsDirectory, MtlsLookup};
 use std::sync::Arc;
 
@@ -79,6 +81,10 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
     if backends.is_empty() {
         tracing::warn!("Redis has no agents — falling back to env OrchestratorConfig backends");
         backends = env_orch.backends.clone();
+    } else {
+        // Persist catalog deltas so Redis never stays stuck without new skills
+        // (e.g. prepilot.plan added after first seed_if_empty).
+        persist_reconciled_agent_routes(store.as_ref(), &mut backends).await?;
     }
 
     let mut fleets = store.fleets().list_fleets().await?;
@@ -92,4 +98,29 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         auth,
         orch: OrchestratorConfig { backends, fleets },
     })
+}
+
+/// Application use-case: merge code skill catalog into Redis AgentsHttp entries.
+async fn persist_reconciled_agent_routes(
+    store: &CoopStore,
+    backends: &mut [coop_application::AgentBackendConfig],
+) -> Result<()> {
+    let catalog = default_agent_routes();
+    let updated = reconcile_backends(backends, &catalog);
+    for id in &updated {
+        let cfg = backends
+            .iter()
+            .find(|b| b.id == *id)
+            .context("reconciled agent missing from backends")?;
+        // Do not re-write secrets — routes/skills only.
+        let mut routes_only = cfg.clone();
+        routes_only.auth_secret.clear();
+        store
+            .agents()
+            .put_agent(&routes_only, true)
+            .await
+            .with_context(|| format!("persist reconciled routes for `{id}`"))?;
+        tracing::info!(agent_id = %id, "reconciled agent skill routes from catalog");
+    }
+    Ok(())
 }

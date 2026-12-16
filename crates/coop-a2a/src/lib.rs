@@ -10,6 +10,7 @@ pub mod hub;
 pub mod models;
 pub mod orchestrator_http;
 pub mod peer;
+pub mod temporal_fleet;
 
 pub use connectors::lindle;
 pub use connectors::mas;

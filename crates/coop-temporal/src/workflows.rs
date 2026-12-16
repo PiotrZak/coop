@@ -22,6 +22,13 @@ pub fn activity_opts() -> ActivityOptions {
         .build()
 }
 
+/// Onboard seed can take minutes (Neo4j graph + pilot users).
+pub fn provision_activity_opts() -> ActivityOptions {
+    ActivityOptions::with_start_to_close_timeout(Duration::from_secs(300))
+        .heartbeat_timeout(Duration::from_secs(60))
+        .build()
+}
+
 #[workflow]
 pub struct ContractPipeline {
     input: ContractPipelineInput,
