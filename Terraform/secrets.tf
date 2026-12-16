@@ -22,6 +22,10 @@ resource "google_secret_manager_secret" "app" {
   replication {
     auto {}
   }
+  lifecycle {
+    # Never delete or replace secrets: their values live only in Secret Manager.
+    prevent_destroy = true
+  }
 
   depends_on = [google_project_service.secretmanager]
 }
