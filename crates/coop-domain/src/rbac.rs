@@ -55,7 +55,6 @@ impl Scope {
             Self::AuditRead => "audit:read",
         }
     }
-
 }
 
 impl std::fmt::Display for Scope {

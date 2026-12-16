@@ -53,6 +53,7 @@ cat <<EOF
 Stack is up.
 
   Coop health    http://127.0.0.1:7090/health
+  Coop ready     http://127.0.0.1:7090/ready
   Coop fleets    http://127.0.0.1:7090/fleets
   Temporal UI    http://127.0.0.1:8088/namespaces/default/workflows
   Temporal gRPC  127.0.0.1:7233

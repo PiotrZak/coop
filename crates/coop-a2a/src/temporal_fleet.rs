@@ -35,8 +35,7 @@ impl TemporalFleetState {
                 .unwrap_or_else(|_| "localhost:7233".into()),
             temporal_namespace: std::env::var("TEMPORAL_NAMESPACE")
                 .unwrap_or_else(|_| "default".into()),
-            task_queue: std::env::var("TEMPORAL_TASK_QUEUE")
-                .unwrap_or_else(|_| TASK_QUEUE.into()),
+            task_queue: std::env::var("TEMPORAL_TASK_QUEUE").unwrap_or_else(|_| TASK_QUEUE.into()),
         }
     }
 
@@ -52,6 +51,12 @@ impl TemporalFleetState {
             connection,
             ClientOptions::new(self.temporal_namespace.clone()).build(),
         )?)
+    }
+
+    /// Process BC readiness: open a Temporal frontend connection.
+    pub async fn ping(&self) -> anyhow::Result<()> {
+        let _ = self.client().await?;
+        Ok(())
     }
 }
 
@@ -146,7 +151,7 @@ pub async fn fleet_start(
     Json(body): Json<FleetStartBody>,
 ) -> impl IntoResponse {
     if let Err(resp) = require_auth(&s, &headers).await {
-        return resp;
+        return *resp;
     }
     let client = match s.client().await {
         Ok(c) => c,
@@ -262,7 +267,7 @@ pub async fn fleet_signal(
     Json(body): Json<FleetSignalBody>,
 ) -> impl IntoResponse {
     if let Err(resp) = require_auth(&s, &headers).await {
-        return resp;
+        return *resp;
     }
     let _ = fleet_id;
     let client = match s.client().await {
@@ -299,7 +304,9 @@ pub async fn fleet_signal(
                         WorkflowSignalOptions::default(),
                     )
                     .await?;
-                Ok::<_, anyhow::Error>(json!({ "signaled": true, "signal": "AnswerBatch", "payload": payload }))
+                Ok::<_, anyhow::Error>(
+                    json!({ "signaled": true, "signal": "AnswerBatch", "payload": payload }),
+                )
             }
             ("PrePilotAnalysis", "gatedecision" | "gate_decision" | "gate") => {
                 let decision = parse_decision(&body.decision)?;
@@ -385,7 +392,7 @@ pub async fn fleet_status(
     Path((fleet_id, workflow_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
     if let Err(resp) = require_auth(&s, &headers).await {
-        return resp;
+        return *resp;
     }
     let _ = fleet_id;
     let client = match s.client().await {
@@ -449,16 +456,18 @@ pub async fn fleet_status(
 async fn require_auth(
     s: &TemporalFleetState,
     headers: &HeaderMap,
-) -> Result<(), axum::response::Response> {
+) -> Result<(), Box<axum::response::Response>> {
     match s.auth.authenticate(headers).await {
         Ok(_) => Ok(()),
         Err(e) => {
             let msg = e.to_string();
-            Err((
-                axum::http::StatusCode::UNAUTHORIZED,
-                Json(json!({ "error": msg })),
-            )
-                .into_response())
+            Err(Box::new(
+                (
+                    axum::http::StatusCode::UNAUTHORIZED,
+                    Json(json!({ "error": msg })),
+                )
+                    .into_response(),
+            ))
         }
     }
 }

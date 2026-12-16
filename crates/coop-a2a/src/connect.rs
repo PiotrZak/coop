@@ -4,10 +4,10 @@
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::card::McpBinding;
 use crate::registry_http::build_backend;
+use coop_domain::Fleet;
 use coop_registry::{
     agents_http_config, mas_config, mcp_config, peer_config, AgentBackendConfig, AgentBackendKind,
 };
-use coop_domain::Fleet;
 use serde::Deserialize;
 use std::sync::Arc;
 

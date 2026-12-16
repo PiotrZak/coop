@@ -79,12 +79,7 @@ mod tests {
         let mut cfg = agents_http_stub(
             vec!["investigate.execute", "custom.skill"],
             vec![
-                SkillRoute::new(
-                    "investigate.execute",
-                    "POST",
-                    "/agents/investigate",
-                    false,
-                ),
+                SkillRoute::new("investigate.execute", "POST", "/agents/investigate", false),
                 custom.clone(),
             ],
         );

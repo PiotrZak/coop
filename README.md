@@ -173,6 +173,11 @@ Canonical checklists live in the TODO docs (six workstreams, two per person). Th
 
 Defaults: local Redis, dev encryption key, agents stub, `COOP_DRY_RUN=1`. See [STORE](docs/STORE.md) · [ENV](docs/ENV.md).
 
+```bash
+curl -s http://127.0.0.1:7090/health   # liveness
+curl -s http://127.0.0.1:7090/ready    # Redis · Temporal · agents · BCs (503 if not ready)
+```
+
 ### Local cargo
 
 ```bash

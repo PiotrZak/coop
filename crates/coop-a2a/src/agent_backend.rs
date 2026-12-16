@@ -55,6 +55,10 @@ impl AgentRegistry {
             .unwrap_or_default()
     }
 
+    pub fn list(&self) -> Vec<Arc<dyn AgentBackend>> {
+        self.map(|g| g.to_vec()).unwrap_or_default()
+    }
+
     pub fn get(&self, agent_id: &str) -> Option<Arc<dyn AgentBackend>> {
         self.map(|g| g.iter().find(|a| a.id() == agent_id).cloned())?
     }
