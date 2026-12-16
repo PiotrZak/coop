@@ -9,7 +9,7 @@ description = "Redis hub store — Identity auth + Registry agents/fleets"
 aes-gcm = "0.10"
 anyhow.workspace = true
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 coop-registry = { path = "../coop-registry" }
 coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }
