@@ -100,7 +100,7 @@ Speakers (agent-a / agent-b) · Temporal / service
 
 **Article:** workflow = written steps; loop = think → act → observe → decide with an **external** checker, stop rule, and budget.
 
-**Coop answer:** Demo path is a **checklist** (`procurement.sequence` + [`journey.rs`](../crates/coop-application/src/journey.rs)). Agentic loops stay upstream. Durable gates/timers → Temporal ([PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)).
+**Coop answer:** Demo path is a **checklist** (`procurement.sequence` + [`journey.rs`](../crates/coop-recipes/src/lib.rs)). Agentic loops stay upstream. Durable gates/timers → Temporal ([PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)).
 
 ### Implementation (when coding)
 

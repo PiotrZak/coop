@@ -4,7 +4,7 @@ use crate::connectivity::RedisConn;
 use crate::crypto::{decrypt, encrypt};
 use crate::keys;
 use anyhow::{anyhow, bail, Context, Result};
-use coop_application::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
+use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
 use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 

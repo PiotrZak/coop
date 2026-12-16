@@ -39,7 +39,7 @@ flowchart TB
 | Load roster | Process → Registry | Via Routing HTTP `GET /fleets/{id}` — no shared Temporal types in gateway |
 | Persist auth/agents/fleets | Identity + Registry → Redis | Shared kernel *storage* (`coop-store`); not a product named “Iris” |
 
-**Crate rule:** `domain ← identity | application ← store ← a2a`.  
+**Crate rule:** `domain ← identity | registry ← store ← a2a`; `recipes` shared by Process + demo sequencer.  
 `coop-temporal` talks to the hub **only over HTTP** — never as a library dependency of `coop-a2a`.
 
 ---
@@ -51,9 +51,22 @@ flowchart TB
 | | |
 |--|--|
 | **Owns** | `Principal`, `Role`, `Scope`, `TrustScore`, `IdentityProof`, AuthN (API key / OIDC / mTLS) |
-| **Does not own** | Fleet membership AuthZ, skill catalogs, Temporal lifecycle, deal data |
+| **Does not own** | Fleet membership AuthZ, skill→scope mapping, skill catalogs, Temporal lifecycle, deal data, backend URLs |
 | **Ubiquitous language** | principal, agent_id, tenant_id, role, scope, trust band, proof |
 | **Crate homes** | `coop-domain` (types) · `coop-identity` (AuthN) · `coop-store` auth layer (`coop:auth:*`) |
+
+### Trust
+
+| Input | Effect |
+|-------|--------|
+| **Role floor** | Reader→Low · Contributor/Operator→Medium · Admin/Service→High |
+| **IdentityProof** | SharedSecret = floor · OIDC/OAuth2 ≥ Medium · mTLS = High |
+| **Skill gate** | `authorize_with_trust` requires `trust ≥ scope.min_trust()` |
+| **Connect** | skill `agent.register` → `agent:register` → **High** (Service/Admin key, or Operator+OIDC/mTLS) |
+
+Fleet membership is **not** part of TrustScore (Routing AuthZ).
+
+Lindle/MAS are **not** Identity principals — they are Registry systems registered after Identity allows connect.
 
 ---
 
@@ -63,19 +76,18 @@ flowchart TB
 
 | | |
 |--|--|
-| **Owns** | Agent registry, fleet roster, `POST /agents/connect`, adapter config seed, Redis agent/fleet keys |
-| **Does not own** | Skill AuthZ verbs, hop sequencing, contract/counterparty models |
-| **Ubiquitous language** | fleet, roster member, system backend, connect, adapter, `RegistrySeed` (env/bootstrap seed; formerly “orchestrator config”) |
-| **Crate homes** | `coop-domain::Fleet` · `coop-application` (seed / skill→route catalogs) · `coop-store` agents+fleets · gateway connect HTTP |
+| **Owns** | Agent registry, fleet roster, Identity-gated `POST /agents/connect`, Redis agent/fleet keys, skill→route catalogs, skill→`Scope` mapping |
+| **Does not own** | Hop sequencing (*when*), contract/counterparty models, env backend seed |
+| **Ubiquitous language** | fleet, roster member, system backend, connect, adapter |
+| **Crate homes** | `coop-domain::Fleet` · `coop-registry` · `coop-store` agents+fleets · gateway `http/registry` |
 
 **Hard decisions**
 
-- **Systems-only roster** — no separate speaker role; gate/dispatch allow = membership  
+- **Connect-first** — Lindle (`agents_http`) then MAS (`mas`); no `AGENTS_*` / `MAS_*` boot seed  
+- **Systems-only roster** — gate/dispatch allow = membership  
 - **Single** `coop_domain::Fleet` model (Temporal’s JSON view is a projection)  
-- `OrchestratorConfig` → **`RegistrySeed`** (type alias; rename in docs first)
 
-**Redis** is the hub **store** (auth + agents + fleets). Do not call the product “Iris”; Redis is infrastructure. See [STORE.md](./STORE.md) · [REDIS_IRIS.md](./REDIS_IRIS.md) (optional Redis module ideas — not Coop’s product name).
-
+**Redis** is the hub **store** (auth + agents + fleets). Do not call the product “Iris”; Redis is infrastructure. See [STORE.md](./STORE.md) · [REDIS_IRIS.md](./REDIS_IRIS.md).
 ---
 
 ## 3. Routing (Hub)
@@ -87,10 +99,10 @@ flowchart TB
 | **Owns** | Gateway HTTP surface for AuthN + Registry + one-skill `message/send`, RBAC skill→scope, fleet membership check before dispatch, thin adapters |
 | **Does not own** | Multi-day waits, hop recipes (Process), deal aggregates, LLM graphs |
 | **Ubiquitous language** | hub, dispatch, target_agent, skill, adapter, membership |
-| **Crate homes** | `coop-a2a` (`HubService`, gateway, connectors) |
+| **Crate homes** | `coop-a2a` (`HubService`, `adapters/`, gateway `http/{identity,registry,routing}`) |
 
 **Gateway = Identity + Registry HTTP + Routing only.**  
-In-hub `LocalOrchestrator` / `procurement.sequence` is **demo/dev** (`COOP_PROCUREMENT_ORCHESTRATOR=1`); default **off** in prod.
+In-hub `LocalOrchestrator` / `procurement.sequence` is **demo/dev** (`COOP_PROCUREMENT_ORCHESTRATOR=1`); default **off** in prod — not Process BC.
 
 ---
 
@@ -100,10 +112,10 @@ In-hub `LocalOrchestrator` / `procurement.sequence` is **demo/dev** (`COOP_PROCU
 
 | | |
 |--|--|
-| **Owns** | Durable workflows, gates, timers, journey hop **recipes**, process-control CLI/HTTP **outside** `coop-gateway` |
-| **Does not own** | AuthN, fleet mutation, Lindle contract/counterparty fields in payloads (use Lindle refs only) |
+| **Owns** | Durable workflows, gates, timers (*when*), process-control CLI/HTTP **outside** `coop-gateway` |
+| **Does not own** | AuthN, fleet mutation, hop *what* tables alone (shared `coop-recipes`), Lindle contract/counterparty fields in payloads |
 | **Ubiquitous language** | workflow, gate, signal, hop, recipe, run_key, fleet_id, Lindle ref (`contractId` / `tenantId`) |
-| **Crate homes** | `coop-temporal` (worker, `journey` recipes, start/signal bins, optional process API) |
+| **Crate homes** | `coop-temporal` (worker, re-exports `coop-recipes`, start/signal bins) · `coop-recipes` (shared hop vocabulary) |
 
 Process starts/signals via **Service** principal → hub `/a2a`. It loads fleets via hub HTTP. No Temporal SDK inside `coop-gateway`.
 
@@ -122,7 +134,7 @@ Process starts/signals via **Service** principal → hub `/a2a`. It loads fleets
 
 ## Migration checklist (code)
 
-See plan todos and [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md):
+See [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md):
 
 1. Docs + language (this file)  
 2. Prod Redis SSOT (`COOP_REQUIRE_REDIS`)  
@@ -132,3 +144,4 @@ See plan todos and [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md):
 6. Sequencer default off  
 7. Recipes in Process BC  
 8. Purge deal leakage from Temporal packages  
+9. **Identity-gated connect-first** — no env agent/fleet seed; `kind=mas` on connect  

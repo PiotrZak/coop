@@ -18,7 +18,8 @@ anyhow.workspace = true
 thiserror.workspace = true
 axum.workspace = true
 clap.workspace = true
-coop-application = { path = "../coop-application" }
+coop-registry = { path = "../coop-registry" }
+coop-recipes = { path = "../coop-recipes" }
 coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }
 coop-store = { path = "../coop-store" }

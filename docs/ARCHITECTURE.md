@@ -37,10 +37,10 @@ flowchart LR
 
 | BC | Owns | Does not own | Crates |
 |----|------|--------------|--------|
-| **Identity** | AuthN, Principal, scopes, trust | Fleet AuthZ, recipes | `coop-identity`, store auth |
-| **Registry** | Agents, fleets, connect, `RegistrySeed` | Hop sequencing, deals | `coop-application` seed, store agents/fleets |
+| **Identity** | AuthN, Principal, scopes, trust (gates connect) | Fleet AuthZ, recipes, backend URLs | `coop-identity`, store auth |
+| **Registry** | Agents, fleets, connect-first roster | Env backend seed, hop sequencing, deals | `coop-registry`, store agents/fleets |
 | **Routing** | One-skill dispatch, membership check | Durable waits, LLM graphs | `coop-a2a` |
-| **Process** | Temporal workflows, journey recipes | AuthN, contract aggregates | `coop-temporal` |
+| **Process** | Temporal workflows (*when*) | AuthN, contract aggregates | `coop-temporal` (+ `coop-recipes` hop *what*) |
 
 Full map + ubiquitous language: **[BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md)**.
 
@@ -105,8 +105,8 @@ flowchart LR
 ## Layers
 
 ```text
-1. Identity     principals — API keys / OIDC / mTLS
-2. Registry     fleet roster (systems-only) + adapters + RegistrySeed
+1. Identity     principals — API keys / OIDC / mTLS · trust gates connect
+2. Registry     fleet roster (systems-only) + adapters via connect
 3. Routing      AuthN → trust → membership → skill AuthZ → dispatch
 4. Adapters     agents-http · mas · mcp · peers · (optional demo sequencer)
 5. Process      Temporal worker — recipes, gates, timers
@@ -117,25 +117,26 @@ flowchart LR
 
 ## Operating model
 
-### Register (Redis hub store + environment)
+### Register (Identity → connect → Redis)
 
-| Register | Config / result |
-|----------|-----------------|
+| Step | How |
+|------|-----|
 | Redis store | `COOP_REDIS_URL` + `COOP_SECRETS_KEK`; prod `COOP_REQUIRE_REDIS=1` — [STORE.md](./STORE.md) |
-| Lindle | `AGENTS_SERVICE_URL` → `agents-http` |
-| MAS | `MAS_BASE_URL` → `mas` |
+| Identity | Demo principals seeded when Redis empty; AuthN for callers |
+| Lindle | `POST /agents/connect` `kind=agents_http` (Service/Admin or OIDC/mTLS) |
+| MAS | `POST /agents/connect` `kind=mas` (same fleet) |
 | Demo sequencer | `COOP_PROCUREMENT_ORCHESTRATOR=1` (default **off**) |
-| Fleets | Redis `coop:fleet:*`, else `COOP_FLEETS_JSON` / demo when sequencer on |
+| Fleets | Updated on connect (`fleet_id`) → Redis `coop:fleet:*` |
 
-`RegistrySeed` (type alias of `OrchestratorConfig`) loads env backends + fleets once; runtime connect prefers Redis.
+Env `AGENTS_*` / `MAS_*` / `COOP_FLEETS_JSON` are **ignored** (warn). See [ENV.md](./ENV.md).
 
 ### Reconcile (current → desired)
 
-1. Redis required in prod; env only seeds empty store.  
+1. Redis required in prod; Identity-only seed when empty; backends via connect.  
 2. Temporal = only durable multi-hop; sequencer = demo.  
 3. Systems-only fleets; membership AuthZ on dispatch + gates.  
 4. Process control HTTP/CLI stays **out of** `coop-gateway`.  
-5. Journey recipes live in `coop-temporal`; application keeps skill→route catalogs.  
+5. Hop *what* in `coop-recipes`; Process owns *when*; Registry keeps skill→route catalogs.  
 6. Temporal payloads use Lindle refs (`contractId` / `tenantId`) — no counterparty fields.
 
 Workstreams: [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md).
@@ -148,8 +149,9 @@ Workstreams: [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md).
 |-------|-----|------|
 | `coop-domain` | shared kernel | RBAC · Trust · Fleet · A2A types |
 | `coop-identity` | Identity | AuthN |
-| `coop-application` | Registry | `RegistrySeed`, skill→route catalogs |
-| `coop-store` | Identity + Registry persistence | Redis auth · agents · fleets |
-| `coop-a2a` | Routing | Gateway + adapters |
-| `coop-temporal` | Process | Worker · recipes · start/signal |
+| `coop-registry` | Registry | skill→route catalogs · skill→scope · `RegistryConfig` |
+| `coop-recipes` | shared kernel | Hop tables (journey *what*) |
+| `coop-store` | Identity + Registry persistence | Redis auth · agents · fleets (infra, not a BC) |
+| `coop-a2a` | Routing | Gateway + adapters (+ demo sequencer) |
+| `coop-temporal` | Process | Worker · start/signal · uses recipes |
 | `coop-tests` | — | Tests |

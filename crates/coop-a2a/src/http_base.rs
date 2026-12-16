@@ -1,7 +1,7 @@
 //! Shared HTTP + auth for adapters.
 
 use anyhow::{bail, Context, Result};
-use coop_application::{AgentBackendConfig, AuthStyle, SkillRoute};
+use coop_registry::{AgentBackendConfig, AuthStyle, SkillRoute};
 use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
 

@@ -9,8 +9,8 @@
 #   Temporal UI      http://127.0.0.1:8088
 #
 # Defaults: agents-stub + COOP_DRY_RUN=1 (no real Lindle required).
-# Live hops: set AGENTS_SERVICE_URL / AGENTS_INTERNAL_SECRET and COOP_DRY_RUN=0
-#            (e.g. http://host.docker.internal:8080 for Lindle on the host).
+# After up: connect Lindle/MAS via POST /agents/connect (gateway-service-key).
+# See docs/ENV.md — env AGENTS_* / MAS_* are ignored at boot.
 
 services:
   redis:
@@ -39,8 +39,6 @@ services:
       - "127.0.0.1:7090:8080"
     environment:
       RUST_LOG: ${RUST_LOG:-info}
-      AGENTS_SERVICE_URL: ${AGENTS_SERVICE_URL:-http://agents-stub:8080}
-      AGENTS_INTERNAL_SECRET: ${AGENTS_INTERNAL_SECRET:-dev-secret}
       COOP_PROCUREMENT_ORCHESTRATOR: ${COOP_PROCUREMENT_ORCHESTRATOR:-1}
       COOP_REDIS_URL: ${COOP_REDIS_URL:-redis://redis:6379/0}
       COOP_SECRETS_KEK: ${COOP_SECRETS_KEK:-local-dev-kek-change-me}

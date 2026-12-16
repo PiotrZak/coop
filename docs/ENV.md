@@ -1,78 +1,73 @@
 # Environment variables
 
-**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [ORCHESTRATOR.md](./ORCHESTRATOR.md)
+**Related:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md) · [FLEET.md](./FLEET.md)
 
-## Upstreams (env seed **or** runtime connect)
+## Connect-first (Identity → Registry)
 
-Gateway boots with the in-hub sequencer alone. Wire Lindle/MAS/peers via env **or** `POST /agents/connect` after start (no deploy-time URL lock-in). Demo API keys are built-in.
+Gateway boots with **empty** backends (optional in-hub sequencer only). Register Lindle then MAS via Identity-gated `POST /agents/connect`.
+
+**Connect AuthZ:** skill `agent.register` → scope `agent:register` → **TrustScore ≥ High**.  
+Use `gateway-service-key` (Service), Admin, or OIDC/mTLS — **not** Operator shared-secret (`agent-a-demo-key` is Medium).
 
 ```bash
-# After gateway is up (operator key) — Lindle Agents:
+# 1) Lindle first
 curl -sS -X POST "$COOP_URL/agents/connect" \
-  -H "Authorization: Bearer agent-a-demo-key" \
+  -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
-  -d '{"base_url":"https://agents.example","auth_secret":"…","fleet_id":"procurement"}'
+  -d '{"kind":"agents_http","base_url":"https://agents.example","auth_secret":"…","fleet_id":"procurement"}'
 
-# MCP bound to an agent + fleet — also written to Agent Card capabilities.extensions:
+# 2) MAS second
 curl -sS -X POST "$COOP_URL/agents/connect" \
-  -H "Authorization: Bearer agent-a-demo-key" \
+  -H "Authorization: Bearer gateway-service-key" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"mas","base_url":"https://mas.example","auth_secret":"…","fleet_id":"procurement"}'
+
+# MCP (optional)
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
   -d '{"kind":"mcp","base_url":"https://mcp.example/mcp","auth_secret":"…","fleet_id":"procurement","for_agent":"agents-http"}'
 ```
 
-### Lindle (contract / insights) — optional env seed
+Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.
 
-| Variable | Required together | Purpose |
-|----------|-------------------|---------|
-| `AGENTS_SERVICE_URL` | with secret | Lindle Agents → adapter `agents-http` |
-| `AGENTS_INTERNAL_SECRET` | with URL | Bearer + `X-Lindle-Agents-Secret` |
-
-### MAS (vote / negotiate assist)
-
-| Variable | Required together | Purpose |
-|----------|-------------------|---------|
-| `MAS_BASE_URL` | with secret | MAS FastAPI → adapter `mas` |
-| `MAS_SECRET` | with URL | Bearer |
-
-### Minimum examples
-
-```bash
-# Lindle only
-export AGENTS_SERVICE_URL=http://127.0.0.1:8080
-export AGENTS_INTERNAL_SECRET=dev-secret
-
-# Lindle + MAS (capability journey + contract pipeline demos)
-export AGENTS_SERVICE_URL=http://127.0.0.1:8080
-export AGENTS_INTERNAL_SECRET=dev-secret
-export MAS_BASE_URL=http://127.0.0.1:8000
-export MAS_SECRET=mas-local
-```
-
-Then: `cargo run -p coop-a2a --bin coop-gateway`
-
-Auth: `Authorization: Bearer agent-a-demo-key` (or `agent-b-demo-key`).
+Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) still works for skills that need Medium trust.
 
 ---
 
-## Optional
+## Store / Identity
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `COOP_REDIS_URL` or `REDIS_URL` | unset | Redis URL — local Docker `redis://127.0.0.1:6379/0` or Cloud `rediss://…` |
-| `COOP_SECRETS_KEK` | unset | App AES key for outbound agent secrets in Redis (required to seed when secrets present) |
+| `COOP_REDIS_URL` or `REDIS_URL` | unset | Redis — local `redis://127.0.0.1:6379/0` or Cloud `rediss://…` |
+| `COOP_SECRETS_KEK` | unset | Encrypt outbound agent secrets in Redis (needed when connecting agents with secrets) |
 | `COOP_REQUIRE_REDIS` | off | `1` in production — refuse in-memory demo fallback |
-| `COOP_PROCUREMENT_ORCHESTRATOR` | **on** | In-hub `procurement.sequence` |
-| `COOP_FLEETS_JSON` | demo fleet `procurement` if sequencer on | Fleet roster (seed source when Iris empty) |
-| `COOP_PEERS_JSON` | none | Extra A2A peers |
-| `COOP_MCP_URL` + `MCP_SERVER_SECRET` | none | MCP adapter |
-| `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN |
-| `EXA_MCP_URL` + `EXA_API_KEY` | none | **Planned** — Exa system backend ([PLAN_EXA.md](./PLAN_EXA.md)); not wired yet |
+| `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN (raises trust for connect) |
 
-Skill→route maps are **fixed in code** (see `backends/lindle.rs`, `backends/mas.rs`) and persisted to Iris on seed. Journey recipes: `journey.rs`.
+Empty Redis seeds **demo Identity principals only** — never agents/fleets from env.
+
+---
+
+## Optional (hub)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `COOP_PROCUREMENT_ORCHESTRATOR` | **off** | In-hub `procurement.sequence` demo (`1` to enable) |
+| `EXA_MCP_URL` + `EXA_API_KEY` | none | **Planned** — Exa system backend ([PLAN_EXA.md](./PLAN_EXA.md)) |
+
+Skill→route maps are **fixed in code** (`agents_http_config`, `mas_config`) and applied on connect. Journey recipes: Process BC `coop-temporal` / `journey.rs`.
+
+### Deprecated env seed (ignored)
+
+If set, Coop logs a warning and **does not** register backends/fleets from them:
+
+`AGENTS_SERVICE_URL` · `AGENTS_INTERNAL_SECRET` · `MAS_BASE_URL` · `MAS_SECRET` · `COOP_MCP_URL` · `MCP_SERVER_SECRET` · `COOP_PEERS_JSON` · `COOP_FLEETS_JSON`
+
+Use `POST /agents/connect` instead.
 
 ### Redis
 
-See **[STORE.md](./STORE.md)**. Only three Redis-related vars: URL, KEK, require flag.
+See **[STORE.md](./STORE.md)**.
 
 ```bash
 docker compose up -d redis
@@ -80,7 +75,7 @@ export COOP_REDIS_URL=redis://127.0.0.1:6379/0
 export COOP_SECRETS_KEK=local-dev-kek
 ```
 
-When URL is set, Coop connects, seeds once if empty (auth under `coop:auth:*`, agents, fleets), then uses Redis as source of truth. Set `COOP_REQUIRE_REDIS=1` in production. Unset URL → in-memory demo (dev/tests only).
+Then: `cargo run -p coop-a2a --bin coop-gateway` → connect Lindle → connect MAS.
 
 ---
 
@@ -88,6 +83,6 @@ When URL is set, Coop connects, seeds once if empty (auth under `coop:auth:*`, a
 
 | Concern | How it works |
 |---------|----------------|
-| Demo principals | Built-in keys; hashed into Iris on first seed |
-| Demo fleet | Auto `procurement` when sequencer enabled; written to Iris on seed |
-| Sequencer | On unless `COOP_PROCUREMENT_ORCHESTRATOR=0` |
+| Demo principals | Built-in / seeded into Redis when empty |
+| Fleet roster | Created/updated on connect (`fleet_id`) |
+| Sequencer | Off unless `COOP_PROCUREMENT_ORCHESTRATOR=1` |

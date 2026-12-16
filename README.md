@@ -204,7 +204,7 @@ curl -s -X POST http://127.0.0.1:7090/a2a \
   }}'
 ```
 
-Recipes: [`journey.rs`](crates/coop-application/src/journey.rs).
+Recipes: [`coop-recipes`](crates/coop-recipes/src/lib.rs).
 
 ### RBAC
 
@@ -218,13 +218,14 @@ Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key`
 | Crate | Role |
 |-------|------|
 | `coop-domain` | RBAC · Trust · A2A types · Fleet |
-| `coop-application` | Adapters, journey recipes, agent catalog |
+| `coop-registry` | Skill→route catalogs · skill→scope · `RegistryConfig` |
+| `coop-recipes` | Shared hop tables (journey *what*) |
 | `coop-identity` | AuthN (secret / OAuth2 / OIDC / mTLS) |
-| `coop-store` | Redis Iris (auth · agents · fleets) |
-| `coop-a2a` | Gateway + adapters + fleet Temporal HTTP |
-| `coop-temporal` | Temporal worker (ContractPipeline · PrePilot · Onboarding) |
+| `coop-store` | Redis hub store (auth · agents · fleets) |
+| `coop-a2a` | Routing gateway + adapters (+ demo sequencer) |
+| `coop-temporal` | Process — Temporal worker (ContractPipeline · PrePilot · Onboarding) |
 | `coop-tests` | Tests |
 
-**Target set:** `coop-domain` · `coop-application` · `coop-identity` · `coop-a2a` · `coop-store` · `coop-temporal` · `coop-tests`
+**Target set:** `coop-domain` · `coop-registry` · `coop-recipes` · `coop-identity` · `coop-a2a` · `coop-store` · `coop-temporal` · `coop-tests`
 
 Apache-2.0

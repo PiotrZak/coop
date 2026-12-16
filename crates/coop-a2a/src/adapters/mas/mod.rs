@@ -1,4 +1,4 @@
-//! Generic HTTP skill→route adapter ([`AgentBackendKind::MasHttp`](coop_application::AgentBackendKind::MasHttp)).
+//! Generic HTTP skill→route adapter ([`AgentBackendKind::MasHttp`](coop_registry::AgentBackendKind::MasHttp)).
 
 use crate::agent_backend::AgentBackend;
 use crate::http_base::HttpBackendBase;
@@ -6,7 +6,7 @@ use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message,
 };
 use anyhow::{bail, Result};
-use coop_application::AgentBackendConfig;
+use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
 
 #[derive(Clone)]
@@ -83,7 +83,7 @@ impl AgentBackend for MasHttpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coop_application::SkillRoute;
+    use coop_registry::SkillRoute;
 
     #[test]
     fn query_only_posts_empty_body() {

@@ -1,14 +1,12 @@
-//! Demo-only hop tables for in-hub LocalOrchestrator.
+//! Shared hop recipes — journey *what* (not *when*).
 //!
-//! Process BC SoT: `coop_temporal::journey`. Keep this mirror for
-//! `COOP_PROCUREMENT_ORCHESTRATOR=1` dry-run demos only.
+//! Used by Process (`coop-temporal`) and the demo in-hub sequencer (`coop-a2a`).
+//! Source of truth: [TODO_PROCUREMENT.md](../../docs/TODO_PROCUREMENT.md).
 //!
-//! Hop tables: [TODO_PROCUREMENT.md](../../../../docs/TODO_PROCUREMENT.md).
+//! 1. **Capability journey** (`capability.journey`)
+//! 2. **Contract pipeline** (`contract.pipeline.draft` → `.negotiate` → `.close`)
 //!
-//! 1. **Capability journey** (`capability.journey`)  
-//! 2. **Contract pipeline** (`contract.pipeline.draft` → `.negotiate` → `.close`)  
-//!
-//! Coop only choreographs opaque commands (hops); no RFQ/contract aggregates.
+//! Opaque commands only — no RFQ/contract aggregates.
 //!
 //! ```text
 //! on capability.journey          → full capability hop table
@@ -17,7 +15,7 @@
 //! on contract.pipeline.close     → votes → «legal» → «signature»
 //! ```
 //!
-//! `{ "on": "contract.pipeline.draft", "data": {…} }`  
+//! `{ "on": "contract.pipeline.draft", "data": {…} }`
 //! inject: `{ "on": "…", "sequence": [ … ] }`
 
 use anyhow::{bail, Result};

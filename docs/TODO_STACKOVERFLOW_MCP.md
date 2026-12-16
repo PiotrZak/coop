@@ -4,7 +4,7 @@
 
 **Status:** not implemented  
 **Upstream:** [Stack Overflow MCP](https://api.stackexchange.com/docs/mcp-server) (`mcp.stackoverflow.com`)  
-**Related:** [PLAN_EXA.md](./PLAN_EXA.md) · MCP connector [`connectors/mcp`](../crates/coop-a2a/src/connectors/mcp/) · [REDIS_IRIS.md](./REDIS_IRIS.md)
+**Related:** [PLAN_EXA.md](./PLAN_EXA.md) · MCP connector [`adapters/mcp`](../crates/coop-a2a/src/adapters/mcp/) · [REDIS_IRIS.md](./REDIS_IRIS.md)
 
 ## Goal
 

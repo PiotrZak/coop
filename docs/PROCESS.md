@@ -14,7 +14,7 @@ Process owns:
 | Worker | `coop-temporal-worker` |
 | Start workflow | `coop-temporal-start` |
 | Gate signal | `coop-temporal-signal` |
-| Hop recipes | `coop_temporal::journey` |
+| Hop recipes (*what*) | `coop-recipes` (re-exported as `coop_temporal::journey`) |
 
 Temporal talks to the hub only over **HTTP** (`GET /fleets/{id}`, `POST /a2a` with Service key).
 
@@ -32,5 +32,6 @@ In-hub `procurement.sequence` is **not** Process. Enable only with `COOP_PROCURE
 
 ## Recipes
 
-SoT: [`crates/coop-temporal/src/journey.rs`](../crates/coop-temporal/src/journey.rs).  
-Demo mirror (LocalOrchestrator only): `coop-a2a` `connectors/procurement/demo_journey.rs`.
+SoT: [`crates/coop-recipes`](../crates/coop-recipes/src/lib.rs) — shared hop vocabulary.  
+Process re-exports via [`journey.rs`](../crates/coop-temporal/src/journey.rs).  
+Demo sequencer (`LocalOrchestrator`) depends on the same crate — no mirrored hop table.

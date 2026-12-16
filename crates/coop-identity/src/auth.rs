@@ -5,7 +5,7 @@ use crate::jwt::{is_jwt_bearer, JwtAuth};
 use crate::lookup::{MtlsLookup, SharedSecretLookup};
 use crate::mtls::MtlsDirectory;
 use anyhow::{anyhow, Result};
-use coop_domain::{IdentityProof, Principal, TrustScore};
+use coop_domain::{IdentityProof, Principal, Scope, TrustScore};
 use http::HeaderMap;
 use std::sync::Arc;
 
@@ -95,10 +95,10 @@ impl IdentityAuth {
     pub async fn authenticate_and_authorize(
         &self,
         headers: &HeaderMap,
-        skill: &str,
+        scope: Scope,
     ) -> Result<(Principal, TrustScore, IdentityProof)> {
         let (principal, proof) = self.authenticate(headers).await?;
-        let trust = principal.authorize_with_trust(skill, proof)?;
+        let trust = principal.authorize_with_trust(scope, proof)?;
         Ok((principal, trust, proof))
     }
 }

@@ -2,7 +2,7 @@
 
 use coop_a2a::agent_backend::{AgentBackend, AgentRegistry};
 use coop_a2a::models::{JsonRpcRequest, JsonRpcResponse};
-use coop_application::{AgentBackendConfig, AgentBackendKind, AuthStyle};
+use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle};
 use serde_json::json;
 use std::future::Future;
 use std::pin::Pin;

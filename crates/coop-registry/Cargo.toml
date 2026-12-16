@@ -1,12 +1,13 @@
 [package]
-name = "coop-application"
+name = "coop-registry"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Coop application layer — orchestrator + backend config"
+description = "Registry BC — skill→route catalogs + runtime registry config"
 
 [dependencies]
 anyhow.workspace = true
 coop-domain = { path = "../coop-domain" }
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true

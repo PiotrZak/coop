@@ -1,12 +1,13 @@
-//! Runtime upstream registration (`POST /agents/connect`).
+//! Runtime upstream registration (`POST /agents/connect`) — Registry BC.
+//! Authorized via Identity (`agent.register` + TrustScore ≥ High).
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::card::McpBinding;
-use crate::orchestrator_http::build_backend;
-use coop_application::{
-    agents_http_config, mcp_config, peer_config, AgentBackendConfig, AgentBackendKind,
+use crate::registry_http::build_backend;
+use coop_registry::{
+    agents_http_config, mas_config, mcp_config, peer_config, AgentBackendConfig, AgentBackendKind,
 };
-use coop_domain::{Fleet, Role};
+use coop_domain::Fleet;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -38,12 +39,6 @@ pub struct Prepared {
     pub for_agent: Option<String>,
 }
 
-pub fn may_connect(roles: &[Role]) -> bool {
-    roles
-        .iter()
-        .any(|r| matches!(r, Role::Operator | Role::Admin | Role::Service))
-}
-
 fn opt(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
@@ -72,6 +67,7 @@ impl ConnectRequest {
             "agents_http" | "agents-http" => {
                 agents_http_config(id.unwrap_or_else(|| "agents-http".into()), base_url, secret)
             }
+            "mas" => mas_config(id.unwrap_or_else(|| "mas".into()), base_url, secret),
             "a2a_peer" | "peer" => peer_config(
                 id.unwrap_or_else(|| "peer".into()),
                 base_url,
@@ -81,7 +77,7 @@ impl ConnectRequest {
             "mcp" => mcp_config(id.unwrap_or_else(|| "mcp".into()), base_url, secret, skills),
             other => {
                 return Err(format!(
-                    "unsupported kind `{other}` (use agents_http, a2a_peer, or mcp)"
+                    "unsupported kind `{other}` (use agents_http, mas, a2a_peer, or mcp)"
                 ))
             }
         };

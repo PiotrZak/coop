@@ -2,8 +2,6 @@
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
 use crate::backends::routes::{get, post};
-use crate::backends::url_secret;
-use anyhow::Result;
 
 /// Live Lindle Agents surface → Coop skills.
 /// Path `{params}` filled from message data (`tenantId` falls back to `default_tenant_id`).
@@ -44,19 +42,7 @@ pub fn default_agent_routes() -> Vec<SkillRoute> {
     r
 }
 
-pub fn lindle_orleans_from_env() -> Result<Option<AgentBackendConfig>> {
-    let Some((base_url, auth_secret)) = url_secret("AGENTS_SERVICE_URL", "AGENTS_INTERNAL_SECRET")?
-    else {
-        return Ok(None);
-    };
-    Ok(Some(agents_http_config(
-        "agents-http",
-        base_url,
-        auth_secret,
-    )))
-}
-
-/// Build an `agents-http` adapter config (env seed or `POST /agents/connect`).
+/// Build an `agents-http` adapter config for `POST /agents/connect`.
 pub fn agents_http_config(
     id: impl Into<String>,
     base_url: impl Into<String>,
@@ -79,19 +65,7 @@ pub fn agents_http_config(
     }
 }
 
-pub fn lindle_mcp_from_env() -> Result<Option<AgentBackendConfig>> {
-    let Some((base_url, auth_secret)) = url_secret("COOP_MCP_URL", "MCP_SERVER_SECRET")? else {
-        return Ok(None);
-    };
-    Ok(Some(mcp_config(
-        "mcp",
-        base_url,
-        auth_secret,
-        vec!["task.read".into()],
-    )))
-}
-
-/// Build an MCP adapter config (env seed or `POST /agents/connect`).
+/// Build an MCP adapter config for `POST /agents/connect`.
 pub fn mcp_config(
     id: impl Into<String>,
     base_url: impl Into<String>,

@@ -4,7 +4,7 @@ use crate::agent_backend::AgentBackend;
 use crate::client::A2aClient;
 use crate::models::{JsonRpcRequest, JsonRpcResponse};
 use anyhow::{bail, Context, Result};
-use coop_application::AgentBackendConfig;
+use coop_registry::AgentBackendConfig;
 
 pub struct A2aPeerClient {
     cfg: AgentBackendConfig,

@@ -11,9 +11,9 @@ Foreign A2A agent  --A2A-->  coop-gateway  --+--> AgentsHttp / MAS / MCP / peers
 
 **Full list:** [ENV.md](./ENV.md).
 
-Quick procurement demo: `AGENTS_SERVICE_URL` + `AGENTS_INTERNAL_SECRET` (+ optional `MAS_BASE_URL` / `MAS_SECRET`). Sequencer and demo fleet are on by default.
+Quick procurement demo: start gateway → Identity-gated `POST /agents/connect` for Lindle then MAS (`gateway-service-key`). See [ENV.md](./ENV.md). Optional sequencer: `COOP_PROCUREMENT_ORCHESTRATOR=1`.
 
-Skill→route maps are fixed in code (Lindle + procurement MAS defaults).
+Skill→route maps are fixed in code (Lindle + MAS catalogs applied on connect).
 
 ### Procurement orchestrator (in-hub peer)
 

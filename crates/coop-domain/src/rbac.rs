@@ -56,22 +56,6 @@ impl Scope {
         }
     }
 
-    /// `*.read` → task:read, `*.consult` → agent:consult, `peer.message` → tool:invoke, else task:execute.
-    pub fn for_skill(skill: &str) -> Result<Self> {
-        let s = skill.trim();
-        if s.is_empty() {
-            bail!("missing skill");
-        }
-        Ok(if s.ends_with(".read") {
-            Self::TaskRead
-        } else if s.ends_with(".consult") {
-            Self::AgentConsult
-        } else if s == "peer.message" {
-            Self::ToolInvoke
-        } else {
-            Self::TaskExecute
-        })
-    }
 }
 
 impl std::fmt::Display for Scope {
@@ -117,13 +101,13 @@ pub struct Principal {
 }
 
 impl Principal {
-    pub fn authorize(&self, skill: &str) -> Result<Scope> {
-        let scope = Scope::for_skill(skill)?;
+    /// Authorize against a resolved [`Scope`] (skill→scope mapping lives in Registry).
+    pub fn authorize(&self, scope: Scope) -> Result<Scope> {
         if self.roles.iter().any(|r| r.grants(scope)) {
             Ok(scope)
         } else {
             bail!(
-                "principal {} (roles {:?}) lacks `{scope}` for skill `{skill}`",
+                "principal {} (roles {:?}) lacks `{scope}`",
                 self.agent_id,
                 self.roles
             )

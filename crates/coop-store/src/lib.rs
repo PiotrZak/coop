@@ -1,8 +1,8 @@
 //! Redis persistence for Coop — layered for single responsibility:
 //!
 //! - [`config`] — Redis store env (`COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`)
-//! - [`bootstrap`] — [`AppConfig`] (store + orch) then wire Redis / demo
-//! - [`connectivity`] / [`auth`] / [`agents`] / [`fleets`] — layers
+//! - [`bootstrap`] — [`AppConfig`] (store + `registry: RegistryConfig`) then wire Redis / demo
+//! - [`connectivity`] Redis · [`auth`] Identity · [`agents`]+[`fleets`] Registry
 
 pub mod agents;
 pub mod auth;

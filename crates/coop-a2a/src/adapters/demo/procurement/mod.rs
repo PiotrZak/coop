@@ -1,14 +1,13 @@
-//! In-hub `procurement-orchestrator` — demo sequencer (Process BC recipes live in coop-temporal).
-
-mod demo_journey;
+//! In-hub `procurement-orchestrator` — **demo-only** sequencer (not Process BC).
+//! Hop tables come from shared `coop-recipes`.
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message,
 };
 use anyhow::{bail, Result};
-use coop_application::AgentBackendConfig;
-use demo_journey::{resolve_sequence, SequenceHop};
+use coop_recipes::{resolve_sequence, SequenceHop};
+use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
 
 pub struct ProcurementOrchestrator {
@@ -208,7 +207,7 @@ impl AgentBackend for ProcurementOrchestrator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coop_application::{AgentBackendKind, AuthStyle, SkillRoute};
+    use coop_registry::{AgentBackendKind, AuthStyle, SkillRoute};
     use std::sync::Arc;
 
     fn stub_cfg(id: &str, skills: &[&str]) -> AgentBackendConfig {

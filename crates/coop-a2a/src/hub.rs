@@ -138,9 +138,13 @@ impl HubService {
         headers: &HeaderMap,
         skill: &str,
     ) -> Result<AuthContext, HubError> {
+        let scope = coop_registry::for_skill(skill).map_err(|e| HubError::BadRequest {
+            code: -32602,
+            message: e.to_string(),
+        })?;
         let (principal, trust, proof) = self
             .auth
-            .authenticate_and_authorize(headers, skill)
+            .authenticate_and_authorize(headers, scope)
             .await
             .map_err(|e| {
                 let msg = e.to_string();
