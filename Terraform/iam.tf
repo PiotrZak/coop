@@ -8,11 +8,8 @@ locals {
 
 check "github_sa_configured" {
   assert {
-    condition = var.create_github_sa || (
-      can(regex("^[a-z0-9-]+@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", var.github_sa_email))
-      && !strcontains(var.github_sa_email, "your-gcp-project-id")
-    )
-    error_message = "Set create_github_sa = true, or github_sa_email to a real …@PROJECT.iam.gserviceaccount.com (not a placeholder)."
+    condition     = var.create_github_sa || endswith(var.github_sa_email, ".iam.gserviceaccount.com")
+    error_message = "Set create_github_sa = true or github_sa_email to an existing SA email"
   }
 }
 

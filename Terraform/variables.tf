@@ -28,7 +28,7 @@ variable "github_sa_email" {
 }
 
 variable "create_github_sa" {
-  description = "Create github-actions-deployer SA (keys still out-of-band). Prefer false when reusing an existing SA."
+  description = "Create github-actions-deployer SA (keys still out-of-band)"
   type        = bool
   default     = false
 }
