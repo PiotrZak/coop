@@ -8,8 +8,8 @@ locals {
 
 check "github_sa_configured" {
   assert {
-    condition     = local.github_sa_email != ""
-    error_message = "Set github_sa_email or create_github_sa = true"
+    condition     = var.create_github_sa || endswith(var.github_sa_email, ".iam.gserviceaccount.com")
+    error_message = "Set create_github_sa = true or github_sa_email to an existing SA email"
   }
 }
 

@@ -8,10 +8,8 @@ gar_location = "europe-central2"
 service_name = "coop-a2a"
 image_tag    = "placeholder"
 
-# Deployer SA: either create via Terraform…
-# create_github_sa = true
-# …or point at an existing SA email (required when create_github_sa=false):
-github_sa_email = "github-actions-deployer@your-gcp-project-id.iam.gserviceaccount.com"
+create_github_sa = false
+github_sa_email  = "github-actions-deployer@YOUR_PROJECT_ID.iam.gserviceaccount.com"
 
 create_run_runtime_sa = true
 allow_unauthenticated = true
