@@ -147,9 +147,9 @@ resource "google_cloud_run_v2_service" "coop" {
     google_artifact_registry_repository.coop,
     google_project_service.run,
   ]
-    lifecycle {
-    # deploy.yml owns the image; Terraform only sets it on first create/import.
-    ignore_changes = [
+  lifecycle {
+  # deploy.yml owns the image; Terraform only sets it on first create/import.
+  ignore_changes = [
       template[0].containers[0].image,
       client,
       client_version,
