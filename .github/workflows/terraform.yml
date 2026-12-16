@@ -49,10 +49,9 @@ env:
   TF_VAR_project_id: ${{ secrets.GCP_PROJECT_ID }}
   TF_VAR_region: ${{ vars.GCP_REGION || 'europe-central2' }}
   TF_VAR_gar_location: ${{ vars.GAR_LOCATION || 'europe-central2' }}
-  # Create deployer SA by default. Only set TF_GITHUB_SA_EMAIL when reusing an existing SA
-  # (and set vars.TF_CREATE_GITHUB_SA=false). Never default the email to a literal — GCP
-  # rejects members like serviceAccount:false with "Invalid service account".
-  TF_VAR_create_github_sa: ${{ vars.TF_CREATE_GITHUB_SA || 'true' }}
+  # Reuse existing deployer SA via secrets.TF_GITHUB_SA_EMAIL (required when create=false).
+  # Never default the email to a literal — GCP rejects members like serviceAccount:false.
+  TF_VAR_create_github_sa: ${{ vars.TF_CREATE_GITHUB_SA || 'false' }}
   TF_VAR_github_sa_email: ${{ secrets.TF_GITHUB_SA_EMAIL }}
   TF_VAR_image_tag: ${{ vars.TF_IMAGE_TAG || 'placeholder' }}
   TF_VAR_agents_service_url: ${{ vars.AGENTS_SERVICE_URL || '' }}
