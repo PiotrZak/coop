@@ -47,7 +47,8 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 - [x] Gate allow + Temporal ACL = membership (Temporal + hub dispatch)
 - [x] Update FLEET.md + domain `Fleet` / `FleetRole`
 - [ ] Fleet rewrite — as-built [RESEARCH_FLEETS.md](./RESEARCH_FLEETS.md) · plan [PLAN_FLEETS.md](./PLAN_FLEETS.md)
-- [ ] Identity · Assurance · Authorization — [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (split trust model, no blanket bypass, shared AuthZ contract)
+- [x] Identity · Assurance · Authorization — [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (full contract: assurance split, scoped fleets, fail-closed, audit, revocation, AuthN harden, signal actor bind; fleet lifecycle CRUD still [PLAN_FLEETS](./PLAN_FLEETS.md))
+- [ ] Redis hub redesign — [PLAN_REDIS.md](./PLAN_REDIS.md) (`schema=2`: fleet edges, fleet_grants SET, identity_revision, results/runs, audit STREAM; migrate off `:members`)
 
 ### Hub leftovers
 
