@@ -71,6 +71,17 @@ impl ApiKeyDirectory {
                     identity_revision: 0,
                 },
             ),
+            (
+                "admin-demo-key".into(),
+                Principal {
+                    agent_id: "coop-admin".into(),
+                    tenant_id: "shared".into(),
+                    roles: vec![Role::Admin],
+                    fleet_ids: vec![],
+                    status: Default::default(),
+                    identity_revision: 0,
+                },
+            ),
         ]
     }
 

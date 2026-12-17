@@ -16,10 +16,10 @@ mod seed;
 mod store;
 
 pub use agents::AgentStore;
-pub use auth::AuthStore;
+pub use auth::{AuthStore, MintedApiKey};
 pub use bootstrap::{bootstrap, bootstrap_with, AppConfig, BootstrappedStore};
 pub use config::StoreConfig;
 pub use connectivity::RedisConn;
-pub use crypto::hash_api_key;
+pub use crypto::{generate_api_key, hash_api_key};
 pub use fleets::FleetStore;
 pub use store::CoopStore;

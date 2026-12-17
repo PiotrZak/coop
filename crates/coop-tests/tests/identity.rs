@@ -271,3 +271,28 @@ fn auth_failure_maps_identity_unavailable_to_503() {
     let (status, _) = auth_failure("identity unavailable: connection refused");
     assert_eq!(status.as_u16(), 503);
 }
+
+#[test]
+fn service_cannot_policy_write_admin_can() {
+    assert!(!Role::Service.grants(Scope::PolicyWrite));
+    assert!(Role::Admin.grants(Scope::PolicyWrite));
+    assert!(!Role::Operator.grants(Scope::PolicyWrite));
+}
+
+#[tokio::test]
+async fn operator_and_service_denied_identity_provision() {
+    std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
+    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    let op = auth
+        .authorize_decision(&bearer("agent-a-demo-key"), Scope::PolicyWrite)
+        .await;
+    assert!(op.is_err(), "operator must not policy:write");
+    let svc = auth
+        .authorize_decision(&bearer("gateway-service-key"), Scope::PolicyWrite)
+        .await;
+    assert!(svc.is_err(), "service must not policy:write");
+    let admin = auth
+        .authorize_decision(&bearer("admin-demo-key"), Scope::PolicyWrite)
+        .await;
+    assert!(admin.is_ok(), "admin + relax should policy:write");
+}

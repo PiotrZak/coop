@@ -53,7 +53,8 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 ### Hub leftovers
 
 - [x] `POST /agents/connect` persists to Redis when store configured
-- [ ] Mint/return API key on connect (optional)
+- [x] Identity admin provision — [PLAN_IDENTITY_PROVISION.md](./PLAN_IDENTITY_PROVISION.md) (create principal + mint/revoke API keys; Inc 4)
+- [ ] Mint/return API key on connect (optional, later)
 - [ ] Default Lindle outbound `tenantId` from `principal.tenant_id`
 - [ ] Include `mcp` on demo fleet when `COOP_MCP_URL` is set
 - [ ] Align or drop unrouted hops (`clutch.read`, Exa Discover) → [TODO_PLATFORM.md](./TODO_PLATFORM.md)
@@ -77,7 +78,8 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 | `GET /.well-known/agent.json` | Ready | Keep |
 | `POST /a2a` `message/send` | Ready | Keep (+ membership AuthZ) |
 | `GET /whoami` · `GET /fleets` | Ready | Keep |
-| `POST /agents/connect` | Identity-gated; kinds `agents_http` · `mas` · `mcp` · `peer` | Optional API key mint |
+| `POST /agents/connect` | Identity-gated; kinds `agents_http` · `mas` · `mcp` · `peer` | Optional key mint later |
+| `/identity/principals*` · credential mint/revoke | Ready ([PLAN_IDENTITY_PROVISION](./PLAN_IDENTITY_PROVISION.md)) | Admin `policy:write` |
 
 ## Tenant reminder
 

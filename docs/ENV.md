@@ -98,10 +98,34 @@ Then: `cargo run -p coop-a2a --bin coop-gateway` → connect Lindle → connect 
 
 ---
 
+## Identity admin (provision)
+
+Create principals and mint API keys (Redis required). Admin + High assurance (or `COOP_DEV_ASSURANCE_RELAX=1`). See [PLAN_IDENTITY_PROVISION.md](./PLAN_IDENTITY_PROVISION.md).
+
+```bash
+# Create principal (demo admin key)
+curl -sS -X POST "$COOP_URL/identity/principals" \
+  -H "Authorization: Bearer admin-demo-key" \
+  -H "Content-Type: application/json" \
+  -d '{"agent_id":"ops-1","tenant_id":"shared","roles":["operator"]}'
+
+# Mint API key (plaintext returned once)
+curl -sS -X POST "$COOP_URL/identity/principals/ops-1/credentials/api" \
+  -H "Authorization: Bearer admin-demo-key" \
+  -H "Content-Type: application/json" \
+  -d '{"label":"laptop"}'
+
+# Revoke by key hash from mint response
+curl -sS -X POST "$COOP_URL/identity/credentials/api/$HASH/revoke" \
+  -H "Authorization: Bearer admin-demo-key"
+```
+
+---
+
 ## Not required
 
 | Concern | How it works |
 |---------|----------------|
-| Demo principals | Built-in / seeded into Redis when empty |
+| Demo principals | Built-in / seeded into Redis when empty (`admin-demo-key`, …) |
 | Fleet roster | Created/updated on connect (`fleet_id`) |
 | Sequencer | Off unless `COOP_PROCUREMENT_ORCHESTRATOR=1` |

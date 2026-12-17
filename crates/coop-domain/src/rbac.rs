@@ -120,11 +120,23 @@ impl Role {
                 READ.contains(&scope) || CONSULT.contains(&scope) || ACT.contains(&scope)
             }
             Self::Admin => ADMIN.contains(&scope),
+            // Service may register agents / manage fleets, but not Identity policy
+            // (principal create / API key mint) — PLAN_IDENTITY_PROVISION.
             Self::Service => {
                 READ.contains(&scope)
                     || CONSULT.contains(&scope)
                     || ACT.contains(&scope)
-                    || ADMIN.contains(&scope)
+                    || matches!(
+                        scope,
+                        Scope::AgentRegister
+                            | Scope::AgentDelete
+                            | Scope::AuditRead
+                            | Scope::FleetCreate
+                            | Scope::FleetManage
+                            | Scope::FleetMemberManage
+                            | Scope::FleetRead
+                            | Scope::FleetRunRead
+                    )
             }
         }
     }

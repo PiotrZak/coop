@@ -4,8 +4,10 @@
 //! - credential → `agent_id` (fast AuthN lookup)
 //! - principal → SET of credential refs (`api:{hash}` / `mtls:{subject}`)
 
-mod credentials;
+pub mod credentials;
 mod principals;
+
+pub use credentials::MintedApiKey;
 
 use crate::connectivity::RedisConn;
 use anyhow::Result;

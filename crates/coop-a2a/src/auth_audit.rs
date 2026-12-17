@@ -13,6 +13,7 @@ pub fn audit_decision(event: &str, decision: &AuthorizationDecision) {
             agent_id = ?decision.agent_id,
             fleet_id = ?decision.fleet_id,
             fleet_revision = ?decision.fleet_revision,
+            identity_revision = ?decision.identity_revision,
             assurance = %decision.assurance.as_str(),
             permissions = ?decision.permissions_checked,
             "authz.decision"
@@ -26,6 +27,7 @@ pub fn audit_decision(event: &str, decision: &AuthorizationDecision) {
             agent_id = ?decision.agent_id,
             fleet_id = ?decision.fleet_id,
             fleet_revision = ?decision.fleet_revision,
+            identity_revision = ?decision.identity_revision,
             assurance = %decision.assurance.as_str(),
             permissions = ?decision.permissions_checked,
             "authz.decision"

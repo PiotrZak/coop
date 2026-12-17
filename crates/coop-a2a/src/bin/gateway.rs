@@ -5,8 +5,9 @@ use axum::routing::{get, post};
 use axum::Router;
 use clap::Parser;
 use coop_a2a::http::{
-    a2a_rpc, agent_card, connect_agent, get_fleet, health, list_fleets, ready, whoami, AppState,
-    ReadyState,
+    a2a_rpc, agent_card, connect_agent, create_principal, get_fleet, get_principal, health,
+    list_fleets, mint_api_credential, patch_principal, ready, revoke_api_credential, whoami,
+    AppState, ReadyState,
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
@@ -91,6 +92,19 @@ async fn main() -> Result<()> {
         .route("/.well-known/agent.json", get(agent_card))
         .route("/health", get(health))
         .route("/whoami", get(whoami))
+        .route("/identity/principals", post(create_principal))
+        .route(
+            "/identity/principals/{id}",
+            get(get_principal).patch(patch_principal),
+        )
+        .route(
+            "/identity/principals/{id}/credentials/api",
+            post(mint_api_credential),
+        )
+        .route(
+            "/identity/credentials/api/{hash}/revoke",
+            post(revoke_api_credential),
+        )
         .route("/fleets", get(list_fleets))
         .route("/fleets/{id}", get(get_fleet))
         .route("/agents/connect", post(connect_agent))
@@ -152,6 +166,45 @@ mod tests {
         assert_eq!(body["agent_id"], "reader");
         let (status, _) = introspect(HeaderMap::new()).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn identity_provision_requires_redis_and_admin() {
+        std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
+        let mut op = HeaderMap::new();
+        op.insert("x-api-key", HeaderValue::from_static("agent-a-demo-key"));
+        let resp = create_principal(
+            State(state()),
+            op,
+            Json(coop_a2a::http::identity::CreatePrincipalBody {
+                agent_id: "x".into(),
+                tenant_id: "t".into(),
+                roles: vec![coop_domain::Role::Operator],
+                fleet_ids: vec![],
+                status: None,
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        let mut admin = HeaderMap::new();
+        admin.insert("x-api-key", HeaderValue::from_static("admin-demo-key"));
+        let resp = create_principal(
+            State(state()),
+            admin,
+            Json(coop_a2a::http::identity::CreatePrincipalBody {
+                agent_id: "x".into(),
+                tenant_id: "t".into(),
+                roles: vec![coop_domain::Role::Operator],
+                fleet_ids: vec![],
+                status: None,
+            }),
+        )
+        .await
+        .into_response();
+        // Admin ok AuthZ but no Redis store → 503
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]
