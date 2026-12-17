@@ -33,6 +33,7 @@ env:
   SM_KEK: coop-secrets-kek
   SM_COOP_API: coop-api-key
   SM_TEMPORAL: temporal-api-key
+  RUN_SA: coop-run-runtime@cognispace.iam.gserviceaccount.com
 
 jobs:
   deploy:
@@ -91,7 +92,7 @@ jobs:
           region: ${{ env.REGION }}
           image: ${{ env.IMAGE }}
           revision_traffic: LATEST=100
-          flags: "--allow-unauthenticated --min-instances=0 --cpu=1 --memory=512Mi --port=8080 --timeout=60"
+          flags: "--service-account=${{ env.RUN_SA }} --allow-unauthenticated --min-instances=0 --cpu=1 --memory=512Mi --port=8080 --timeout=60"
           env_vars: |
             RUST_LOG=info
             COOP_PROCUREMENT_ORCHESTRATOR=0
@@ -119,7 +120,7 @@ jobs:
           region: ${{ env.REGION }}
           image: ${{ env.WORKER_IMAGE }}
           revision_traffic: LATEST=100
-          flags: "--no-allow-unauthenticated --min-instances=1 --cpu=1 --memory=512Mi --timeout=300"
+          flags: "--service-account=${{ env.RUN_SA }} --port=8080 --no-allow-unauthenticated --min-instances=1 --cpu=1 --memory=512Mi --timeout=300"
           env_vars: |
             RUST_LOG=info
             TEMPORAL_ADDRESS=${{ vars.TEMPORAL_ADDRESS }}

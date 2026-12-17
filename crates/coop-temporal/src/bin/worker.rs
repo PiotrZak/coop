@@ -24,6 +24,20 @@ async fn main() -> anyhow::Result<()> {
         "coop-temporal worker starting"
     );
 
+    // Cloud Run startup probe hits PORT (default 8080); worker itself is a Temporal poller.
+    tokio::spawn(async {
+        let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
+        match tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await {
+            Ok(listener) => {
+                tracing::info!(%port, "health listener ready");
+                loop {
+                    let _ = listener.accept().await;
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "health listener bind failed"),
+        }
+    });
+
     let runtime = Runtime::from_current_tokio(Default::default())?;
     let client = connect().await?;
     let opts = WorkerOptions::new(task_queue)
