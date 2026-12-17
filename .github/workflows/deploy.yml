@@ -99,12 +99,14 @@ jobs:
             COOP_REQUIRE_REDIS=1
             MAS_BASE_URL=${{ vars.MAS_BASE_URL }}
             COOP_MCP_URL=${{ vars.COOP_MCP_URL }}
-            ${{ vars.TEMPORAL_ADDRESS != '' && format('TEMPORAL_ADDRESS={0}\nTEMPORAL_NAMESPACE={1}\nTEMPORAL_TASK_QUEUE={2}', vars.TEMPORAL_ADDRESS, vars.TEMPORAL_NAMESPACE || 'default', vars.TEMPORAL_TASK_QUEUE || 'procurement') || '' }}
+            TEMPORAL_ADDRESS=${{ vars.TEMPORAL_ADDRESS }}
+            TEMPORAL_NAMESPACE=${{ vars.TEMPORAL_NAMESPACE || 'default' }}
+            TEMPORAL_TASK_QUEUE=${{ vars.TEMPORAL_TASK_QUEUE || 'procurement' }}
           secrets: |
             COOP_REDIS_URL=${{ env.SM_REDIS }}:latest
             COOP_SECRETS_KEK=${{ env.SM_KEK }}:latest
             AGENTS_INTERNAL_SECRET=${{ env.SM_AGENTS }}:latest
-            ${{ vars.TEMPORAL_ADDRESS != '' && format('TEMPORAL_API_KEY={0}:latest', env.SM_TEMPORAL) || '' }}
+            TEMPORAL_API_KEY=${{ env.SM_TEMPORAL }}:latest
 
       - name: Resolve Coop URL for worker
         if: ${{ vars.TEMPORAL_ADDRESS != '' && (github.event_name == 'push' || inputs.deploy) }}
