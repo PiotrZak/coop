@@ -34,6 +34,7 @@ impl ApiKeyDirectory {
                     roles: vec![Role::Operator],
                     fleet_ids: vec![],
                     status: Default::default(),
+                    identity_revision: 0,
                 },
             ),
             (
@@ -44,6 +45,7 @@ impl ApiKeyDirectory {
                     roles: vec![Role::Operator],
                     fleet_ids: vec![],
                     status: Default::default(),
+                    identity_revision: 0,
                 },
             ),
             (
@@ -54,6 +56,7 @@ impl ApiKeyDirectory {
                     roles: vec![Role::Reader],
                     fleet_ids: vec![],
                     status: Default::default(),
+                    identity_revision: 0,
                 },
             ),
             (
@@ -65,6 +68,7 @@ impl ApiKeyDirectory {
                     // Explicit scoped grant — not blanket all-fleets (PLAN_AUTH_TRUST).
                     fleet_ids: vec!["procurement".into()],
                     status: Default::default(),
+                    identity_revision: 0,
                 },
             ),
         ]
@@ -94,8 +98,13 @@ impl ApiKeyDirectory {
         for p in self.keys.values_mut() {
             if p.agent_id == agent_id {
                 p.status = PrincipalStatus::Disabled;
+                p.identity_revision = p.identity_revision.saturating_add(1);
             }
         }
+    }
+
+    pub fn find_by_agent_id(&self, agent_id: &str) -> Option<Principal> {
+        self.keys.values().find(|p| p.agent_id == agent_id).cloned()
     }
 
     pub fn authenticate(&self, headers: &HeaderMap) -> Result<Principal> {
@@ -126,6 +135,10 @@ impl SharedSecretLookup for ApiKeyDirectory {
             bail!("invalid credentials ({})", DenialReason::CredentialInvalid);
         }
         Ok(self.lookup_key(token))
+    }
+
+    async fn by_agent_id(&self, agent_id: &str) -> Result<Option<Principal>> {
+        Ok(self.find_by_agent_id(agent_id))
     }
 }
 

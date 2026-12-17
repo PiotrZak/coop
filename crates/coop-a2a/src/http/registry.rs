@@ -32,8 +32,13 @@ pub async fn list_fleets(State(s): State<AppState>, headers: HeaderMap) -> impl 
         match store.fleets().list_fleets().await {
             Ok(fleets) => fleets,
             Err(e) => {
-                tracing::warn!(error = %e, "Redis fleet list failed; using memory");
-                s.fleets.read().expect("fleets").clone()
+                return (
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    Json(serde_json::json!({
+                        "error": format!("stale_authorization_state: {e}")
+                    })),
+                )
+                    .into_response();
             }
         }
     } else {
@@ -74,13 +79,13 @@ pub async fn get_fleet(
             Ok(Some(f)) => Some(f),
             Ok(None) => None,
             Err(e) => {
-                tracing::warn!(error = %e, "Redis get fleet failed; using memory");
-                s.fleets
-                    .read()
-                    .expect("fleets")
-                    .iter()
-                    .find(|f| f.id == id)
-                    .cloned()
+                return (
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    Json(serde_json::json!({
+                        "error": format!("stale_authorization_state: {e}")
+                    })),
+                )
+                    .into_response();
             }
         }
     } else {

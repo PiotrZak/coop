@@ -48,6 +48,7 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 - [x] Update FLEET.md + domain `Fleet` / `FleetRole`
 - [ ] Fleet rewrite — as-built [RESEARCH_FLEETS.md](./RESEARCH_FLEETS.md) · plan [PLAN_FLEETS.md](./PLAN_FLEETS.md)
 - [x] Identity · Assurance · Authorization — [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (full contract: assurance split, scoped fleets, fail-closed, audit, revocation, AuthN harden, signal actor bind; fleet lifecycle CRUD still [PLAN_FLEETS](./PLAN_FLEETS.md))
+- [ ] Redis hub structure — [PLAN_REDIS.md](./PLAN_REDIS.md) (fleet edges, reverse index, identity_revision, scoped grants, audit stream; migrate off `:members` HASH)
 
 ### Hub leftovers
 

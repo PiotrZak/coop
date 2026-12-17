@@ -26,6 +26,8 @@ pub struct HubService {
     auth: Arc<IdentityAuth>,
     agents: AgentRegistry,
     fleets: Arc<RwLock<Vec<Fleet>>>,
+    /// When set, AuthZ refreshes roster from Registry (fail closed on error).
+    store: Option<Arc<coop_store::CoopStore>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -88,6 +90,19 @@ pub fn dev_open_fleets() -> bool {
     )
 }
 
+fn require_redis() -> bool {
+    matches!(
+        std::env::var("COOP_REQUIRE_REDIS")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
+}
+
 impl HubService {
     pub fn new(
         auth: Arc<IdentityAuth>,
@@ -98,6 +113,35 @@ impl HubService {
             auth,
             agents,
             fleets,
+            store: None,
+        }
+    }
+
+    pub fn with_store(mut self, store: Arc<coop_store::CoopStore>) -> Self {
+        self.store = Some(store);
+        self
+    }
+
+    /// Refresh in-memory fleets from Registry when a store is configured.
+    pub async fn sync_fleets(&self) -> Result<(), HubError> {
+        match &self.store {
+            Some(store) => match store.fleets().list_fleets().await {
+                Ok(fleets) => {
+                    *self.fleets.write().expect("fleets") = fleets;
+                    Ok(())
+                }
+                Err(e) => Err(HubError::Auth {
+                    status: StatusCode::SERVICE_UNAVAILABLE,
+                    code: -32004,
+                    message: format!("503 Service Unavailable: stale_authorization_state ({e})"),
+                }),
+            },
+            None if require_redis() => Err(HubError::Auth {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: -32004,
+                message: "503 Service Unavailable: redis required for fleet AuthZ".into(),
+            }),
+            None => Ok(()),
         }
     }
 
@@ -131,8 +175,15 @@ impl HubService {
         target: Option<&str>,
         req: JsonRpcRequest,
     ) -> Result<JsonRpcResponse, HubError> {
+        self.sync_fleets().await?;
         let primary = self.resolve_agent(target, skill)?;
         let target_id = primary.id().to_string();
+        let _authz_req = auth.principal.authorization_request(
+            "a2a.message_send",
+            None,
+            None,
+            Some(target_id.clone()),
+        );
         let fleet_decision =
             self.ensure_fleet_membership(&auth.principal, &target_id, auth.trust)?;
         audit_decision("a2a.fleet", &fleet_decision);
@@ -184,17 +235,28 @@ impl HubService {
     }
 
     /// Check caller may reach `target_id` under current fleet roster (Inc 3 fail-closed).
-    pub fn check_fleet_access(
+    pub async fn check_fleet_access(
         &self,
         principal: &Principal,
         target_id: &str,
         assurance: AssuranceLevel,
     ) -> Result<AuthorizationDecision, HubError> {
+        self.sync_fleets().await?;
         self.ensure_fleet_membership(principal, target_id, assurance)
     }
 
     /// Membership for a named fleet (runs / process ops).
-    pub fn check_fleet_member(
+    pub async fn check_fleet_member(
+        &self,
+        principal: &Principal,
+        fleet_id: &str,
+        assurance: AssuranceLevel,
+    ) -> Result<AuthorizationDecision, HubError> {
+        self.sync_fleets().await?;
+        self.check_fleet_member_locked(principal, fleet_id, assurance)
+    }
+
+    fn check_fleet_member_locked(
         &self,
         principal: &Principal,
         fleet_id: &str,
@@ -208,7 +270,8 @@ impl HubService {
                     principal.mapped_agent_id().map(str::to_string),
                     assurance,
                     vec!["fleet:membership".into()],
-                ));
+                )
+                .with_identity_revision(principal.identity_revision));
             }
             let d = AuthorizationDecision::deny(
                 principal.agent_id.clone(),
@@ -216,7 +279,8 @@ impl HubService {
                 assurance,
                 DenialReason::FleetNotFound,
                 vec!["fleet:membership".into()],
-            );
+            )
+            .with_identity_revision(principal.identity_revision);
             return Err(membership_err(&d));
         }
         let Some(fleet) = fleets.iter().find(|f| f.id == fleet_id) else {
@@ -227,6 +291,7 @@ impl HubService {
                 agent_id: principal.mapped_agent_id().map(str::to_string),
                 fleet_id: Some(fleet_id.into()),
                 fleet_revision: None,
+                identity_revision: Some(principal.identity_revision),
                 assurance,
                 permissions_checked: vec!["fleet:membership".into()],
             };
@@ -240,6 +305,7 @@ impl HubService {
                 agent_id: principal.mapped_agent_id().map(str::to_string),
                 fleet_id: Some(fleet.id.clone()),
                 fleet_revision: Some(fleet.revision),
+                identity_revision: Some(principal.identity_revision),
                 assurance,
                 permissions_checked: vec!["fleet:membership".into()],
             };
@@ -253,6 +319,7 @@ impl HubService {
                 agent_id: principal.mapped_agent_id().map(str::to_string),
                 fleet_id: Some(fleet.id.clone()),
                 fleet_revision: Some(fleet.revision),
+                identity_revision: Some(principal.identity_revision),
                 assurance,
                 permissions_checked: vec!["fleet:membership".into()],
             };
@@ -266,6 +333,7 @@ impl HubService {
                 agent_id: principal.mapped_agent_id().map(str::to_string),
                 fleet_id: Some(fleet.id.clone()),
                 fleet_revision: Some(fleet.revision),
+                identity_revision: Some(principal.identity_revision),
                 assurance,
                 permissions_checked: vec!["fleet:membership".into()],
             });
@@ -278,6 +346,7 @@ impl HubService {
                 agent_id: None,
                 fleet_id: Some(fleet.id.clone()),
                 fleet_revision: Some(fleet.revision),
+                identity_revision: Some(principal.identity_revision),
                 assurance,
                 permissions_checked: vec!["fleet:membership".into()],
             };
@@ -291,6 +360,7 @@ impl HubService {
                 agent_id: Some(caller.into()),
                 fleet_id: Some(fleet.id.clone()),
                 fleet_revision: Some(fleet.revision),
+                identity_revision: Some(principal.identity_revision),
                 assurance,
                 permissions_checked: vec!["fleet:membership".into()],
             });
@@ -302,6 +372,7 @@ impl HubService {
             agent_id: Some(caller.into()),
             fleet_id: Some(fleet.id.clone()),
             fleet_revision: Some(fleet.revision),
+            identity_revision: Some(principal.identity_revision),
             assurance,
             permissions_checked: vec!["fleet:membership".into()],
         };
@@ -325,7 +396,8 @@ impl HubService {
                     principal.mapped_agent_id().map(str::to_string),
                     assurance,
                     vec!["fleet:membership".into()],
-                ));
+                )
+                .with_identity_revision(principal.identity_revision));
             }
             let d = AuthorizationDecision::deny(
                 principal.agent_id.clone(),
@@ -333,7 +405,8 @@ impl HubService {
                 assurance,
                 DenialReason::FleetNotFound,
                 vec!["fleet:membership".into()],
-            );
+            )
+            .with_identity_revision(principal.identity_revision);
             return Err(membership_err(&d));
         }
 
@@ -351,6 +424,7 @@ impl HubService {
                 agent_id: principal.mapped_agent_id().map(str::to_string),
                 fleet_id: Some(fleet.id.clone()),
                 fleet_revision: Some(fleet.revision),
+                identity_revision: Some(principal.identity_revision),
                 assurance,
                 permissions_checked: vec!["fleet:membership".into()],
             });
@@ -363,7 +437,8 @@ impl HubService {
                 assurance,
                 DenialReason::IdentityMappingMissing,
                 vec!["fleet:membership".into()],
-            );
+            )
+            .with_identity_revision(principal.identity_revision);
             return Err(membership_err(&d));
         };
 
@@ -381,6 +456,7 @@ impl HubService {
                 agent_id: Some(caller.into()),
                 fleet_id: Some(fleet.id.clone()),
                 fleet_revision: Some(fleet.revision),
+                identity_revision: Some(principal.identity_revision),
                 assurance,
                 permissions_checked: vec!["fleet:membership".into()],
             });
@@ -398,7 +474,8 @@ impl HubService {
                 assurance,
                 DenialReason::NotFleetMember,
                 vec!["fleet:membership".into()],
-            );
+            )
+            .with_identity_revision(principal.identity_revision);
             return Err(membership_err(&d));
         }
         if fleets
@@ -411,7 +488,8 @@ impl HubService {
                 assurance,
                 DenialReason::FleetSuspended,
                 vec!["fleet:membership".into()],
-            );
+            )
+            .with_identity_revision(principal.identity_revision);
             return Err(membership_err(&d));
         }
         let d = AuthorizationDecision::deny(
@@ -420,7 +498,8 @@ impl HubService {
             assurance,
             DenialReason::NotFleetMember,
             vec!["fleet:membership".into()],
-        );
+        )
+        .with_identity_revision(principal.identity_revision);
         Err(membership_err(&d))
     }
 
@@ -553,6 +632,7 @@ mod tests {
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -576,6 +656,7 @@ mod tests {
             roles: vec![Role::Service],
             fleet_ids: vec!["procurement".into()],
             status: Default::default(),
+            identity_revision: 0,
         };
         let d = hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -597,6 +678,7 @@ mod tests {
             roles: vec![Role::Admin],
             fleet_ids: vec!["procurement".into()],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert!(p.mapped_agent_id().is_none());
         assert!(hub
@@ -618,6 +700,7 @@ mod tests {
             roles: vec![Role::Service],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -638,6 +721,7 @@ mod tests {
             roles: vec![Role::Service],
             fleet_ids: vec!["procurement".into()],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -653,6 +737,7 @@ mod tests {
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -679,6 +764,7 @@ mod tests {
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -702,6 +788,7 @@ mod tests {
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         let err = hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -720,6 +807,7 @@ mod tests {
                 roles: vec![Role::Operator],
                 fleet_ids: vec![],
                 status: Default::default(),
+                identity_revision: 0,
             },
             trust: AssuranceLevel::Low,
             proof: IdentityProof::SharedSecret,

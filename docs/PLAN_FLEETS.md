@@ -268,6 +268,8 @@ FleetMember {
 
 ### Redis (adopted)
 
+Full key layout, Identity keys, audit, and migration: **[PLAN_REDIS.md](./PLAN_REDIS.md)**.
+
 ```text
 coop:fleet:{id}                 HASH   metadata + revision + status
 coop:fleet:{id}:member_ids      SET    agent ids

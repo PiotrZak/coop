@@ -92,6 +92,8 @@ pub struct AuthorizationDecision {
     pub fleet_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fleet_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_revision: Option<u64>,
     pub assurance: AssuranceLevel,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions_checked: Vec<String>,
@@ -119,6 +121,7 @@ impl AuthorizationDecision {
             agent_id,
             fleet_id: None,
             fleet_revision: None,
+            identity_revision: None,
             assurance,
             permissions_checked,
         }
@@ -138,8 +141,20 @@ impl AuthorizationDecision {
             agent_id,
             fleet_id: None,
             fleet_revision: None,
+            identity_revision: None,
             assurance,
             permissions_checked,
         }
+    }
+
+    pub fn with_identity_revision(mut self, rev: u64) -> Self {
+        self.identity_revision = Some(rev);
+        self
+    }
+
+    pub fn with_fleet(mut self, fleet_id: impl Into<String>, revision: u64) -> Self {
+        self.fleet_id = Some(fleet_id.into());
+        self.fleet_revision = Some(revision);
+        self
     }
 }

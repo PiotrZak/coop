@@ -53,9 +53,13 @@ async fn main() -> Result<()> {
         }
     }
     let fleets = Arc::new(RwLock::new(boot.registry.fleets.clone()));
+    let mut hub = HubService::new(auth.clone(), agents, fleets.clone());
+    if let Some(store) = &boot.store {
+        hub = hub.with_store(store.clone());
+    }
     let state = AppState {
         public_url: format!("http://{}", args.addr),
-        hub: HubService::new(auth.clone(), agents, fleets.clone()),
+        hub,
         auth,
         fleets,
         mcp: Arc::new(RwLock::new(mcp)),

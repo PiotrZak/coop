@@ -15,7 +15,7 @@ pub use coop_domain::{
     TrustScore,
 };
 pub use directory::{credential_token, ApiKeyDirectory};
-pub use jwt::JwtAuth;
+pub use jwt::{JwtAuth, ValidatedJwt};
 pub use lookup::{MtlsLookup, SharedSecretLookup};
 pub use mtls::MtlsDirectory;
 

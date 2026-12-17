@@ -18,6 +18,11 @@ impl AuthStore {
             .hset(&key, "tenant_id", &principal.tenant_id)
             .hset(&key, "roles_json", roles)
             .hset(&key, "fleet_ids_json", fleet_ids)
+            .hset(
+                &key,
+                "identity_revision",
+                principal.identity_revision.to_string(),
+            )
             .hset(&key, "status", status)
             .hset(&key, "created_at", &now)
             .sadd(keys::auth_index_principals(), &principal.agent_id)
@@ -87,5 +92,9 @@ pub(super) fn principal_from_hash(
         roles,
         fleet_ids,
         status: PrincipalStatus::Active,
+        identity_revision: map
+            .get("identity_revision")
+            .and_then(|r| r.parse().ok())
+            .unwrap_or(0),
     })
 }

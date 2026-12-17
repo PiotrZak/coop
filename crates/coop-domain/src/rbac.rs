@@ -163,6 +163,9 @@ pub struct Principal {
     pub fleet_ids: Vec<String>,
     #[serde(default)]
     pub status: PrincipalStatus,
+    /// Bumped when identity grants / status change (AuthZ freshness).
+    #[serde(default)]
+    pub identity_revision: u64,
 }
 
 impl Principal {

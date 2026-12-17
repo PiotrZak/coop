@@ -100,7 +100,20 @@ impl IdentityAuth {
         let bearer_id = if let Some(jwt) = &self.jwt {
             if let Some(token) = bearer(headers) {
                 if is_jwt_bearer(token) {
-                    Some(jwt.authenticate(token)?)
+                    let validated = jwt.validate(token)?;
+                    let principal = self
+                        .keys
+                        .by_agent_id(&validated.subject)
+                        .await
+                        .map_err(|e| anyhow!("identity unavailable: {e}"))?
+                        .ok_or_else(|| {
+                            anyhow!(
+                                "JWT sub `{}` not in identity directory ({})",
+                                validated.subject,
+                                DenialReason::IdentityMappingMissing
+                            )
+                        })?;
+                    Some((principal, validated.proof))
                 } else {
                     None
                 }

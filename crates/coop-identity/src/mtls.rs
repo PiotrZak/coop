@@ -30,6 +30,7 @@ impl MtlsDirectory {
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         vec![
             ("agent-a.agents.local".into(), p.clone()),

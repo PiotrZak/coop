@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::authz::{AuthorizationDecision, DenialReason};
+use crate::authz::{AuthorizationDecision, AuthorizationRequest, DenialReason};
 use crate::rbac::{Principal, Scope};
 
 /// How strongly the caller proved their identity. Never derived from roles.
@@ -168,7 +168,8 @@ impl Principal {
                 assurance,
                 DenialReason::PermissionDenied,
                 permissions_checked,
-            );
+            )
+            .with_identity_revision(self.identity_revision);
         }
         let min = scope.min_assurance();
         if assurance < min {
@@ -180,7 +181,8 @@ impl Principal {
                     assurance,
                     DenialReason::AssuranceInsufficient,
                     permissions_checked,
-                );
+                )
+                .with_identity_revision(self.identity_revision);
             }
         }
         AuthorizationDecision::allow(
@@ -189,6 +191,25 @@ impl Principal {
             assurance,
             permissions_checked,
         )
+        .with_identity_revision(self.identity_revision)
+    }
+
+    /// Build a shared [`AuthorizationRequest`] for Hub composition.
+    pub fn authorization_request(
+        &self,
+        action: impl Into<String>,
+        scope: Option<Scope>,
+        fleet_id: Option<String>,
+        target_agent_id: Option<String>,
+    ) -> AuthorizationRequest {
+        AuthorizationRequest {
+            principal_id: self.agent_id.clone(),
+            agent_id: self.mapped_agent_id().map(str::to_string),
+            action: action.into(),
+            scope,
+            fleet_id,
+            target_agent_id,
+        }
     }
 }
 
@@ -205,6 +226,7 @@ mod tests {
             roles: vec![Role::Admin],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert_eq!(
             admin.assurance(IdentityProof::SharedSecret),
@@ -216,6 +238,7 @@ mod tests {
             roles: vec![Role::Reader],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert_eq!(reader.assurance(IdentityProof::Mtls), AssuranceLevel::High);
         assert!(reader.authorize(Scope::FleetManage).is_err());
@@ -229,6 +252,7 @@ mod tests {
             roles: vec![Role::Reader],
             fleet_ids: vec![],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert_eq!(reader.assurance(IdentityProof::Mtls), AssuranceLevel::High);
         assert!(reader
@@ -244,6 +268,7 @@ mod tests {
             roles: vec![Role::Service],
             fleet_ids: vec!["procurement".into()],
             status: Default::default(),
+            identity_revision: 0,
         };
         assert_eq!(
             service.assurance(IdentityProof::SharedSecret),

@@ -141,9 +141,9 @@ pub async fn fleet_start(
     Path(fleet_id): Path<String>,
     Json(body): Json<FleetStartBody>,
 ) -> impl IntoResponse {
-    let principal =
+    let (principal, decision) =
         match require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunStart).await {
-            Ok(p) => p,
+            Ok(v) => v,
             Err(resp) => return *resp,
         };
     let client = match s.client().await {
@@ -158,7 +158,7 @@ pub async fn fleet_start(
     };
 
     let wf = body.workflow.to_ascii_lowercase();
-    let security = run_security_metadata(&principal, &fleet_id);
+    let security = run_security_metadata(&principal, &fleet_id, decision.fleet_revision);
     let result = match wf.as_str() {
         "prepilotanalysis" | "prepilot" | "prepilot.analysis" => {
             let run_key = run_key_or_now("prepilot", body.run_key);
@@ -261,9 +261,9 @@ pub async fn fleet_signal(
     Path((fleet_id, workflow_id)): Path<(String, String)>,
     Json(body): Json<FleetSignalBody>,
 ) -> impl IntoResponse {
-    let principal =
+    let (principal, _decision) =
         match require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunSignal).await {
-            Ok(p) => p,
+            Ok(v) => v,
             Err(resp) => return *resp,
         };
     let actor = match bind_signal_actor(&principal, &body.actor) {
@@ -467,7 +467,10 @@ async fn require_fleet_op(
     headers: &HeaderMap,
     fleet_id: &str,
     scope: coop_domain::Scope,
-) -> Result<coop_domain::Principal, Box<axum::response::Response>> {
+) -> Result<
+    (coop_domain::Principal, coop_domain::AuthorizationDecision),
+    Box<axum::response::Response>,
+> {
     let (principal, assurance, _proof) =
         match s.auth.authenticate_and_authorize(headers, scope).await {
             Ok(v) => v,
@@ -479,19 +482,20 @@ async fn require_fleet_op(
                 ));
             }
         };
-    match s.hub.check_fleet_member(&principal, fleet_id, assurance) {
+    match s
+        .hub
+        .check_fleet_member(&principal, fleet_id, assurance)
+        .await
+    {
         Ok(decision) => {
             audit_decision("fleet.run", &decision);
-            Ok(principal)
+            Ok((principal, decision))
         }
         Err(e) => {
             let msg = e.to_string();
+            let status = e.http_status();
             Err(Box::new(
-                (
-                    axum::http::StatusCode::FORBIDDEN,
-                    Json(json!({ "error": msg })),
-                )
-                    .into_response(),
+                (status, Json(json!({ "error": msg }))).into_response(),
             ))
         }
     }
@@ -517,10 +521,18 @@ fn bind_signal_actor(
 }
 
 /// Attribution only — not a permanent AuthZ grant (PLAN_AUTH_TRUST §8).
-fn run_security_metadata(principal: &coop_domain::Principal, fleet_id: &str) -> Value {
+fn run_security_metadata(
+    principal: &coop_domain::Principal,
+    fleet_id: &str,
+    fleet_revision: Option<u64>,
+) -> Value {
     json!({
         "fleet_id": fleet_id,
         "initiated_by_principal": principal.agent_id,
         "initiated_by_agent": principal.mapped_agent_id(),
+        "authorization_revision": {
+            "identity_revision": principal.identity_revision,
+            "fleet_revision": fleet_revision,
+        },
     })
 }

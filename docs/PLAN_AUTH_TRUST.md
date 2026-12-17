@@ -2,6 +2,7 @@
 
 **Status:** security architecture contract (companion to [PLAN_FLEETS.md](./PLAN_FLEETS.md))  
 **As-built:** [BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md) · [A2A_AUTH_AND_FLOW.md](./A2A_AUTH_AND_FLOW.md) · `coop-domain` / `coop-identity`  
+**Redis persistence:** [PLAN_REDIS.md](./PLAN_REDIS.md) (Identity keys, `identity_revision`, scoped grants)  
 **Rename note:** formerly “AuthN, trust, and AuthZ” — **trust** here is split into **authority** (roles/permissions) and **assurance** (proof strength).
 
 ```text

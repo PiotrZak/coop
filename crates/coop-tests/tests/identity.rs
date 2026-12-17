@@ -28,6 +28,7 @@ async fn operator_ok_reader_denied_admin_not_act() {
         roles: vec![Role::Reader],
         fleet_ids: vec![],
         status: Default::default(),
+        identity_revision: 0,
     };
     assert!(reader.authorize(Scope::TaskRead).is_ok());
     assert!(reader.authorize(Scope::TaskExecute).is_err());
@@ -38,6 +39,7 @@ async fn operator_ok_reader_denied_admin_not_act() {
         roles: vec![Role::Admin],
         fleet_ids: vec![],
         status: Default::default(),
+        identity_revision: 0,
     };
     assert!(admin.authorize(Scope::TaskExecute).is_err());
     assert!(Role::Admin.grants(Scope::AuditRead));
@@ -63,6 +65,7 @@ fn assurance_independent_of_roles() {
         roles: vec![Role::Admin],
         fleet_ids: vec![],
         status: Default::default(),
+        identity_revision: 0,
     };
     assert_eq!(
         admin.assurance(IdentityProof::SharedSecret),
@@ -74,6 +77,7 @@ fn assurance_independent_of_roles() {
         roles: vec![Role::Reader],
         fleet_ids: vec![],
         status: Default::default(),
+        identity_revision: 0,
     };
     assert_eq!(reader.assurance(IdentityProof::Mtls), AssuranceLevel::High);
     assert!(reader
@@ -121,6 +125,7 @@ fn unbound_principal_has_no_agent_mapping() {
         roles: vec![Role::Admin],
         fleet_ids: vec!["procurement".into()],
         status: Default::default(),
+        identity_revision: 0,
     };
     assert!(admin.mapped_agent_id().is_none());
     assert!(admin.has_fleet_scope("procurement"));
@@ -134,6 +139,7 @@ fn permissions_stable_across_proof() {
         roles: vec![Role::Reader],
         fleet_ids: vec![],
         status: Default::default(),
+        identity_revision: 0,
     };
     assert_eq!(
         reader.authorize(Scope::TaskRead).is_ok(),
@@ -197,4 +203,71 @@ async fn body_agent_id_not_used_for_authn() {
         .unwrap();
     assert_eq!(p.agent_id, "agent-a");
     assert_ne!(p.agent_id, "forged-from-body");
+}
+
+#[tokio::test]
+async fn conflicting_mtls_and_api_key_rejected() {
+    use coop_identity::MtlsDirectory;
+    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, Some(MtlsDirectory::demo()));
+    let mut h = bearer("gateway-service-key"); // coop-gateway
+    h.insert("x-ssl-client-verify", HeaderValue::from_static("SUCCESS"));
+    h.insert(
+        "x-ssl-client-s-dn",
+        HeaderValue::from_static("CN=agent-a.agents.local"), // agent-a
+    );
+    let err = auth.authenticate(&h).await.unwrap_err().to_string();
+    assert!(err.contains("conflicting"), "err={err}");
+}
+
+#[tokio::test]
+async fn jwt_maps_via_directory_not_token_roles() {
+    use coop_identity::JwtAuth;
+    use jsonwebtoken::{encode, EncodingKey, Header};
+    use serde::Serialize;
+
+    #[derive(Serialize)]
+    struct Claims {
+        sub: String,
+        iss: String,
+        aud: String,
+        exp: usize,
+        roles: Vec<String>,
+    }
+
+    let jwt = JwtAuth::hs256("https://issuer.test", "coop-gateway", b"secret");
+    // Token claims Admin — directory says Operator for agent-a.
+    let claims = Claims {
+        sub: "agent-a".into(),
+        iss: "https://issuer.test".into(),
+        aud: "coop-gateway".into(),
+        exp: usize::MAX / 2,
+        roles: vec!["admin".into()],
+    };
+    let token = encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(b"secret"),
+    )
+    .unwrap();
+    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), Some(jwt), None);
+    let mut h = HeaderMap::new();
+    h.insert(
+        AUTHORIZATION,
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (p, proof) = auth.authenticate(&h).await.unwrap();
+    assert_eq!(p.agent_id, "agent-a");
+    assert!(p.roles.iter().any(|r| matches!(r, Role::Operator)));
+    assert!(!p.roles.iter().any(|r| matches!(r, Role::Admin)));
+    assert!(matches!(
+        proof,
+        IdentityProof::OAuth2 | IdentityProof::OpenIdConnect
+    ));
+}
+
+#[test]
+fn auth_failure_maps_identity_unavailable_to_503() {
+    use coop_a2a::models::auth_failure;
+    let (status, _) = auth_failure("identity unavailable: connection refused");
+    assert_eq!(status.as_u16(), 503);
 }

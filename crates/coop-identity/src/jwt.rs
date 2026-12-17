@@ -1,7 +1,10 @@
 //! OAuth2 + OpenID Connect JWT AuthN (HS256 secret or JWKS).
+//!
+//! JWT validates iss/aud/sig/exp only. Authority comes from the Identity directory
+//! mapped by `sub` — token role claims are not authoritative (PLAN_AUTH_TRUST).
 
 use anyhow::{anyhow, bail, Context, Result};
-use coop_domain::{IdentityProof, Principal, Role};
+use coop_domain::IdentityProof;
 use jsonwebtoken::jwk::Jwk;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
@@ -19,14 +22,6 @@ pub struct JwtAuth {
 struct Claims {
     sub: String,
     #[serde(default)]
-    tenant_id: Option<String>,
-    #[serde(default)]
-    tid: Option<String>,
-    #[serde(default)]
-    roles: Option<Vec<String>>,
-    #[serde(default)]
-    role: Option<String>,
-    #[serde(default)]
     nonce: Option<String>,
     #[serde(default)]
     token_use: Option<String>,
@@ -41,6 +36,14 @@ struct Claims {
 #[derive(Debug, Deserialize)]
 struct Jwks {
     keys: Vec<serde_json::Value>,
+}
+
+/// Validated JWT subject + proof (no Principal — map via Identity directory).
+#[derive(Debug, Clone)]
+pub struct ValidatedJwt {
+    pub subject: String,
+    pub proof: IdentityProof,
+    pub issuer: String,
 }
 
 impl JwtAuth {
@@ -91,7 +94,16 @@ impl JwtAuth {
         }
     }
 
-    pub fn authenticate(&self, token: &str) -> Result<(Principal, IdentityProof)> {
+    pub fn audience(&self) -> &str {
+        &self.audience
+    }
+
+    pub fn issuer(&self) -> &str {
+        &self.issuer
+    }
+
+    /// Validate signature / iss / aud / exp. Does **not** invent roles from claims.
+    pub fn validate(&self, token: &str) -> Result<ValidatedJwt> {
         let mut validation = Validation::new(self.alg);
         validation.set_issuer(&[&self.issuer]);
         validation.set_audience(&[&self.audience]);
@@ -120,25 +132,11 @@ impl JwtAuth {
 
         let claims = data.claims;
         let proof = classify_proof(&claims);
-        let roles = parse_roles(&claims);
-        if roles.is_empty() {
-            bail!("JWT for sub={} has no mappable roles", claims.sub);
-        }
-        let tenant_id = claims
-            .tenant_id
-            .or(claims.tid)
-            .unwrap_or_else(|| "shared".into());
-
-        Ok((
-            Principal {
-                agent_id: claims.sub,
-                tenant_id,
-                roles,
-                fleet_ids: vec![],
-                status: Default::default(),
-            },
+        Ok(ValidatedJwt {
+            subject: claims.sub,
             proof,
-        ))
+            issuer: self.issuer.clone(),
+        })
     }
 }
 
@@ -154,34 +152,6 @@ fn classify_proof(claims: &Claims) -> IdentityProof {
         IdentityProof::OpenIdConnect
     } else {
         IdentityProof::OAuth2
-    }
-}
-
-fn parse_roles(claims: &Claims) -> Vec<Role> {
-    let mut out = Vec::new();
-    if let Some(roles) = &claims.roles {
-        for r in roles {
-            if let Some(role) = role_from_str(r) {
-                out.push(role);
-            }
-        }
-    }
-    if out.is_empty() {
-        if let Some(r) = claims.role.as_deref().and_then(role_from_str) {
-            out.push(r);
-        }
-    }
-    out
-}
-
-fn role_from_str(s: &str) -> Option<Role> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "reader" | "read" => Some(Role::Reader),
-        "contributor" | "consult" => Some(Role::Contributor),
-        "operator" | "act" => Some(Role::Operator),
-        "admin" => Some(Role::Admin),
-        "service" => Some(Role::Service),
-        _ => None,
     }
 }
 
@@ -224,4 +194,61 @@ async fn fetch_jwks_keys(url: &str) -> Result<Vec<DecodingKey>> {
         }
     }
     Ok(keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jsonwebtoken::{encode, EncodingKey, Header};
+
+    #[derive(serde::Serialize)]
+    struct TestClaims {
+        sub: String,
+        iss: String,
+        aud: String,
+        exp: usize,
+    }
+
+    #[test]
+    fn rejects_wrong_audience() {
+        let auth = JwtAuth::hs256("https://issuer.test", "coop-gateway", b"secret");
+        let claims = TestClaims {
+            sub: "agent-a".into(),
+            iss: "https://issuer.test".into(),
+            aud: "wrong-aud".into(),
+            exp: usize::MAX / 2,
+        };
+        let token = encode(
+            &Header::default(),
+            &claims,
+            &EncodingKey::from_secret(b"secret"),
+        )
+        .unwrap();
+        let err = auth.validate(&token).unwrap_err().to_string();
+        assert!(
+            err.to_ascii_lowercase().contains("aud")
+                || err.to_ascii_lowercase().contains("audience")
+                || err.contains("JWT validation failed"),
+            "err={err}"
+        );
+    }
+
+    #[test]
+    fn accepts_matching_audience() {
+        let auth = JwtAuth::hs256("https://issuer.test", "coop-gateway", b"secret");
+        let claims = TestClaims {
+            sub: "agent-a".into(),
+            iss: "https://issuer.test".into(),
+            aud: "coop-gateway".into(),
+            exp: usize::MAX / 2,
+        };
+        let token = encode(
+            &Header::default(),
+            &claims,
+            &EncodingKey::from_secret(b"secret"),
+        )
+        .unwrap();
+        let v = auth.validate(&token).unwrap();
+        assert_eq!(v.subject, "agent-a");
+    }
 }
