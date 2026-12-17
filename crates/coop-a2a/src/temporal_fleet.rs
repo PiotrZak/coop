@@ -141,11 +141,11 @@ pub async fn fleet_start(
     Path(fleet_id): Path<String>,
     Json(body): Json<FleetStartBody>,
 ) -> impl IntoResponse {
-    if let Err(resp) =
-        require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunStart).await
-    {
-        return *resp;
-    }
+    let principal =
+        match require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunStart).await {
+            Ok(p) => p,
+            Err(resp) => return *resp,
+        };
     let client = match s.client().await {
         Ok(c) => c,
         Err(e) => {
@@ -158,6 +158,7 @@ pub async fn fleet_start(
     };
 
     let wf = body.workflow.to_ascii_lowercase();
+    let security = run_security_metadata(&principal, &fleet_id);
     let result = match wf.as_str() {
         "prepilotanalysis" | "prepilot" | "prepilot.analysis" => {
             let run_key = run_key_or_now("prepilot", body.run_key);
@@ -243,6 +244,7 @@ pub async fn fleet_start(
             "workflowId": workflow_id,
             "workflow": body.workflow,
             "skills": ["fleet.start", "fleet.signal", "fleet.status"],
+            "security": security,
         }))
         .into_response(),
         Err(e) => (
@@ -259,11 +261,23 @@ pub async fn fleet_signal(
     Path((fleet_id, workflow_id)): Path<(String, String)>,
     Json(body): Json<FleetSignalBody>,
 ) -> impl IntoResponse {
-    if let Err(resp) =
-        require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunSignal).await
-    {
-        return *resp;
-    }
+    let principal =
+        match require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunSignal).await {
+            Ok(p) => p,
+            Err(resp) => return *resp,
+        };
+    let actor = match bind_signal_actor(&principal, &body.actor) {
+        Ok(a) => a,
+        Err(msg) => {
+            return (
+                axum::http::StatusCode::FORBIDDEN,
+                Json(json!({ "error": msg })),
+            )
+                .into_response();
+        }
+    };
+    let mut body = body;
+    body.actor = actor;
     let client = match s.client().await {
         Ok(c) => c,
         Err(e) => {
@@ -453,19 +467,13 @@ async fn require_fleet_op(
     headers: &HeaderMap,
     fleet_id: &str,
     scope: coop_domain::Scope,
-) -> Result<(), Box<axum::response::Response>> {
+) -> Result<coop_domain::Principal, Box<axum::response::Response>> {
     let (principal, assurance, _proof) =
         match s.auth.authenticate_and_authorize(headers, scope).await {
             Ok(v) => v,
             Err(e) => {
                 let msg = e.to_string();
-                let status =
-                    if msg.contains("lacks") || msg.contains("assurance") || msg.contains("denied")
-                    {
-                        axum::http::StatusCode::FORBIDDEN
-                    } else {
-                        axum::http::StatusCode::UNAUTHORIZED
-                    };
+                let (status, _) = crate::models::auth_failure(&msg);
                 return Err(Box::new(
                     (status, Json(json!({ "error": msg }))).into_response(),
                 ));
@@ -474,7 +482,7 @@ async fn require_fleet_op(
     match s.hub.check_fleet_member(&principal, fleet_id, assurance) {
         Ok(decision) => {
             audit_decision("fleet.run", &decision);
-            Ok(())
+            Ok(principal)
         }
         Err(e) => {
             let msg = e.to_string();
@@ -487,4 +495,32 @@ async fn require_fleet_op(
             ))
         }
     }
+}
+
+/// Signal actor must equal caller agent_id, unless scoped Service/Admin (delegation).
+fn bind_signal_actor(
+    principal: &coop_domain::Principal,
+    body_actor: &str,
+) -> Result<String, String> {
+    if principal.is_service_or_admin() && !principal.fleet_ids.is_empty() {
+        return Ok(body_actor.to_string());
+    }
+    let caller = principal
+        .mapped_agent_id()
+        .ok_or_else(|| format!("identity_mapping_missing: signal requires agent mapping"))?;
+    if body_actor != caller {
+        return Err(format!(
+            "actor `{body_actor}` must equal caller `{caller}` (body agent_id is not authoritative)"
+        ));
+    }
+    Ok(caller.to_string())
+}
+
+/// Attribution only — not a permanent AuthZ grant (PLAN_AUTH_TRUST §8).
+fn run_security_metadata(principal: &coop_domain::Principal, fleet_id: &str) -> Value {
+    json!({
+        "fleet_id": fleet_id,
+        "initiated_by_principal": principal.agent_id,
+        "initiated_by_agent": principal.mapped_agent_id(),
+    })
 }

@@ -3,7 +3,7 @@
 use super::{now_millis, AuthStore};
 use crate::keys;
 use anyhow::{anyhow, Context, Result};
-use coop_domain::{Principal, Role};
+use coop_domain::{Principal, PrincipalStatus, Role};
 use redis::AsyncCommands;
 
 impl AuthStore {
@@ -36,10 +36,11 @@ impl AuthStore {
         if map.is_empty() {
             return Ok(None);
         }
+        let mut principal = principal_from_hash(&map)?;
         if map.get("status").map(|s| s.as_str()) == Some("disabled") {
-            return Ok(None);
+            principal.status = PrincipalStatus::Disabled;
         }
-        Ok(Some(principal_from_hash(&map)?))
+        Ok(Some(principal))
     }
 
     pub async fn principal_count(&self) -> Result<usize> {
@@ -85,5 +86,6 @@ pub(super) fn principal_from_hash(
         tenant_id,
         roles,
         fleet_ids,
+        status: PrincipalStatus::Active,
     })
 }

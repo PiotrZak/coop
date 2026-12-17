@@ -44,13 +44,20 @@ impl AuthStore {
         if map.is_empty() {
             return Ok(None);
         }
-        if map.get("status").map(|s| s.as_str()) == Some("disabled") {
-            return Ok(None);
+        let status = map.get("status").map(|s| s.as_str()).unwrap_or("active");
+        if matches!(status, "disabled" | "revoked") {
+            anyhow::bail!("invalid credentials (credential_invalid)");
         }
         let agent_id = map
             .get("agent_id")
             .ok_or_else(|| anyhow!("credential missing agent_id"))?;
-        self.get_principal(agent_id).await
+        let principal = self.get_principal(agent_id).await?;
+        match principal {
+            Some(p) if !p.is_active() => {
+                anyhow::bail!("principal {} disabled (principal_disabled)", p.agent_id)
+            }
+            other => Ok(other),
+        }
     }
 
     pub async fn put_mtls_binding(
@@ -99,12 +106,19 @@ impl AuthStore {
         &self,
         map: &std::collections::HashMap<String, String>,
     ) -> Result<Option<Principal>> {
-        if map.get("status").map(|s| s.as_str()) == Some("disabled") {
-            return Ok(None);
+        let status = map.get("status").map(|s| s.as_str()).unwrap_or("active");
+        if matches!(status, "disabled" | "revoked") {
+            anyhow::bail!("invalid credentials (credential_invalid)");
         }
         let agent_id = map
             .get("agent_id")
             .ok_or_else(|| anyhow!("mtls credential missing agent_id"))?;
-        self.get_principal(agent_id).await
+        let principal = self.get_principal(agent_id).await?;
+        match principal {
+            Some(p) if !p.is_active() => {
+                anyhow::bail!("principal {} disabled (principal_disabled)", p.agent_id)
+            }
+            other => Ok(other),
+        }
     }
 }

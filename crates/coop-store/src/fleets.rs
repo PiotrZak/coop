@@ -3,7 +3,7 @@
 use crate::connectivity::RedisConn;
 use crate::keys;
 use anyhow::{anyhow, Context, Result};
-use coop_domain::{Fleet, FleetAgent, FleetRole, FleetStatus};
+use coop_domain::{Fleet, FleetAgent, FleetRole, FleetStatus, MemberStatus};
 use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 
@@ -49,6 +49,7 @@ impl FleetStore {
             let json = serde_json::json!({
                 "tenant": agent.tenant,
                 "role": "system",
+                "status": agent.status.as_str(),
             });
             let _: () = conn.hset(&members_key, &agent.id, json.to_string()).await?;
         }
@@ -74,10 +75,15 @@ impl FleetStore {
                 .to_string();
             // Legacy "agent" → System
             let _ = v.get("role");
+            let status = match v.get("status").and_then(|s| s.as_str()).unwrap_or("active") {
+                "suspended" => MemberStatus::Suspended,
+                _ => MemberStatus::Active,
+            };
             agents.push(FleetAgent {
                 id: agent_id,
                 tenant,
                 role: FleetRole::System,
+                status,
             });
         }
         let fleet_id = map

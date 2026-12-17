@@ -204,6 +204,7 @@ mod tests {
             tenant_id: "t".into(),
             roles: vec![Role::Admin],
             fleet_ids: vec![],
+            status: Default::default(),
         };
         assert_eq!(
             admin.assurance(IdentityProof::SharedSecret),
@@ -214,6 +215,7 @@ mod tests {
             tenant_id: "t".into(),
             roles: vec![Role::Reader],
             fleet_ids: vec![],
+            status: Default::default(),
         };
         assert_eq!(reader.assurance(IdentityProof::Mtls), AssuranceLevel::High);
         assert!(reader.authorize(Scope::FleetManage).is_err());
@@ -226,6 +228,7 @@ mod tests {
             tenant_id: "t".into(),
             roles: vec![Role::Reader],
             fleet_ids: vec![],
+            status: Default::default(),
         };
         assert_eq!(reader.assurance(IdentityProof::Mtls), AssuranceLevel::High);
         assert!(reader
@@ -240,6 +243,7 @@ mod tests {
             tenant_id: "shared".into(),
             roles: vec![Role::Service],
             fleet_ids: vec!["procurement".into()],
+            status: Default::default(),
         };
         assert_eq!(
             service.assurance(IdentityProof::SharedSecret),

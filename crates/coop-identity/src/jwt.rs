@@ -135,6 +135,7 @@ impl JwtAuth {
                 tenant_id,
                 roles,
                 fleet_ids: vec![],
+                status: Default::default(),
             },
             proof,
         ))

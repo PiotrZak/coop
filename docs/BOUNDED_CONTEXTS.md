@@ -64,6 +64,9 @@ flowchart TB
 | **Skill gate** | `authorize_with_assurance` = has permission ∧ assurance ≥ min (min step-up is P2) |
 | **Connect** | skill `agent.register` → `agent:register` permission (Service/Admin). Not Operator. |
 | **Fleet scope** | Service/Admin may list `fleet_ids` for explicit grants — **no** blanket all-fleets bypass |
+| **Revocation** | Disabled principal / revoked credential → AuthN reject; suspended fleet/member → AuthZ deny |
+| **Hardening** | Forged mTLS proxy headers rejected when mTLS AuthN off; conflicting credential identities reject |
+| **Missing fleet HTTP** | **403** (no enumeration) |
 
 Fleet membership is **not** assurance and **not** a role grant (Routing AuthZ). Security contract: [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (Identity · Assurance · Authorization) + [PLAN_FLEETS.md](./PLAN_FLEETS.md).
 

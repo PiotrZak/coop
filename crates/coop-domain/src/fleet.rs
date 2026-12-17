@@ -34,12 +34,36 @@ impl<'de> Deserialize<'de> for FleetRole {
     }
 }
 
+/// Member edge status (PLAN_FLEETS / PLAN_AUTH_TRUST).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberStatus {
+    #[default]
+    Active,
+    Suspended,
+}
+
+impl MemberStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Suspended => "suspended",
+        }
+    }
+
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Active)
+    }
+}
+
 /// One entry in a fleet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FleetAgent {
     pub id: String,
     pub tenant: String,
     pub role: FleetRole,
+    #[serde(default)]
+    pub status: MemberStatus,
 }
 
 impl FleetAgent {
@@ -49,6 +73,7 @@ impl FleetAgent {
             id: id.into(),
             tenant: tenant.into(),
             role: FleetRole::System,
+            status: MemberStatus::Active,
         }
     }
 
@@ -58,7 +83,12 @@ impl FleetAgent {
             id: id.into(),
             tenant: "shared".into(),
             role: FleetRole::System,
+            status: MemberStatus::Active,
         }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.status.is_active()
     }
 }
 
@@ -138,6 +168,11 @@ impl Fleet {
 
     pub fn contains(&self, id: &str) -> bool {
         self.agents.iter().any(|a| a.id == id)
+    }
+
+    /// Active membership only (suspended edges do not authorize).
+    pub fn contains_active(&self, id: &str) -> bool {
+        self.agents.iter().any(|a| a.id == id && a.is_active())
     }
 
     pub fn get(&self, id: &str) -> Option<&FleetAgent> {

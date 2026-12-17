@@ -283,7 +283,7 @@ impl HubService {
             };
             return Err(membership_err(&d));
         };
-        if fleet.contains(caller) {
+        if fleet.contains_active(caller) {
             return Ok(AuthorizationDecision {
                 allowed: true,
                 reason: None,
@@ -341,7 +341,7 @@ impl HubService {
             f.is_active()
                 && !f.is_empty_roster()
                 && principal.has_fleet_scope(&f.id)
-                && f.contains(target_id)
+                && f.contains_active(target_id)
         });
         if let Some(fleet) = scoped {
             return Ok(AuthorizationDecision {
@@ -368,7 +368,10 @@ impl HubService {
         };
 
         let shared = fleets.iter().find(|f| {
-            f.is_active() && !f.is_empty_roster() && f.contains(caller) && f.contains(target_id)
+            f.is_active()
+                && !f.is_empty_roster()
+                && f.contains_active(caller)
+                && f.contains_active(target_id)
         });
         if let Some(fleet) = shared {
             return Ok(AuthorizationDecision {
@@ -383,7 +386,21 @@ impl HubService {
             });
         }
 
-        // Suspended / empty / foreign → deny with best reason
+        // Suspended member edge
+        if fleets.iter().any(|f| {
+            f.is_active()
+                && (f.get(caller).is_some_and(|m| !m.is_active())
+                    || f.get(target_id).is_some_and(|m| !m.is_active()))
+        }) {
+            let d = AuthorizationDecision::deny(
+                principal.agent_id.clone(),
+                Some(caller.into()),
+                assurance,
+                DenialReason::NotFleetMember,
+                vec!["fleet:membership".into()],
+            );
+            return Err(membership_err(&d));
+        }
         if fleets
             .iter()
             .any(|f| f.contains(target_id) && !f.is_active())
@@ -535,6 +552,7 @@ mod tests {
             tenant_id: "tenant-a".into(),
             roles: vec![Role::Operator],
             fleet_ids: vec![],
+            status: Default::default(),
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -557,6 +575,7 @@ mod tests {
             tenant_id: "shared".into(),
             roles: vec![Role::Service],
             fleet_ids: vec!["procurement".into()],
+            status: Default::default(),
         };
         let d = hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -577,6 +596,7 @@ mod tests {
             tenant_id: "shared".into(),
             roles: vec![Role::Admin],
             fleet_ids: vec!["procurement".into()],
+            status: Default::default(),
         };
         assert!(p.mapped_agent_id().is_none());
         assert!(hub
@@ -597,6 +617,7 @@ mod tests {
             tenant_id: "shared".into(),
             roles: vec![Role::Service],
             fleet_ids: vec![],
+            status: Default::default(),
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -616,6 +637,7 @@ mod tests {
             tenant_id: "shared".into(),
             roles: vec![Role::Service],
             fleet_ids: vec!["procurement".into()],
+            status: Default::default(),
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -630,6 +652,33 @@ mod tests {
             tenant_id: "tenant-a".into(),
             roles: vec![Role::Operator],
             fleet_ids: vec![],
+            status: Default::default(),
+        };
+        assert!(hub
+            .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
+            .is_err());
+    }
+
+    #[test]
+    fn suspended_member_denied() {
+        use coop_domain::MemberStatus;
+        let mut agents = vec![
+            FleetAgent::agent("agent-a", "tenant-a"),
+            FleetAgent::system("agents-http"),
+        ];
+        agents[0].status = MemberStatus::Suspended;
+        let hub = test_hub(vec![Fleet {
+            id: "procurement".into(),
+            status: FleetStatus::Active,
+            revision: 1,
+            agents,
+        }]);
+        let p = Principal {
+            agent_id: "agent-a".into(),
+            tenant_id: "tenant-a".into(),
+            roles: vec![Role::Operator],
+            fleet_ids: vec![],
+            status: Default::default(),
         };
         assert!(hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -652,6 +701,7 @@ mod tests {
             tenant_id: "tenant-a".into(),
             roles: vec![Role::Operator],
             fleet_ids: vec![],
+            status: Default::default(),
         };
         let err = hub
             .ensure_fleet_membership(&p, "agents-http", AssuranceLevel::Low)
@@ -669,6 +719,7 @@ mod tests {
                 tenant_id: "tenant-a".into(),
                 roles: vec![Role::Operator],
                 fleet_ids: vec![],
+                status: Default::default(),
             },
             trust: AssuranceLevel::Low,
             proof: IdentityProof::SharedSecret,

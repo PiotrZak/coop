@@ -97,6 +97,14 @@ pub struct AuthorizationDecision {
     pub permissions_checked: Vec<String>,
 }
 
+/// Dual revocation domains (Identity + Fleet) for AuthZ freshness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct AuthorizationVersion {
+    pub identity_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleet_revision: Option<u64>,
+}
+
 impl AuthorizationDecision {
     pub fn allow(
         principal_id: impl Into<String>,

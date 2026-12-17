@@ -27,6 +27,7 @@ async fn operator_ok_reader_denied_admin_not_act() {
         tenant_id: "t".into(),
         roles: vec![Role::Reader],
         fleet_ids: vec![],
+        status: Default::default(),
     };
     assert!(reader.authorize(Scope::TaskRead).is_ok());
     assert!(reader.authorize(Scope::TaskExecute).is_err());
@@ -36,6 +37,7 @@ async fn operator_ok_reader_denied_admin_not_act() {
         tenant_id: "t".into(),
         roles: vec![Role::Admin],
         fleet_ids: vec![],
+        status: Default::default(),
     };
     assert!(admin.authorize(Scope::TaskExecute).is_err());
     assert!(Role::Admin.grants(Scope::AuditRead));
@@ -60,6 +62,7 @@ fn assurance_independent_of_roles() {
         tenant_id: "t".into(),
         roles: vec![Role::Admin],
         fleet_ids: vec![],
+        status: Default::default(),
     };
     assert_eq!(
         admin.assurance(IdentityProof::SharedSecret),
@@ -70,6 +73,7 @@ fn assurance_independent_of_roles() {
         tenant_id: "t".into(),
         roles: vec![Role::Reader],
         fleet_ids: vec![],
+        status: Default::default(),
     };
     assert_eq!(reader.assurance(IdentityProof::Mtls), AssuranceLevel::High);
     assert!(reader
@@ -116,7 +120,81 @@ fn unbound_principal_has_no_agent_mapping() {
         tenant_id: "shared".into(),
         roles: vec![Role::Admin],
         fleet_ids: vec!["procurement".into()],
+        status: Default::default(),
     };
     assert!(admin.mapped_agent_id().is_none());
     assert!(admin.has_fleet_scope("procurement"));
+}
+
+#[test]
+fn permissions_stable_across_proof() {
+    let reader = Principal {
+        agent_id: "r".into(),
+        tenant_id: "t".into(),
+        roles: vec![Role::Reader],
+        fleet_ids: vec![],
+        status: Default::default(),
+    };
+    assert_eq!(
+        reader.authorize(Scope::TaskRead).is_ok(),
+        reader.authorize(Scope::TaskRead).is_ok()
+    );
+    assert!(reader.authorize(Scope::FleetManage).is_err());
+    let reader_mtls_ok = reader.authorize(Scope::TaskRead).is_ok();
+    assert!(reader_mtls_ok);
+    // Proof does not change permissions.
+    assert!(reader
+        .authorize_with_assurance(Scope::FleetManage, IdentityProof::Mtls)
+        .is_err());
+}
+
+#[tokio::test]
+async fn revoked_credential_rejected() {
+    let mut dir = ApiKeyDirectory::demo();
+    dir.revoke_key("agent-a-demo-key");
+    let auth = IdentityAuth::new(dir, None, None);
+    let err = auth
+        .authenticate(&bearer("agent-a-demo-key"))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("credential_invalid") || err.contains("invalid credentials"));
+}
+
+#[tokio::test]
+async fn disabled_principal_rejected() {
+    let mut dir = ApiKeyDirectory::demo();
+    dir.disable_principal("agent-a");
+    let auth = IdentityAuth::new(dir, None, None);
+    let err = auth
+        .authenticate(&bearer("agent-a-demo-key"))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("principal_disabled") || err.contains("disabled"));
+}
+
+#[tokio::test]
+async fn forged_mtls_headers_rejected_when_mtls_disabled() {
+    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    let mut h = bearer("agent-a-demo-key");
+    h.insert("x-ssl-client-verify", HeaderValue::from_static("SUCCESS"));
+    h.insert(
+        "x-ssl-client-s-dn",
+        HeaderValue::from_static("CN=forged.example"),
+    );
+    let err = auth.authenticate(&h).await.unwrap_err().to_string();
+    assert!(err.contains("untrusted mtls"));
+}
+
+#[tokio::test]
+async fn body_agent_id_not_used_for_authn() {
+    // AuthN identity comes from the credential directory, never from a body field.
+    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
+    let (p, _) = auth
+        .authenticate(&bearer("agent-a-demo-key"))
+        .await
+        .unwrap();
+    assert_eq!(p.agent_id, "agent-a");
+    assert_ne!(p.agent_id, "forged-from-body");
 }

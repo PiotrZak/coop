@@ -130,6 +130,27 @@ impl Role {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PrincipalStatus {
+    #[default]
+    Active,
+    Disabled,
+}
+
+impl PrincipalStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Active)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Principal {
     /// Directory principal id (AuthN subject / Redis key). Never taken from request bodies.
@@ -140,9 +161,15 @@ pub struct Principal {
     /// Empty = no fleet bypass (membership required). Never treat role alone as all-fleets.
     #[serde(default)]
     pub fleet_ids: Vec<String>,
+    #[serde(default)]
+    pub status: PrincipalStatus,
 }
 
 impl Principal {
+    pub fn is_active(&self) -> bool {
+        self.status.is_active()
+    }
+
     pub fn is_service_or_admin(&self) -> bool {
         self.roles
             .iter()
@@ -151,6 +178,9 @@ impl Principal {
 
     /// Optional canonical agent mapping (PLAN_AUTH_TRUST). Empty id ⇒ unbound (human Admin).
     pub fn mapped_agent_id(&self) -> Option<&str> {
+        if !self.is_active() {
+            return None;
+        }
         (!self.agent_id.is_empty()).then_some(self.agent_id.as_str())
     }
 

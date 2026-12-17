@@ -1,12 +1,13 @@
-//! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret.
+//! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret (PLAN_AUTH_TRUST §9).
 
 use crate::directory::{bearer, credential_token, ApiKeyDirectory};
 use crate::jwt::{is_jwt_bearer, JwtAuth};
 use crate::lookup::{MtlsLookup, SharedSecretLookup};
 use crate::mtls::MtlsDirectory;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use coop_domain::{
-    AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, IdentityProof, Principal, Scope,
+    AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, DenialReason, IdentityProof,
+    Principal, Scope,
 };
 use http::HeaderMap;
 use std::sync::Arc;
@@ -68,30 +69,109 @@ impl IdentityAuth {
     }
 
     pub async fn authenticate(&self, headers: &HeaderMap) -> Result<(Principal, IdentityProof)> {
-        if let Some(mtls) = &self.mtls {
+        // Reject client-forged proxy cert headers when mTLS AuthN is not enabled.
+        if self.mtls.is_none() && MtlsDirectory::client_supplied_mtls_headers(headers) {
+            bail!(
+                "untrusted mtls proxy headers ({})",
+                DenialReason::CredentialInvalid
+            );
+        }
+
+        let mtls_id = if let Some(mtls) = &self.mtls {
             if let Some(subject) = MtlsDirectory::verified_subject(headers)? {
                 let principal = mtls
                     .lookup_subject(&subject)
-                    .await?
-                    .ok_or_else(|| anyhow!("mTLS subject `{subject}` not registered"))?;
-                return Ok((principal, IdentityProof::Mtls));
+                    .await
+                    .map_err(|e| anyhow!("identity unavailable: {e}"))?
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "mTLS subject `{subject}` not registered ({})",
+                            DenialReason::CredentialInvalid
+                        )
+                    })?;
+                Some((principal, IdentityProof::Mtls))
+            } else {
+                None
             }
-        }
-        if let Some(jwt) = &self.jwt {
+        } else {
+            None
+        };
+
+        let bearer_id = if let Some(jwt) = &self.jwt {
             if let Some(token) = bearer(headers) {
                 if is_jwt_bearer(token) {
-                    return jwt.authenticate(token);
+                    Some(jwt.authenticate(token)?)
+                } else {
+                    None
                 }
+            } else {
+                None
             }
+        } else {
+            None
+        };
+
+        let secret_id = if mtls_id.is_none() && bearer_id.is_none() {
+            let token = credential_token(headers).ok_or_else(|| {
+                anyhow!(
+                    "missing credentials (Bearer or X-API-Key) ({})",
+                    DenialReason::Unauthenticated
+                )
+            })?;
+            let principal = self
+                .keys
+                .lookup(token)
+                .await
+                .map_err(|e| anyhow!("identity unavailable: {e}"))?
+                .ok_or_else(|| {
+                    anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
+                })?;
+            Some((principal, IdentityProof::SharedSecret))
+        } else if credential_token(headers).is_some()
+            && bearer_id.is_none()
+            && !bearer(headers).map(is_jwt_bearer).unwrap_or(false)
+        {
+            // Shared secret presented alongside another method — resolve for conflict check.
+            let token = credential_token(headers).unwrap();
+            let principal = self
+                .keys
+                .lookup(token)
+                .await
+                .map_err(|e| anyhow!("identity unavailable: {e}"))?
+                .ok_or_else(|| {
+                    anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
+                })?;
+            Some((principal, IdentityProof::SharedSecret))
+        } else {
+            None
+        };
+
+        // Conflicting identities across methods → reject (PLAN_AUTH_TRUST §9).
+        let candidates: Vec<_> = [mtls_id, bearer_id, secret_id]
+            .into_iter()
+            .flatten()
+            .collect();
+        if candidates.is_empty() {
+            bail!(
+                "missing credentials (Bearer or X-API-Key) ({})",
+                DenialReason::Unauthenticated
+            );
         }
-        let token = credential_token(headers)
-            .ok_or_else(|| anyhow!("missing credentials (Bearer or X-API-Key)"))?;
-        let principal = self
-            .keys
-            .lookup(token)
-            .await?
-            .ok_or_else(|| anyhow!("invalid credentials"))?;
-        Ok((principal, IdentityProof::SharedSecret))
+        let agent_ids: Vec<_> = candidates
+            .iter()
+            .map(|(p, _)| p.agent_id.as_str())
+            .collect();
+        if agent_ids.windows(2).any(|w| w[0] != w[1]) {
+            bail!(
+                "conflicting credentials ({})",
+                DenialReason::CredentialInvalid
+            );
+        }
+
+        // Precedence when identities agree: mTLS → JWT → shared secret.
+        let (principal, proof) = candidates.into_iter().next().unwrap();
+        ensure_active(&principal)?;
+        Ok((principal, proof))
     }
 
     pub async fn authenticate_and_authorize(
@@ -125,4 +205,15 @@ impl IdentityAuth {
         }
         Ok((principal, evidence, decision))
     }
+}
+
+fn ensure_active(principal: &Principal) -> Result<()> {
+    if !principal.is_active() {
+        bail!(
+            "principal {} disabled ({})",
+            principal.agent_id,
+            DenialReason::PrincipalDisabled
+        );
+    }
+    Ok(())
 }

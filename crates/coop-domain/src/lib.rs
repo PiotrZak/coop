@@ -14,8 +14,9 @@ pub mod trust;
 
 pub use a2a::*;
 pub use authz::{
-    AuthenticationEvidence, AuthorizationDecision, AuthorizationRequest, DenialReason,
+    AuthenticationEvidence, AuthorizationDecision, AuthorizationRequest, AuthorizationVersion,
+    DenialReason,
 };
-pub use fleet::{Fleet, FleetAgent, FleetRole, FleetStatus};
+pub use fleet::{Fleet, FleetAgent, FleetRole, FleetStatus, MemberStatus};
 pub use rbac::*;
 pub use trust::{assurance_relax_enabled, AssuranceLevel, IdentityProof, TrustScore};
