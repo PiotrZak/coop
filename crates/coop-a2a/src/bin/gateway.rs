@@ -171,7 +171,7 @@ mod tests {
 
     #[tokio::test]
     async fn connect_rejects_operator_shared_secret() {
-        // Operator + SharedSecret → Medium trust < High required for agent:register.
+        // Operator lacks agent:register permission (assurance is independent of roles).
         let mut headers = HeaderMap::new();
         headers.insert("x-api-key", HeaderValue::from_static("agent-a-demo-key"));
         let body = ConnectRequest {
@@ -203,7 +203,7 @@ mod tests {
         });
         let state = state();
         let mut headers = HeaderMap::new();
-        // Service role → High trust + agent:register.
+        // Service role grants agent:register (assurance step-up is P2).
         headers.insert("x-api-key", HeaderValue::from_static("gateway-service-key"));
         let response = connect_agent(
             State(state.clone()),

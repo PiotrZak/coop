@@ -11,11 +11,13 @@ impl AuthStore {
         let mut conn = self.manager();
         let key = keys::auth_principal(&principal.agent_id);
         let roles = serde_json::to_string(&principal.roles)?;
+        let fleet_ids = serde_json::to_string(&principal.fleet_ids)?;
         let now = now_millis();
         redis::pipe()
             .hset(&key, "agent_id", &principal.agent_id)
             .hset(&key, "tenant_id", &principal.tenant_id)
             .hset(&key, "roles_json", roles)
+            .hset(&key, "fleet_ids_json", fleet_ids)
             .hset(&key, "status", status)
             .hset(&key, "created_at", &now)
             .sadd(keys::auth_index_principals(), &principal.agent_id)
@@ -73,9 +75,15 @@ pub(super) fn principal_from_hash(
         .cloned()
         .unwrap_or_else(|| "[]".into());
     let roles: Vec<Role> = serde_json::from_str(&roles_raw).context("roles_json")?;
+    let fleet_ids: Vec<String> = map
+        .get("fleet_ids_json")
+        .map(|raw| serde_json::from_str(raw).context("fleet_ids_json"))
+        .transpose()?
+        .unwrap_or_default();
     Ok(Principal {
         agent_id,
         tenant_id,
         roles,
+        fleet_ids,
     })
 }

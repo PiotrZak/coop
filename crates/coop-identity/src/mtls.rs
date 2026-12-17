@@ -28,6 +28,7 @@ impl MtlsDirectory {
             agent_id: "agent-a".into(),
             tenant_id: "tenant-a".into(),
             roles: vec![Role::Operator],
+            fleet_ids: vec![],
         };
         vec![
             ("agent-a.agents.local".into(), p.clone()),

@@ -51,7 +51,7 @@ pub async fn connect_agent(
     headers: HeaderMap,
     Json(body): Json<ConnectRequest>,
 ) -> impl IntoResponse {
-    // Identity BC: agent:register requires TrustScore ≥ High (Admin/Service key, or OIDC/mTLS).
+    // Identity BC: agent:register permission (Service/Admin). Assurance step-up is P2.
     let (principal, trust, proof) = match s
         .auth
         .authenticate_and_authorize(&headers, Scope::AgentRegister)

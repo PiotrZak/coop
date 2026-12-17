@@ -6,8 +6,9 @@
 
 Gateway boots with **empty** backends (optional in-hub sequencer only). Register Lindle then MAS via Identity-gated `POST /agents/connect`.
 
-**Connect AuthZ:** skill `agent.register` → scope `agent:register` → **TrustScore ≥ High**.  
-Use `gateway-service-key` (Service), Admin, or OIDC/mTLS — **not** Operator shared-secret (`agent-a-demo-key` is Medium).
+**Connect AuthZ:** skill `agent.register` → scope `agent:register` (Service/Admin permission).  
+Use `gateway-service-key` (Service, scoped to `procurement`) or Admin — **not** Operator (`agent-a-demo-key`).  
+Assurance is proof-only (SharedSecret→Low); step-up to High for admin ops is P2 ([PLAN_AUTH_TRUST](./PLAN_AUTH_TRUST.md)).
 
 ```bash
 # 1) Lindle first
@@ -31,7 +32,7 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
 
 Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.
 
-Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) still works for skills that need Medium trust.
+Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — permission gates skills; co-membership gates fleet.
 
 ---
 
@@ -42,7 +43,7 @@ Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) still 
 | `COOP_REDIS_URL` or `REDIS_URL` | unset | Redis — local `redis://127.0.0.1:6379/0` or Cloud `rediss://…` |
 | `COOP_SECRETS_KEK` | unset | Encrypt outbound agent secrets in Redis (needed when connecting agents with secrets) |
 | `COOP_REQUIRE_REDIS` | off | `1` in production — refuse in-memory demo fallback |
-| `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN (raises trust for connect) |
+| `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN (raises **assurance**, not permissions) |
 
 Empty Redis seeds **demo Identity principals only** — never agents/fleets from env.
 

@@ -134,6 +134,7 @@ impl JwtAuth {
                 agent_id: claims.sub,
                 tenant_id,
                 roles,
+                fleet_ids: vec![],
             },
             proof,
         ))

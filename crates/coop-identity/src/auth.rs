@@ -5,7 +5,10 @@ use crate::jwt::{is_jwt_bearer, JwtAuth};
 use crate::lookup::{MtlsLookup, SharedSecretLookup};
 use crate::mtls::MtlsDirectory;
 use anyhow::{anyhow, Result};
-use coop_domain::{IdentityProof, Principal, Scope, TrustScore};
+use coop_domain::{
+    AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, IdentityProof, Principal,
+    Scope,
+};
 use http::HeaderMap;
 use std::sync::Arc;
 
@@ -96,9 +99,31 @@ impl IdentityAuth {
         &self,
         headers: &HeaderMap,
         scope: Scope,
-    ) -> Result<(Principal, TrustScore, IdentityProof)> {
+    ) -> Result<(Principal, AssuranceLevel, IdentityProof)> {
         let (principal, proof) = self.authenticate(headers).await?;
-        let trust = principal.authorize_with_trust(scope, proof)?;
-        Ok((principal, trust, proof))
+        let assurance = principal.authorize_with_assurance(scope, proof)?;
+        Ok((principal, assurance, proof))
+    }
+
+    /// AuthN + scope AuthZ as a shared [`AuthorizationDecision`].
+    pub async fn authorize_decision(
+        &self,
+        headers: &HeaderMap,
+        scope: Scope,
+    ) -> Result<(Principal, AuthenticationEvidence, AuthorizationDecision)> {
+        let (principal, proof) = self.authenticate(headers).await?;
+        let evidence = AuthenticationEvidence::from_proof(proof);
+        let decision = principal.decide_scope(scope, proof);
+        if !decision.allowed {
+            let reason = decision
+                .reason
+                .map(|r| r.to_string())
+                .unwrap_or_else(|| "denied".into());
+            anyhow::bail!(
+                "principal {} denied `{scope}`: {reason}",
+                principal.agent_id
+            );
+        }
+        Ok((principal, evidence, decision))
     }
 }

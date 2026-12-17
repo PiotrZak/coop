@@ -46,23 +46,24 @@ flowchart TB
 
 ## 1. Identity
 
-**Question:** Who is calling, and how much do we trust them?
+**Question:** Who is calling, how strongly they proved it, and what permissions they hold?
 
 | | |
 |--|--|
-| **Owns** | `Principal`, `Role`, `Scope`, `TrustScore`, `IdentityProof`, AuthN (API key / OIDC / mTLS) |
+| **Owns** | `Principal`, `Role`, `Scope`, `AssuranceLevel`, `IdentityProof`, AuthN (API key / OIDC / mTLS), shared AuthZ contract |
 | **Does not own** | Fleet membership AuthZ, skill→scope mapping, skill catalogs, Temporal lifecycle, deal data, backend URLs |
-| **Ubiquitous language** | principal, agent_id, tenant_id, role, scope, trust band, proof |
+| **Ubiquitous language** | principal, agent_id, tenant_id, role, scope, assurance, proof, fleet_ids (scoped grant) |
 | **Crate homes** | `coop-domain` (types) · `coop-identity` (AuthN) · `coop-store` auth layer (`coop:auth:*`) |
 
-### Trust
+### Assurance vs authority
 
 | Input | Effect |
 |-------|--------|
-| **Role floor** | Reader→Low · Contributor/Operator→Medium · Admin/Service→High |
-| **IdentityProof** | SharedSecret = floor · OIDC/OAuth2 ≥ Medium · mTLS = High |
-| **Skill gate** | `authorize_with_trust` requires `trust ≥ scope.min_trust()` |
-| **Connect** | skill `agent.register` → `agent:register` → **High** (Service/Admin key, or Operator+OIDC/mTLS) |
+| **Assurance** | From proof only: SharedSecret→Low · OIDC/OAuth2→Medium · mTLS→High. Roles never raise assurance. |
+| **Authority** | Roles → permissions (`Scope`). Proof never raises permissions. |
+| **Skill gate** | `authorize_with_assurance` = has permission ∧ assurance ≥ min (min step-up is P2) |
+| **Connect** | skill `agent.register` → `agent:register` permission (Service/Admin). Not Operator. |
+| **Fleet scope** | Service/Admin may list `fleet_ids` for explicit grants — **no** blanket all-fleets bypass |
 
 Fleet membership is **not** assurance and **not** a role grant (Routing AuthZ). Security contract: [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (Identity · Assurance · Authorization) + [PLAN_FLEETS.md](./PLAN_FLEETS.md).
 

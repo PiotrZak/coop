@@ -30,6 +30,7 @@ impl ApiKeyDirectory {
                     agent_id: "agent-a".into(),
                     tenant_id: "tenant-a".into(),
                     roles: vec![Role::Operator],
+                    fleet_ids: vec![],
                 },
             ),
             (
@@ -38,6 +39,7 @@ impl ApiKeyDirectory {
                     agent_id: "agent-b".into(),
                     tenant_id: "tenant-b".into(),
                     roles: vec![Role::Operator],
+                    fleet_ids: vec![],
                 },
             ),
             (
@@ -46,6 +48,7 @@ impl ApiKeyDirectory {
                     agent_id: "reader".into(),
                     tenant_id: "shared".into(),
                     roles: vec![Role::Reader],
+                    fleet_ids: vec![],
                 },
             ),
             (
@@ -54,6 +57,8 @@ impl ApiKeyDirectory {
                     agent_id: "coop-gateway".into(),
                     tenant_id: "shared".into(),
                     roles: vec![Role::Service],
+                    // Explicit scoped grant — not blanket all-fleets (PLAN_AUTH_TRUST).
+                    fleet_ids: vec!["procurement".into()],
                 },
             ),
         ]

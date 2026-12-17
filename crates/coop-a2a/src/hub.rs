@@ -1,11 +1,11 @@
-//! Routing BC — AuthN → membership → skill AuthZ → dispatch.
+//! Routing BC — AuthN → skill AuthZ → membership → dispatch.
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use coop_domain::{Fleet, IdentityProof, Principal, Role, TrustScore};
+use coop_domain::{AssuranceLevel, DenialReason, Fleet, IdentityProof, Principal};
 use coop_identity::IdentityAuth;
 use std::sync::{Arc, RwLock};
 
@@ -13,7 +13,8 @@ use std::sync::{Arc, RwLock};
 #[derive(Debug, Clone)]
 pub struct AuthContext {
     pub principal: Principal,
-    pub trust: TrustScore,
+    /// Assurance band (proof only). Wire alias remains `trust` / `coop_trust.band`.
+    pub trust: AssuranceLevel,
     pub proof: IdentityProof,
 }
 
@@ -162,39 +163,40 @@ impl HubService {
         })
     }
 
-    /// Operator must share a fleet with the target. Service/Admin bypass (Temporal / ops).
-    /// Empty fleet list = open (local demos without roster).
+    /// Operator must share a fleet with the target.
+    /// Scoped Service/Admin may reach targets only in fleets listed on `principal.fleet_ids`
+    /// (no blanket role bypass — PLAN_AUTH_TRUST).
+    /// Empty fleet list = open (local demos without roster; fail-closed is Auth Inc 3).
     fn ensure_fleet_membership(
         &self,
         principal: &Principal,
         target_id: &str,
     ) -> Result<(), HubError> {
-        if principal
-            .roles
-            .iter()
-            .any(|r| matches!(r, Role::Service | Role::Admin))
-        {
-            return Ok(());
-        }
         let fleets = self.fleets.read().expect("fleets");
         if fleets.is_empty() {
             return Ok(());
         }
         let caller = principal.agent_id.as_str();
-        let ok = fleets
+        let co_member = fleets
             .iter()
             .any(|f| f.contains(caller) && f.contains(target_id));
-        if ok {
-            Ok(())
-        } else {
-            Err(HubError::Auth {
-                status: StatusCode::FORBIDDEN,
-                code: -32003,
-                message: format!(
-                    "403 Forbidden: `{caller}` and `{target_id}` are not co-members of any fleet"
-                ),
-            })
+        if co_member {
+            return Ok(());
         }
+        let scoped = fleets.iter().any(|f| {
+            principal.has_fleet_scope(&f.id) && f.contains(target_id)
+        });
+        if scoped {
+            return Ok(());
+        }
+        Err(HubError::Auth {
+            status: StatusCode::FORBIDDEN,
+            code: -32003,
+            message: format!(
+                "403 Forbidden: `{caller}` and `{target_id}` are not co-members of any fleet ({})",
+                DenialReason::NotFleetMember
+            ),
+        })
     }
 
     fn resolve_agent(
@@ -255,6 +257,7 @@ fn attach_trust(resp: &mut JsonRpcResponse, auth: &AuthContext, target_agent: &s
         "coop_trust".into(),
         serde_json::json!({
             "band": auth.trust.as_str(),
+            "assurance": auth.trust.as_str(),
             "proof": auth.proof.as_str(),
             "agent_id": auth.principal.agent_id,
             "tenant_id": auth.principal.tenant_id,
@@ -270,7 +273,7 @@ fn upstream_err(e: impl Into<anyhow::Error>) -> HubError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coop_domain::FleetAgent;
+    use coop_domain::{FleetAgent, Role};
     use serde_json::json;
 
     #[test]
@@ -312,23 +315,55 @@ mod tests {
             agent_id: "agent-a".into(),
             tenant_id: "tenant-a".into(),
             roles: vec![Role::Operator],
+            fleet_ids: vec![],
         };
         assert!(hub.ensure_fleet_membership(&p, "agents-http").is_ok());
         assert!(hub.ensure_fleet_membership(&p, "mas").is_err());
     }
 
     #[test]
-    fn service_bypasses_membership() {
+    fn scoped_service_allows_target_in_granted_fleet() {
         let hub = test_hub(vec![Fleet {
-            id: "ProcureIQ".into(),
+            id: "procurement".into(),
             agents: vec![FleetAgent::system("agents-http")],
         }]);
         let p = Principal {
             agent_id: "temporal-worker".into(),
             tenant_id: "shared".into(),
             roles: vec![Role::Service],
+            fleet_ids: vec!["procurement".into()],
         };
         assert!(hub.ensure_fleet_membership(&p, "agents-http").is_ok());
+    }
+
+    #[test]
+    fn service_without_fleet_scope_denied() {
+        let hub = test_hub(vec![Fleet {
+            id: "procurement".into(),
+            agents: vec![FleetAgent::system("agents-http")],
+        }]);
+        let p = Principal {
+            agent_id: "temporal-worker".into(),
+            tenant_id: "shared".into(),
+            roles: vec![Role::Service],
+            fleet_ids: vec![],
+        };
+        assert!(hub.ensure_fleet_membership(&p, "agents-http").is_err());
+    }
+
+    #[test]
+    fn service_scope_does_not_cover_other_fleet() {
+        let hub = test_hub(vec![Fleet {
+            id: "other".into(),
+            agents: vec![FleetAgent::system("agents-http")],
+        }]);
+        let p = Principal {
+            agent_id: "coop-gateway".into(),
+            tenant_id: "shared".into(),
+            roles: vec![Role::Service],
+            fleet_ids: vec!["procurement".into()],
+        };
+        assert!(hub.ensure_fleet_membership(&p, "agents-http").is_err());
     }
 
     #[test]
@@ -339,13 +374,15 @@ mod tests {
                 agent_id: "agent-a".into(),
                 tenant_id: "tenant-a".into(),
                 roles: vec![Role::Operator],
+                fleet_ids: vec![],
             },
-            trust: TrustScore::Medium,
+            trust: AssuranceLevel::Low,
             proof: IdentityProof::SharedSecret,
         };
         attach_trust(&mut resp, &auth, "mcp");
         let trust = resp.result.as_ref().unwrap()["coop_trust"].clone();
         assert_eq!(trust["agent_id"], "agent-a");
         assert_eq!(trust["target_agent"], "mcp");
+        assert_eq!(trust["band"], "low");
     }
 }

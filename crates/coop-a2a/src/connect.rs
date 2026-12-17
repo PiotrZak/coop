@@ -1,5 +1,5 @@
 //! Runtime upstream registration (`POST /agents/connect`) — Registry BC.
-//! Authorized via Identity (`agent.register` + TrustScore ≥ High).
+//! Authorized via Identity (`agent.register` permission; assurance step-up is P2).
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::card::McpBinding;

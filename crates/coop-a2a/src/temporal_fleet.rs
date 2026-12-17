@@ -137,7 +137,7 @@ pub async fn fleet_start(
     Path(fleet_id): Path<String>,
     Json(body): Json<FleetStartBody>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_auth(&s, &headers).await {
+    if let Err(resp) = require_scope(&s, &headers, coop_domain::Scope::FleetRunStart).await {
         return *resp;
     }
     let client = match s.client().await {
@@ -253,7 +253,7 @@ pub async fn fleet_signal(
     Path((fleet_id, workflow_id)): Path<(String, String)>,
     Json(body): Json<FleetSignalBody>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_auth(&s, &headers).await {
+    if let Err(resp) = require_scope(&s, &headers, coop_domain::Scope::FleetRunSignal).await {
         return *resp;
     }
     let _ = fleet_id;
@@ -378,7 +378,7 @@ pub async fn fleet_status(
     headers: HeaderMap,
     Path((fleet_id, workflow_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_auth(&s, &headers).await {
+    if let Err(resp) = require_scope(&s, &headers, coop_domain::Scope::FleetRunRead).await {
         return *resp;
     }
     let _ = fleet_id;
@@ -440,20 +440,22 @@ pub async fn fleet_status(
     }
 }
 
-async fn require_auth(
+async fn require_scope(
     s: &TemporalFleetState,
     headers: &HeaderMap,
+    scope: coop_domain::Scope,
 ) -> Result<(), Box<axum::response::Response>> {
-    match s.auth.authenticate(headers).await {
+    match s.auth.authenticate_and_authorize(headers, scope).await {
         Ok(_) => Ok(()),
         Err(e) => {
             let msg = e.to_string();
+            let status = if msg.contains("lacks") || msg.contains("assurance") {
+                axum::http::StatusCode::FORBIDDEN
+            } else {
+                axum::http::StatusCode::UNAUTHORIZED
+            };
             Err(Box::new(
-                (
-                    axum::http::StatusCode::UNAUTHORIZED,
-                    Json(json!({ "error": msg })),
-                )
-                    .into_response(),
+                (status, Json(json!({ "error": msg }))).into_response(),
             ))
         }
     }
