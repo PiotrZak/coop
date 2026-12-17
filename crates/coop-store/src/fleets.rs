@@ -3,7 +3,7 @@
 use crate::connectivity::RedisConn;
 use crate::keys;
 use anyhow::{anyhow, Context, Result};
-use coop_domain::{Fleet, FleetAgent, FleetRole};
+use coop_domain::{Fleet, FleetAgent, FleetRole, FleetStatus};
 use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 
@@ -35,6 +35,8 @@ impl FleetStore {
 
         redis::pipe()
             .hset(&key, "id", &fleet.id)
+            .hset(&key, "status", fleet.status.as_str())
+            .hset(&key, "revision", fleet.revision.to_string())
             .hset(&key, "created_at", &created)
             .sadd(keys::index_fleets(), &fleet.id)
             .query_async::<()>(&mut conn)
@@ -82,8 +84,19 @@ impl FleetStore {
             .get("id")
             .cloned()
             .ok_or_else(|| anyhow!("fleet missing id"))?;
+        let status = match map.get("status").map(|s| s.as_str()).unwrap_or("active") {
+            "suspended" => FleetStatus::Suspended,
+            "archived" => FleetStatus::Archived,
+            _ => FleetStatus::Active,
+        };
+        let revision = map
+            .get("revision")
+            .and_then(|r| r.parse().ok())
+            .unwrap_or(1);
         Ok(Some(Fleet {
             id: fleet_id,
+            status,
+            revision,
             agents,
         }))
     }

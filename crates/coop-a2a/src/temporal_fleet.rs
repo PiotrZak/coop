@@ -1,5 +1,7 @@
 //! Fleet Temporal control — start / signal / status (PLAN_ONBOARDING T5 MVP).
 
+use crate::auth_audit::audit_decision;
+use crate::hub::HubService;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
@@ -19,15 +21,17 @@ use temporalio_client::{
 #[derive(Clone)]
 pub struct TemporalFleetState {
     pub auth: std::sync::Arc<IdentityAuth>,
+    pub hub: HubService,
     pub temporal_address: String,
     pub temporal_namespace: String,
     pub task_queue: String,
 }
 
 impl TemporalFleetState {
-    pub fn from_env(auth: std::sync::Arc<IdentityAuth>) -> Self {
+    pub fn from_env(auth: std::sync::Arc<IdentityAuth>, hub: HubService) -> Self {
         Self {
             auth,
+            hub,
             temporal_address: std::env::var("TEMPORAL_ADDRESS")
                 .unwrap_or_else(|_| "localhost:7233".into()),
             temporal_namespace: std::env::var("TEMPORAL_NAMESPACE")
@@ -137,7 +141,9 @@ pub async fn fleet_start(
     Path(fleet_id): Path<String>,
     Json(body): Json<FleetStartBody>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_scope(&s, &headers, coop_domain::Scope::FleetRunStart).await {
+    if let Err(resp) =
+        require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunStart).await
+    {
         return *resp;
     }
     let client = match s.client().await {
@@ -253,10 +259,11 @@ pub async fn fleet_signal(
     Path((fleet_id, workflow_id)): Path<(String, String)>,
     Json(body): Json<FleetSignalBody>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_scope(&s, &headers, coop_domain::Scope::FleetRunSignal).await {
+    if let Err(resp) =
+        require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunSignal).await
+    {
         return *resp;
     }
-    let _ = fleet_id;
     let client = match s.client().await {
         Ok(c) => c,
         Err(e) => {
@@ -378,10 +385,11 @@ pub async fn fleet_status(
     headers: HeaderMap,
     Path((fleet_id, workflow_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_scope(&s, &headers, coop_domain::Scope::FleetRunRead).await {
+    if let Err(resp) =
+        require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunRead).await
+    {
         return *resp;
     }
-    let _ = fleet_id;
     let client = match s.client().await {
         Ok(c) => c,
         Err(e) => {
@@ -440,22 +448,42 @@ pub async fn fleet_status(
     }
 }
 
-async fn require_scope(
+async fn require_fleet_op(
     s: &TemporalFleetState,
     headers: &HeaderMap,
+    fleet_id: &str,
     scope: coop_domain::Scope,
 ) -> Result<(), Box<axum::response::Response>> {
-    match s.auth.authenticate_and_authorize(headers, scope).await {
-        Ok(_) => Ok(()),
+    let (principal, assurance, _proof) =
+        match s.auth.authenticate_and_authorize(headers, scope).await {
+            Ok(v) => v,
+            Err(e) => {
+                let msg = e.to_string();
+                let status =
+                    if msg.contains("lacks") || msg.contains("assurance") || msg.contains("denied")
+                    {
+                        axum::http::StatusCode::FORBIDDEN
+                    } else {
+                        axum::http::StatusCode::UNAUTHORIZED
+                    };
+                return Err(Box::new(
+                    (status, Json(json!({ "error": msg }))).into_response(),
+                ));
+            }
+        };
+    match s.hub.check_fleet_member(&principal, fleet_id, assurance) {
+        Ok(decision) => {
+            audit_decision("fleet.run", &decision);
+            Ok(())
+        }
         Err(e) => {
             let msg = e.to_string();
-            let status = if msg.contains("lacks") || msg.contains("assurance") {
-                axum::http::StatusCode::FORBIDDEN
-            } else {
-                axum::http::StatusCode::UNAUTHORIZED
-            };
             Err(Box::new(
-                (status, Json(json!({ "error": msg }))).into_response(),
+                (
+                    axum::http::StatusCode::FORBIDDEN,
+                    Json(json!({ "error": msg })),
+                )
+                    .into_response(),
             ))
         }
     }

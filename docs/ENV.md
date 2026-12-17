@@ -44,6 +44,8 @@ Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — pe
 | `COOP_SECRETS_KEK` | unset | Encrypt outbound agent secrets in Redis (needed when connecting agents with secrets) |
 | `COOP_REQUIRE_REDIS` | off | `1` in production — refuse in-memory demo fallback |
 | `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN (raises **assurance**, not permissions) |
+| `COOP_DEV_ASSURANCE_RELAX` | off | `1` local only — SharedSecret Service/Admin may satisfy High mins (connect) |
+| `COOP_DEV_OPEN_FLEETS` | off | `1` local only — allow A2A when no fleets loaded (otherwise fail closed) |
 
 Empty Redis seeds **demo Identity principals only** — never agents/fleets from env.
 

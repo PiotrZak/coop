@@ -63,7 +63,7 @@ async fn main() -> Result<()> {
         connect_lock: Arc::new(tokio::sync::Mutex::new(())),
     };
 
-    let temporal = TemporalFleetState::from_env(state.auth.clone());
+    let temporal = TemporalFleetState::from_env(state.auth.clone(), state.hub.clone());
     let temporal_routes = Router::new()
         .route("/fleets/{id}/runs", post(temporal_fleet::fleet_start))
         .route(
@@ -191,6 +191,8 @@ mod tests {
 
     #[tokio::test]
     async fn connect_updates_runtime_fleet() {
+        // Local/demo: SharedSecret Service may satisfy High min assurance.
+        std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -203,18 +205,18 @@ mod tests {
         });
         let state = state();
         let mut headers = HeaderMap::new();
-        // Service role grants agent:register (assurance step-up is P2).
+        // Service role + fleet scope + (dev) assurance relax for agent:register.
         headers.insert("x-api-key", HeaderValue::from_static("gateway-service-key"));
         let response = connect_agent(
             State(state.clone()),
-            headers,
+            headers.clone(),
             Json(ConnectRequest {
                 id: Some("example".into()),
                 base_url: format!("http://{addr}"),
                 auth_secret: "test".into(),
                 kind: None,
                 skills: None,
-                fleet_id: Some("example-fleet".into()),
+                fleet_id: Some("procurement".into()),
                 for_agent: None,
             }),
         )
@@ -222,9 +224,13 @@ mod tests {
         .into_response();
         assert_eq!(response.status(), StatusCode::OK);
         assert!(state.hub.agents().ids().contains(&"example".to_string()));
-        let response = get_fleet(State(state), axum::extract::Path("example-fleet".into()))
-            .await
-            .into_response();
+        let response = get_fleet(
+            State(state),
+            headers,
+            axum::extract::Path("procurement".into()),
+        )
+        .await
+        .into_response();
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let fleet: Fleet = serde_json::from_slice(&body).unwrap();

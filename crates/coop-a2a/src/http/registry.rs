@@ -1,6 +1,7 @@
 //! Registry HTTP — Agent Card, fleets, connect.
 
 use super::AppState;
+use crate::auth_audit::audit_decision;
 use crate::connect::{self, ConnectRequest};
 use crate::models::auth_failure;
 use crate::registry_http::build_card;
@@ -15,35 +16,103 @@ pub async fn agent_card(State(s): State<AppState>) -> impl IntoResponse {
     Json(build_card(&s.public_url, s.hub.agents(), &s.auth, &mcp))
 }
 
-pub async fn list_fleets(State(s): State<AppState>) -> impl IntoResponse {
-    if let Some(store) = &s.store {
+pub async fn list_fleets(State(s): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    let (principal, evidence, decision) =
+        match s.auth.authorize_decision(&headers, Scope::FleetRead).await {
+            Ok(v) => v,
+            Err(e) => {
+                let msg = e.to_string();
+                let (status, _) = auth_failure(&msg);
+                return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+            }
+        };
+    audit_decision("fleet.list", &decision);
+
+    let fleets = if let Some(store) = &s.store {
         match store.fleets().list_fleets().await {
-            Ok(fleets) => return Json(serde_json::json!({ "fleets": fleets })),
-            Err(e) => tracing::warn!(error = %e, "Redis fleet list failed; using memory"),
+            Ok(fleets) => fleets,
+            Err(e) => {
+                tracing::warn!(error = %e, "Redis fleet list failed; using memory");
+                s.fleets.read().expect("fleets").clone()
+            }
         }
-    }
-    Json(serde_json::json!({ "fleets": s.fleets.read().expect("fleets").clone() }))
+    } else {
+        s.fleets.read().expect("fleets").clone()
+    };
+
+    let visible: Vec<_> = fleets
+        .into_iter()
+        .filter(|f| {
+            principal.has_fleet_scope(&f.id)
+                || principal.mapped_agent_id().is_some_and(|id| f.contains(id))
+        })
+        .collect();
+
+    let _ = evidence;
+    Json(serde_json::json!({ "fleets": visible })).into_response()
 }
 
 pub async fn get_fleet(
     State(s): State<AppState>,
+    headers: HeaderMap,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> impl IntoResponse {
-    if let Some(store) = &s.store {
+    let (principal, evidence, decision) =
+        match s.auth.authorize_decision(&headers, Scope::FleetRead).await {
+            Ok(v) => v,
+            Err(e) => {
+                let msg = e.to_string();
+                let (status, _) = auth_failure(&msg);
+                return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+            }
+        };
+    audit_decision("fleet.get", &decision);
+    let _ = evidence;
+
+    let fleet = if let Some(store) = &s.store {
         match store.fleets().get_fleet(&id).await {
-            Ok(Some(f)) => return Json(serde_json::json!(f)).into_response(),
-            Ok(None) => {}
-            Err(e) => tracing::warn!(error = %e, "Redis get fleet failed; using memory"),
+            Ok(Some(f)) => Some(f),
+            Ok(None) => None,
+            Err(e) => {
+                tracing::warn!(error = %e, "Redis get fleet failed; using memory");
+                s.fleets
+                    .read()
+                    .expect("fleets")
+                    .iter()
+                    .find(|f| f.id == id)
+                    .cloned()
+            }
         }
-    }
-    match s.fleets.read().expect("fleets").iter().find(|f| f.id == id) {
-        Some(f) => Json(serde_json::json!(f)).into_response(),
-        None => (
-            axum::http::StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": format!("unknown fleet `{id}`") })),
+    } else {
+        s.fleets
+            .read()
+            .expect("fleets")
+            .iter()
+            .find(|f| f.id == id)
+            .cloned()
+    };
+
+    let Some(fleet) = fleet else {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "fleet_not_found" })),
         )
-            .into_response(),
+            .into_response();
+    };
+
+    let allowed = principal.has_fleet_scope(&fleet.id)
+        || principal
+            .mapped_agent_id()
+            .is_some_and(|aid| fleet.contains(aid));
+    if !allowed {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "not_fleet_member" })),
+        )
+            .into_response();
     }
+
+    Json(serde_json::json!(fleet)).into_response()
 }
 
 pub async fn connect_agent(
@@ -51,19 +120,22 @@ pub async fn connect_agent(
     headers: HeaderMap,
     Json(body): Json<ConnectRequest>,
 ) -> impl IntoResponse {
-    // Identity BC: agent:register permission (Service/Admin). Assurance step-up is P2.
-    let (principal, trust, proof) = match s
+    // Identity BC: agent:register permission + High assurance (or COOP_DEV_ASSURANCE_RELAX).
+    let (principal, evidence, decision) = match s
         .auth
-        .authenticate_and_authorize(&headers, Scope::AgentRegister)
+        .authorize_decision(&headers, Scope::AgentRegister)
         .await
     {
-        Ok(p) => p,
+        Ok(v) => v,
         Err(e) => {
             let msg = e.to_string();
             let (status, _) = auth_failure(&msg);
             return (status, Json(serde_json::json!({ "error": msg }))).into_response();
         }
     };
+    audit_decision("agent.connect", &decision);
+    let trust = evidence.assurance;
+    let proof = evidence.method;
 
     match connect::prepare(body).await {
         Ok(prepared) => {
@@ -120,6 +192,7 @@ pub async fn connect_agent(
                 "mcp": c.mcp,
                 "coop_trust": {
                     "band": trust.as_str(),
+                    "assurance": trust.as_str(),
                     "proof": proof.as_str(),
                     "agent_id": principal.agent_id,
                 },

@@ -47,6 +47,8 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: procurement
+      # Local AuthZ: SharedSecret Service may satisfy High mins; empty fleets stay fail-closed.
+      COOP_DEV_ASSURANCE_RELAX: ${COOP_DEV_ASSURANCE_RELAX:-1}
     depends_on:
       agents-stub:
         condition: service_started

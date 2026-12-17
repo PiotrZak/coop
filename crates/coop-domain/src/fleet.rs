@@ -62,19 +62,63 @@ impl FleetAgent {
     }
 }
 
+/// Fleet lifecycle (PLAN_FLEETS / PLAN_AUTH_TRUST).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FleetStatus {
+    #[default]
+    Active,
+    Suspended,
+    Archived,
+}
+
+impl FleetStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Suspended => "suspended",
+            Self::Archived => "archived",
+        }
+    }
+
+    pub fn allows_ops(self) -> bool {
+        matches!(self, Self::Active)
+    }
+}
+
 /// Named set of agents for a collaboration / trust boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fleet {
     pub id: String,
+    #[serde(default)]
+    pub status: FleetStatus,
+    /// Monotonic revision for AuthZ freshness (PLAN_AUTH_TRUST Inc 3).
+    #[serde(default = "default_revision")]
+    pub revision: u64,
     pub agents: Vec<FleetAgent>,
+}
+
+fn default_revision() -> u64 {
+    1
 }
 
 impl Fleet {
     pub fn new(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
+            status: FleetStatus::Active,
+            revision: 1,
             agents: Vec::new(),
         }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.status.allows_ops()
+    }
+
+    /// Empty roster cannot authorize membership (fail closed).
+    pub fn is_empty_roster(&self) -> bool {
+        self.agents.is_empty()
     }
 
     /// All roster members (systems-only model).
@@ -104,6 +148,7 @@ impl Fleet {
         let id = id.into();
         if self.get(&id).is_none() {
             self.agents.push(FleetAgent::system(id));
+            self.revision = self.revision.saturating_add(1);
         }
     }
 
@@ -128,6 +173,8 @@ mod tests {
     fn systems_only_roster() {
         let f = Fleet {
             id: "ProcureIQ".into(),
+            status: FleetStatus::Active,
+            revision: 1,
             agents: vec![
                 FleetAgent::agent("agent-a", "tenant-a"),
                 FleetAgent::agent("agent-b", "tenant-b"),

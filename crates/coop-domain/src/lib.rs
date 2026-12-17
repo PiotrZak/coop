@@ -16,6 +16,6 @@ pub use a2a::*;
 pub use authz::{
     AuthenticationEvidence, AuthorizationDecision, AuthorizationRequest, DenialReason,
 };
-pub use fleet::{Fleet, FleetAgent, FleetRole};
+pub use fleet::{Fleet, FleetAgent, FleetRole, FleetStatus};
 pub use rbac::*;
-pub use trust::{AssuranceLevel, IdentityProof, TrustScore};
+pub use trust::{assurance_relax_enabled, AssuranceLevel, IdentityProof, TrustScore};

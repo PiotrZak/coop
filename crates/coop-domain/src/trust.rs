@@ -72,17 +72,38 @@ impl std::fmt::Display for IdentityProof {
 impl Scope {
     /// Minimum assurance required for this permission (independent of roles).
     ///
-    /// Inc 1–2: all scopes Low so shared-secret demos keep working; permission (not role×proof)
-    /// is the gate. P2 step-up will raise Admin/fleet-manage mins to High (OIDC/mTLS).
+    /// Admin / fleet-manage ops require High (OIDC/mTLS). Local demos may set
+    /// `COOP_DEV_ASSURANCE_RELAX=1` so SharedSecret Service/Admin still passes.
     pub fn min_assurance(self) -> AssuranceLevel {
-        let _ = self;
-        AssuranceLevel::Low
+        match self {
+            Self::AgentRegister
+            | Self::AgentDelete
+            | Self::PolicyWrite
+            | Self::FleetCreate
+            | Self::FleetManage
+            | Self::FleetMemberManage => AssuranceLevel::High,
+            _ => AssuranceLevel::Low,
+        }
     }
 
     /// Deprecated name — use [`Scope::min_assurance`].
     pub fn min_trust(self) -> AssuranceLevel {
         self.min_assurance()
     }
+}
+
+/// When `COOP_DEV_ASSURANCE_RELAX=1`, SharedSecret Service/Admin may satisfy High mins (local only).
+pub fn assurance_relax_enabled() -> bool {
+    matches!(
+        std::env::var("COOP_DEV_ASSURANCE_RELAX")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
 }
 
 impl Principal {
@@ -104,7 +125,6 @@ impl Principal {
         proof: IdentityProof,
     ) -> anyhow::Result<AssuranceLevel> {
         let assurance = self.assurance(proof);
-        let checked = vec![scope.as_str().to_string()];
         if self.authorize(scope).is_err() {
             anyhow::bail!(
                 "principal {} (roles {:?}) lacks `{scope}` ({})",
@@ -113,15 +133,17 @@ impl Principal {
                 DenialReason::PermissionDenied
             );
         }
-        if assurance < scope.min_assurance() {
-            anyhow::bail!(
-                "principal {} assurance {assurance} below {:?} for `{scope}` ({})",
-                self.agent_id,
-                scope.min_assurance(),
-                DenialReason::AssuranceInsufficient
-            );
+        let min = scope.min_assurance();
+        if assurance < min {
+            let relax = assurance_relax_enabled() && self.is_service_or_admin();
+            if !relax {
+                anyhow::bail!(
+                    "principal {} assurance {assurance} below {min:?} for `{scope}` ({})",
+                    self.agent_id,
+                    DenialReason::AssuranceInsufficient
+                );
+            }
         }
-        let _ = checked;
         Ok(assurance)
     }
 
@@ -148,14 +170,18 @@ impl Principal {
                 permissions_checked,
             );
         }
-        if assurance < scope.min_assurance() {
-            return AuthorizationDecision::deny(
-                self.agent_id.clone(),
-                agent_id,
-                assurance,
-                DenialReason::AssuranceInsufficient,
-                permissions_checked,
-            );
+        let min = scope.min_assurance();
+        if assurance < min {
+            let relax = assurance_relax_enabled() && self.is_service_or_admin();
+            if !relax {
+                return AuthorizationDecision::deny(
+                    self.agent_id.clone(),
+                    agent_id,
+                    assurance,
+                    DenialReason::AssuranceInsufficient,
+                    permissions_checked,
+                );
+            }
         }
         AuthorizationDecision::allow(
             self.agent_id.clone(),
@@ -208,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn service_with_permission_and_low_assurance_still_registers_until_step_up() {
+    fn shared_secret_service_denied_high_without_relax() {
         let service = Principal {
             agent_id: "gw".into(),
             tenant_id: "shared".into(),
@@ -219,8 +245,14 @@ mod tests {
             service.assurance(IdentityProof::SharedSecret),
             AssuranceLevel::Low
         );
-        assert!(service
+        // Without COOP_DEV_ASSURANCE_RELAX, High mins require mTLS/OIDC.
+        let err = service
             .authorize_with_assurance(Scope::AgentRegister, IdentityProof::SharedSecret)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("assurance_insufficient") || err.contains("below"));
+        assert!(service
+            .authorize_with_assurance(Scope::AgentRegister, IdentityProof::Mtls)
             .is_ok());
     }
 }
