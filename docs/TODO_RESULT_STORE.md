@@ -11,9 +11,9 @@ Today Redis holds **hub config** only (auth, agents, fleets). A2A/`message/send`
 
 Save every answered hop and Temporal artifact so clients can fetch by id, audit a run, and resume without re-calling upstreams.
 
-## Option A — Coop Redis keys (`coop-store`)
+## Option A — Coop Redis keys (`coop-store`) — **adopted in** [PLAN_REDIS.md](./PLAN_REDIS.md)
 
-Custom hashes/indexes under our existing Redis:
+Custom hashes/indexes under the hub Redis redesign:
 
 ```text
 coop:result:{task_id}                         HASH   skill, target_agent, agent_id, tenant_id,

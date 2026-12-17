@@ -4,7 +4,7 @@
 
 This is Coop’s **Redis-backed hub store** (auth, agents, fleets). It is **not** a product named “Iris,” and it is **not** [Redis Iris](https://redis.io/iris/). Optional Redis module ideas: [REDIS_IRIS.md](./REDIS_IRIS.md). Result persistence: [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md).
 
-**Target layout** (fleets edges, identity revision, scoped grants, audit): [PLAN_REDIS.md](./PLAN_REDIS.md) — companions [PLAN_FLEETS.md](./PLAN_FLEETS.md) · [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md). Below is the **as-built** overview until migration completes.
+**Target layout (full hub redesign):** [PLAN_REDIS.md](./PLAN_REDIS.md) — Identity, fleets edges, agents, results/runs, audit, indexes (`schema=2`). Companions [PLAN_FLEETS.md](./PLAN_FLEETS.md) · [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md). Below is the **as-built** overview until migration completes.
 
 **Prod:** set `COOP_REQUIRE_REDIS=1` (deploy.yml / compose / Cloud Run when Redis URL is configured).
 

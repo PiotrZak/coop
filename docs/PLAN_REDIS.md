@@ -1,371 +1,490 @@
 # PLAN — Redis hub structure
 
-**Status:** target key layout + migration (companion to fleets + auth)  
-**Companions:** [PLAN_FLEETS.md](./PLAN_FLEETS.md) · [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md)  
-**As-built:** [STORE.md](./STORE.md) · [RESEARCH_FLEETS.md](./RESEARCH_FLEETS.md) · `crates/coop-store`
+**Status:** adopted target layout (full hub redesign)  
+**Companions:** [PLAN_FLEETS.md](./PLAN_FLEETS.md) · [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) · [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md)  
+**As-built:** [STORE.md](./STORE.md) · `crates/coop-store`
 
-**Principle:** Redis holds **Identity directory** and **Registry projections**. It is never an independent AuthZ authority: Hub authorizes only against known, sufficiently fresh revisions. Fail closed when Redis is required and unavailable.
+**Principle:** One Redis DB holds everything the Hub needs for Identity, Registry, AuthZ freshness, audit, and hop/run artifacts. Redis is **persistence / projection**, never an AuthZ engine of its own. Hub authorizes only against known revisions. Fail closed when Redis is required and down.
 
 ```text
-Identity  →  coop:auth:*     principals · credentials · identity_revision · scoped grants
-Registry  →  coop:fleet:*    fleet identity · membership edges · fleet revision
-Registry  →  coop:agent:*    adapter registry (unchanged namespace)
-Audit     →  coop:audit:*    fleet + auth security events (append)
+coop:auth:*     Identity     principals · credentials · scoped grants · identity_revision
+coop:fleet:*    Registry     fleets · membership edges · fleet_revision
+coop:agent:*    Registry     adapters · routes · encrypted secrets · skill index
+coop:result:*   Hub          A2A hop answers (no secrets)
+coop:run:*      Hub          Temporal run metadata + artifact refs
+coop:audit:*    Hub          security / fleet / identity events (STREAM)
+coop:index:*    shared       reverse lookups (agents, fleets, skills, …)
+coop:meta:*     ops          seed markers, schema version
 ```
 
-Assurance is **computed at AuthN** from evidence — not persisted as a privilege field.  
-Fleet membership is **never** inferred from `Principal.fleet_ids` (those are scoped Service/Admin grants only).
+| Store | Do not store |
+|-------|----------------|
+| Principals, credentials, scoped fleet grants | Assurance / TrustScore (compute at AuthN) |
+| Fleet roster edges + revision | Membership inferred from `Principal.fleet_ids` |
+| Agent registry + routes + outbound secrets (encrypted) | Raw Bearer / MCP shared secrets in result payloads |
+| A2A results + Temporal run refs | Lindle contracts / Neo4j SoT |
+| Append-only audit | JWT access tokens as durable identity |
 
 ---
 
-## 1. Purpose
+## 1. Map (everything)
 
-| Redis is | Redis is not |
-|----------|--------------|
-| Persistence for Identity + Registry | Source of truth that bypasses Hub AuthZ |
-| Revision-bearing projection for AuthZ | Soft cache of unknown age |
-| Shared store across gateway replicas | Per-process second roster |
-| Fail-closed dependency in prod (`COOP_REQUIRE_REDIS`) | Fail-open when empty / down |
+```mermaid
+flowchart TB
+  subgraph idn [Identity — coop:auth]
+    P[principal HASH]
+    C[credential HASH]
+    G[grant fleets SET]
+    P --- C
+    P --- G
+  end
+
+  subgraph reg [Registry]
+    A[agent HASH + routes + secret]
+    F[fleet HASH]
+    M[member edge HASH]
+    A -.->|connect-join| M
+    F --- M
+  end
+
+  subgraph hub [Hub artifacts]
+    R[result HASH]
+    W[run HASH + artifact refs]
+    AU[audit STREAM]
+  end
+
+  P -->|AuthN| HubAuth[Hub AuthZ]
+  G -->|scoped Admin/Service| HubAuth
+  F -->|revision + membership| HubAuth
+  M --> HubAuth
+  HubAuth -->|allow| A
+  HubAuth -->|allow| R
+  HubAuth -->|allow| W
+  F -.-> AU
+  P -.-> AU
+```
 
 ### Ownership
 
-| Namespace | BC | Enforced by |
-|-----------|-----|-------------|
-| `coop:auth:*` | Identity | Hub AuthN / permission pipeline |
-| `coop:fleet:*` + indexes | Registry | Hub Fleet AuthZ |
-| `coop:agent:*` + skill indexes | Registry | Connect / routing |
-| `coop:audit:*` | Hub / Registry | Append on mutation + AuthZ decisions |
+| Prefix | BC | Writers | Readers |
+|--------|-----|---------|---------|
+| `coop:auth:*` | Identity | Identity admin / seed / connect key mint | AuthN hot path |
+| `coop:fleet:*` | Registry | Fleet CRUD / connect-join | AuthZ + `GET /fleets*` |
+| `coop:agent:*` | Registry | `POST /agents/connect` | Routing |
+| `coop:result:*` | Hub | After `/a2a` dispatch | `GET /results*` (AuthZ) |
+| `coop:run:*` | Hub / Process via Hub | Worker or gateway after run ops | `GET /fleets/{id}/runs*` |
+| `coop:audit:*` | Hub | Every security-relevant mutation + sampled denies | Ops / compliance |
+| `coop:index:*` | shared | Same writers as entity | List / reverse lookup |
+| `coop:meta:*` | ops | Bootstrap | Bootstrap |
 
 ---
 
-## 2. Today → target
+## 2. Today → redesign
 
-| Today ([STORE.md](./STORE.md) / code) | Target |
-|---------------------------------------|--------|
-| `coop:fleet:{id}` HASH (`id`, `status`, `revision`, `created_at`) | Same + `name`, `updated_at` |
-| `coop:fleet:{id}:members` HASH field→JSON `{tenant, role, status}` | Edge keys: `member_ids` SET + `member:{agent}` HASH; drop legacy `role` |
-| No reverse agent→fleets index | `coop:index:agent_fleets:{agent}` SET (**required**) |
-| Principal: `roles_json`, `fleet_ids_json`, no revision | + `identity_revision`; `fleet_ids` = **scoped grants** only; optional `permissions_json` later |
-| Credential: api/mtls → `agent_id`, status | + optional `scopes_json` / fleet allow-list on credential |
-| AuthZ can disagree with GET Redis | Same revision for read + AuthZ; refresh or **503** |
-| `put_fleet` replace-all members hash | Atomic edge mutate + revision++ (+ audit) |
-| Audit key exists (`coop:audit:log`) unused in flow | Structured append for fleet + identity mutations |
-
----
-
-## 3. Key layout (adopted)
-
-### 3.1 Identity — `coop:auth:*`
-
-```text
-coop:auth:principal:{principal_id}              HASH
-coop:auth:principal:{principal_id}:credentials  SET     refs → api:{hash} | mtls:{subject}
-coop:auth:credential:api:{sha256(key)}          HASH
-coop:auth:credential:mtls:{subject}             HASH
-coop:auth:index:principals                      SET
-```
-
-**Principal HASH fields**
-
-| Field | Type | Rule |
-|-------|------|------|
-| `principal_id` | string | Canonical id (today often = `agent_id`; keep stable) |
-| `agent_id` | string \| empty | Directory map; empty = human Admin / non-agent |
-| `subject` | string | Optional issuer subject |
-| `issuer` | string | `local-api-key` \| OIDC issuer \| `mtls` |
-| `tenant_id` | string | Label only — not Fleet AuthZ |
-| `roles_json` | JSON `[Role]` | Presets → permissions in code |
-| `permissions_json` | JSON (optional) | Explicit grants when roles insufficient |
-| `fleet_ids_json` | JSON `[string]` | **Scoped Service/Admin fleet allow-list** — not membership roster |
-| `status` | `active` \| `disabled` | Identity revocation |
-| `identity_revision` | u64 | Bump on roles / status / mapping / grant change |
-| `created_at` / `updated_at` | ms epoch | |
-
-**Credential HASH fields**
-
-| Field | Type | Rule |
-|-------|------|------|
-| `principal_id` / `agent_id` | string | AuthN hot path → principal |
-| `kind` | `api` \| `mtls` | |
-| `label` | string | api only |
-| `status` | `active` \| `disabled` \| `revoked` | |
-| `scopes_json` | JSON (optional) | Credential-level fleet / permission scope (open: key vs allow-list — [PLAN_AUTH_TRUST §14](./PLAN_AUTH_TRUST.md)) |
-| `created_at` | ms epoch | |
-
-**AuthN path (unchanged shape)**
-
-```text
-Bearer key → SHA-256 → HGETALL coop:auth:credential:api:{hash}
-  → principal_id → HGETALL coop:auth:principal:{id}
-  → roles + fleet_ids (grants) + identity_revision
-  → AssuranceLevel from evidence (not from HASH)
-```
-
-**Identity mutation invariants**
-
-- Any change to status, roles, agent mapping, or scoped grants → `identity_revision++` before success response.
-- Revoked credential / disabled principal must be visible to the next AuthN/AuthZ (strong).
-- Do **not** store assurance or TrustScore on the principal.
+| Area | As-built | Redesign |
+|------|----------|----------|
+| Fleet members | One HASH `…:members` field→JSON | Edge: `member_ids` SET + `member:{agent}` HASH |
+| Agent→fleets | Missing | `coop:index:agent_fleets:{agent}` SET |
+| Principal grants | `fleet_ids_json` blob | `coop:auth:principal:{id}:fleet_grants` SET (+ keep JSON only as migration mirror) |
+| Identity freshness | Not persisted | `identity_revision` on principal |
+| Credentials | api + mtls | + `oidc:{iss}:{sub}` (or jwt subject key) when OIDC lands |
+| Credential scope | None | Optional `scopes_json`; fleet allow-list prefers principal grant SET |
+| Audit | Dead key `coop:audit:log` | STREAM `coop:audit:events` |
+| Results / runs | Not stored | `coop:result:*` + `coop:run:*` (Option A) |
+| Schema | Implicit | `coop:meta:schema` = `2` |
 
 ---
 
-### 3.2 Registry fleets — `coop:fleet:*`
+## 3. Identity — `coop:auth:*`
 
 ```text
-coop:fleet:{id}                 HASH   metadata + revision + status
-coop:fleet:{id}:member_ids      SET    agent ids (active + suspended edges)
-coop:fleet:{id}:member:{agent}  HASH   tenant, kind, status, timestamps
-coop:index:fleets               SET
-coop:index:agent_fleets:{agent} SET    reverse lookup (required)
+coop:auth:principal:{id}                         HASH
+coop:auth:principal:{id}:credentials             SET     api:{hash} | mtls:{subject} | oidc:{iss}:{sub}
+coop:auth:principal:{id}:fleet_grants            SET     fleet ids (Service/Admin scope only)
+coop:auth:credential:api:{sha256(raw_key)}       HASH
+coop:auth:credential:mtls:{subject}              HASH
+coop:auth:credential:oidc:{issuer_hash}:{sub}    HASH     (when OIDC enabled)
+coop:auth:index:principals                       SET
+coop:auth:index:agent_principal:{agent_id}       STRING   principal_id  (reverse map; optional if 1:1)
 ```
 
-**Fleet HASH fields**
+### Principal HASH
 
-| Field | Type | Rule |
-|-------|------|------|
-| `id` | string | `[a-z0-9-]{3,64}` |
-| `name` | string | Optional display |
-| `status` | `active` \| `suspended` \| `archived` | |
-| `revision` | u64 | Monotonic; AuthZ freshness |
-| `created_at` / `updated_at` | ms epoch | |
+| Field | Rule |
+|-------|------|
+| `id` | Canonical principal id (Redis key suffix) |
+| `agent_id` | Directory map to Registry agent; empty = human / non-agent |
+| `tenant_id` | Label only — never Fleet AuthZ |
+| `roles_json` | `[Role]` presets → permissions in code |
+| `permissions_json` | Optional explicit permissions beyond roles |
+| `status` | `active` \| `disabled` |
+| `identity_revision` | u64 — bump on roles, status, mapping, grants, credential link changes |
+| `created_at` / `updated_at` | ms epoch |
 
-**Member HASH fields** (`coop:fleet:{id}:member:{agent}`)
+**Do not** store assurance, TrustScore, or fleet **membership** on the principal.  
+`fleet_grants` SET = explicit scoped bypass for Service/Admin only ([PLAN_AUTH_TRUST](./PLAN_AUTH_TRUST.md)).
 
-| Field | Type | Rule |
-|-------|------|------|
-| `tenant` | string | Roster label only |
-| `kind` | string | Optional `adapter` \| `gate_actor` — no RBAC |
-| `status` | `active` \| `suspended` | |
-| `joined_at` / `updated_at` | ms epoch | |
+### Credential HASH
 
-**Indexes**
+| Field | Rule |
+|-------|------|
+| `principal_id` | AuthN → principal |
+| `kind` | `api` \| `mtls` \| `oidc` |
+| `label` | Human label (api) |
+| `status` | `active` \| `disabled` \| `revoked` |
+| `scopes_json` | Optional tighter credential scopes; if set, intersect with principal grants |
+| `created_at` / `revoked_at` | |
 
-| Key | Op |
-|-----|-----|
-| `coop:index:fleets` | `SADD` on create; keep on archive (filter by status on read) |
-| `coop:index:agent_fleets:{agent}` | `SADD` on member add; `SREM` on hard-remove (v1 suspend keeps edge — still in SET until deleted) |
-
-**Membership AuthZ read (hot path)**
+### AuthN hot path
 
 ```text
-1. HGETALL coop:fleet:{id}           → status + revision
-2. HGETALL coop:fleet:{id}:member:{caller}
-3. (A2A) HGETALL …:member:{target}
-4. Compare revision to Hub cache; if unknown/stale → refresh or 503
+Bearer key
+  → SHA-256
+  → HGETALL coop:auth:credential:api:{hash}     # status must be active
+  → HGETALL coop:auth:principal:{principal_id}  # status + roles + identity_revision
+  → SMEMBERS …:fleet_grants                     # scoped fleets (Admin/Service)
+  → AssuranceLevel from evidence method only
 ```
 
-Reverse index supports “list fleets for principal” without scanning all fleets.
+### Mutations (atomic)
+
+Any change to status, roles, `agent_id` map, grant SET, or credential status → `identity_revision++` + `XADD` audit in the same pipeline/Lua before success response.
 
 ---
 
-### 3.3 Agents — `coop:agent:*` (keep)
+## 4. Registry fleets — `coop:fleet:*`
 
 ```text
-coop:agent:{id}                 HASH
-coop:agent:{id}:routes          HASH   skill → route JSON
-coop:agent:{id}:secret          HASH/string  encrypted outbound
+coop:fleet:{id}                    HASH     id, name, status, revision, created_at, updated_at
+coop:fleet:{id}:member_ids         SET      agent ids with an edge (active or suspended)
+coop:fleet:{id}:member:{agent}     HASH     tenant, kind, status, joined_at, updated_at
+coop:index:fleets                  SET
+coop:index:agent_fleets:{agent}    SET      fleet ids (required reverse index)
+```
+
+### Fleet HASH
+
+| Field | Rule |
+|-------|------|
+| `id` | `[a-z0-9-]{3,64}` |
+| `name` | Optional display |
+| `status` | `active` \| `suspended` \| `archived` |
+| `revision` | u64 — AuthZ freshness; `If-Match` |
+| `created_at` / `updated_at` | ms epoch |
+
+### Member edge HASH
+
+| Field | Rule |
+|-------|------|
+| `tenant` | Roster label only |
+| `kind` | Optional `adapter` \| `gate_actor` — no RBAC |
+| `status` | `active` \| `suspended` |
+| `joined_at` / `updated_at` | |
+
+Suspend = set edge `status=suspended`, bump fleet `revision`, **keep** edge in `member_ids` and reverse SET. Hard-delete is non-goal for v1.
+
+### AuthZ membership read
+
+```text
+HGETALL coop:fleet:{id}                    → Active? revision?
+HGETALL coop:fleet:{id}:member:{caller}    → active?
+(+ A2A) …:member:{target}                  → active?
+Hub cache key = (fleet_id, revision); stale/unknown → refresh or 503
+```
+
+Scoped Service/Admin: skip co-membership only if `fleet_id ∈ fleet_grants` (and role allows the op).
+
+---
+
+## 5. Registry agents — `coop:agent:*`
+
+```text
+coop:agent:{id}                 HASH     id, kind, base_url, auth_style, health_path,
+                                         default_tenant_id, skills_json, priority,
+                                         required, enabled, mcp_fleet_id, mcp_for_agent,
+                                         created_at, updated_at
+coop:agent:{id}:routes          HASH     skill → route JSON
+coop:agent:{id}:secret          STRING   ciphertext (COOP_SECRETS_KEK)
 coop:index:agents               SET
-coop:index:skill:{skill}        SET    agent ids
+coop:index:skill:{skill}        ZSET     score=priority → agent_id
 ```
 
-No structural change required for fleets/auth plans. Connect may join a fleet via Registry edge keys, not by rewriting agent HASH.
+Connect flow writes agent keys, then optionally a fleet **member edge** (fleet must exist — [PLAN_FLEETS](./PLAN_FLEETS.md)). Never treat agent existence as membership.
 
 ---
 
-### 3.4 Audit — `coop:audit:*`
+## 6. Results & runs — `coop:result:*` / `coop:run:*`
+
+Adopt **Option A** from [TODO_RESULT_STORE](./TODO_RESULT_STORE.md) inside this hub layout. Iris remains optional later for memory/Lens only ([REDIS_IRIS.md](./REDIS_IRIS.md)).
 
 ```text
-coop:audit:log                  STREAM or LIST   append-only security / fleet events
-# optional later:
-coop:audit:fleet:{id}           STREAM           per-fleet slice
+coop:result:{task_id}                      HASH
+coop:result:index:by_agent:{agent_id}      ZSET   score=ts → task_id
+coop:result:index:by_fleet:{fleet_id}      ZSET   score=ts → task_id
+
+coop:run:{workflow_id}                     HASH
+coop:run:{workflow_id}:artifacts           HASH   stage → task_id or small JSON summary
+coop:run:index:by_fleet:{fleet_id}         ZSET   score=ts → workflow_id
 ```
 
-**Event payload (JSON)** — align [PLAN_FLEETS §7](./PLAN_FLEETS.md) / AuthZ decision audit:
+### Result HASH
 
-```text
-FleetAuditEvent | AuthAuditEvent {
-  event_id, timestamp, request_id,
-  actor_id, action,
-  fleet_id?, target_agent_id?,
-  previous_revision?, new_revision?,
-  identity_revision?,
-  denial_reason?          // on deny path
-}
-```
+| Field | Rule |
+|-------|------|
+| `task_id` | Coop / A2A task id |
+| `fleet_id` | AuthZ boundary for reads |
+| `skill` / `target_agent` | |
+| `principal_id` / `agent_id` | Caller attribution |
+| `status` | `ok` \| `error` \| … |
+| `assurance` | Snapshot at decision time (audit only — not a grant) |
+| `identity_revision` / `fleet_revision` | Snapshot |
+| `artifact_json` | Response body / tool result — **no secrets** |
+| `created_at` | ms; optional TTL via `COOP_RESULT_TTL_SECS` |
 
-Actions: `fleet.created` · `fleet.updated` · `fleet.suspended` · `fleet.member.added` · `fleet.member.suspended` · `fleet.member.reactivated` · `identity.principal.updated` · `identity.credential.revoked` · `authz.denied` (optional sample).
+### Run HASH
 
-Prefer **Redis STREAM** (`XADD`) over LIST for consumer groups / ops tooling. v1 may keep a single global stream.
+| Field | Rule |
+|-------|------|
+| `workflow_id` | Temporal |
+| `fleet_id` | Required |
+| `status` | Running / completed / … |
+| `initiated_by_principal` / `initiated_by_agent` | Attribution only |
+| `authorization_revision` | Audit snapshot — not a permanent grant |
+| `updated_at` | |
+
+Reads go through Hub AuthZ (fleet membership or scoped grant). Process does not expose a bypass route.
 
 ---
 
-### 3.5 Meta
+## 7. Audit — `coop:audit:*`
 
 ```text
-coop:meta:seeded                STRING   Identity seed marker (unchanged)
+coop:audit:events               STREAM   maxlen ~ approximate (ops-tuned)
 ```
+
+**Fields per `XADD`:** `event_id`, `ts`, `request_id`, `actor_id`, `action`, `fleet_id?`, `target_agent_id?`, `prev_rev?`, `new_rev?`, `identity_revision?`, `denial_reason?`, `payload_json?`.
+
+| Action examples |
+|-----------------|
+| `fleet.created` · `fleet.updated` · `fleet.suspended` |
+| `fleet.member.added` · `fleet.member.suspended` · `fleet.member.reactivated` |
+| `identity.principal.updated` · `identity.credential.revoked` |
+| `agent.connected` |
+| `authz.denied` (sample / always for High-assurance ops — product choice) |
+
+Write audit in the **same** pipeline as the mutation when the mutation is security-relevant.
 
 ---
 
-## 4. Atomic writes
-
-Every Registry / Identity mutation that affects AuthZ must be **revision-atomic** with the data change (pipeline or Lua).
-
-### Fleet member PUT (add / reactivate)
+## 8. Meta & schema
 
 ```text
-MULTI / Lua:
-  HSET fleet HASH status/name/updated_at, INCR revision (or SET revision = n+1)
-  SADD member_ids agent
-  HSET member:{agent} fields…
-  SADD index:agent_fleets:{agent} fleet_id
-  SADD index:fleets fleet_id
-  XADD audit …
-EXEC
-→ return new revision (If-Match / response ETag)
+coop:meta:seeded                STRING   "1" after Identity demo seed
+coop:meta:schema                STRING   "2"  ← this redesign
 ```
 
-### Fleet member DELETE (suspend)
+Bootstrap: if `schema` missing or `< 2`, run migrator (dual-read / backfill) then set `2`.
+
+---
+
+## 9. Full key cheat sheet
 
 ```text
-  HSET member:{agent} status=suspended, updated_at
-  INCR fleet revision
-  # keep member_ids + reverse index (edge retained)
-  XADD audit fleet.member.suspended
+# Identity
+coop:auth:principal:{id}                              HASH
+coop:auth:principal:{id}:credentials                  SET
+coop:auth:principal:{id}:fleet_grants                 SET
+coop:auth:credential:api:{key_hash}                   HASH
+coop:auth:credential:mtls:{subject}                   HASH
+coop:auth:credential:oidc:{issuer_hash}:{sub}         HASH
+coop:auth:index:principals                            SET
+coop:auth:index:agent_principal:{agent_id}            STRING
+
+# Fleets
+coop:fleet:{id}                                       HASH
+coop:fleet:{id}:member_ids                            SET
+coop:fleet:{id}:member:{agent}                        HASH
+coop:index:fleets                                     SET
+coop:index:agent_fleets:{agent}                       SET
+
+# Agents
+coop:agent:{id}                                       HASH
+coop:agent:{id}:routes                                HASH
+coop:agent:{id}:secret                                STRING
+coop:index:agents                                     SET
+coop:index:skill:{skill}                              ZSET
+
+# Results / runs
+coop:result:{task_id}                                 HASH
+coop:result:index:by_agent:{agent_id}                 ZSET
+coop:result:index:by_fleet:{fleet_id}                 ZSET
+coop:run:{workflow_id}                                HASH
+coop:run:{workflow_id}:artifacts                      HASH
+coop:run:index:by_fleet:{fleet_id}                    ZSET
+
+# Audit / meta
+coop:audit:events                                     STREAM
+coop:meta:seeded                                      STRING
+coop:meta:schema                                      STRING
 ```
 
-### Principal grant / disable
+**Legacy (delete after migrate):** `coop:fleet:{id}:members` · `coop:audit:log` · principal `fleet_ids_json` as sole grant source.
+
+---
+
+## 10. Atomic write recipes
+
+### Fleet member PUT
 
 ```text
-  HSET principal … fleet_ids_json / status / roles_json
-  INCR identity_revision
-  XADD audit …
+WATCH fleet HASH (If-Match revision) or Lua compare
+HSET fleet … updated_at; INCR revision
+SADD member_ids agent
+HSET member:{agent} …
+SADD index:agent_fleets:{agent} fleet_id
+SADD index:fleets fleet_id
+XADD audit:events fleet.member.added|reactivated
+→ return new revision
 ```
 
-**Rules**
+### Fleet member suspend
+
+```text
+HSET member:{agent} status=suspended
+INCR fleet revision
+XADD audit fleet.member.suspended
+# keep member_ids + reverse index
+```
+
+### Principal grant add
+
+```text
+SADD principal:{id}:fleet_grants fleet_id
+HINCRBY principal identity_revision 1
+HSET principal updated_at
+XADD audit identity.principal.updated
+```
+
+### Credential revoke
+
+```text
+HSET credential status=revoked
+HINCRBY principal identity_revision 1
+XADD audit identity.credential.revoked
+```
+
+### Result put (after /a2a)
+
+```text
+HSET result:{task_id} …
+ZADD result:index:by_agent / by_fleet
+# best-effort unless COOP_REQUIRE_REDIS; never block AuthZ path on result write failure in v1 soft mode
+```
 
 | Rule | Detail |
 |------|--------|
-| `If-Match` | Client sends current `revision`; mismatch → 412 / 409 |
-| Strong revocation | Mutation response completes only after Redis write visible |
-| Redis down | No fail-open AuthZ (`COOP_REQUIRE_REDIS=1`) |
-| Hub cache | May cache fleet by `(id, revision)`; miss/stale → reload or 503 |
+| `If-Match` | Fleet mutations — 412 / 409 on revision mismatch |
+| Strong revocation | Identity + fleet changes visible before HTTP success |
+| Redis down | AuthZ / Identity **fail closed** in prod |
+| Hub cache | `(entity, revision)` only |
 
 ---
 
-## 5. Migration
+## 11. Migration
 
-### Phase A — dual-read fleets
-
-1. Write **new** edge keys + keep writing legacy `coop:fleet:{id}:members`.
-2. Read: prefer `member_ids` + `member:*`; if missing, fall back to `:members` HASH.
-3. Backfill reverse index `agent_fleets` from existing members.
-4. Ensure fleet HASH always has `revision` (default `1` if absent — already in code).
-
-### Phase B — dual-write stop legacy
-
-1. Writes only to edge keys.
-2. Reads only edge keys.
-3. `DEL coop:fleet:{id}:members` per fleet after verify.
-
-### Phase C — Identity fields
-
-1. Add `identity_revision` (default `0` / `1` on read if missing).
-2. Document `fleet_ids_json` as scoped grants; stop any code path that treats it as roster.
-3. Optional: `scopes_json` on credentials when Service scope encoding is chosen.
-4. Wire audit `XADD` on identity + fleet mutations.
-
-### Phase D — AuthZ alignment
-
-1. Hub AuthZ loads fleet + revision from Redis (or revision-checked cache).
-2. Remove memory-only AuthZ that can disagree with GET.
-3. CI invariants from [PLAN_FLEETS §8](./PLAN_FLEETS.md) + [PLAN_AUTH_TRUST §12](./PLAN_AUTH_TRUST.md).
+| Phase | Work |
+|-------|------|
+| **0** | Set `coop:meta:schema` aspirationally; implement new key helpers in `coop-store` |
+| **1 Fleets** | Dual-write edge keys + legacy `:members`; dual-read prefer edges; backfill `agent_fleets` |
+| **2 Fleets cut** | Read/write edges only; `DEL …:members` |
+| **3 Identity** | Persist `identity_revision`; copy `fleet_ids_json` → `fleet_grants` SET; dual-read grants |
+| **4 Identity cut** | Grants SET authoritative; drop reliance on JSON blob |
+| **5 Audit** | `XADD coop:audit:events`; stop using LIST key |
+| **6 Results** | `ResultStore` / `RunStore` layers; wire hub + worker writers |
+| **7 AuthZ** | Single revision-aware path for GET + membership; CI invariants |
 
 ```mermaid
 flowchart LR
-  A[Phase A dual-read] --> B[Phase B drop :members]
-  B --> C[Phase C identity_revision + grants]
-  C --> D[Phase D revision-aware AuthZ]
+  P0[schema helpers] --> P1[fleet dual]
+  P1 --> P2[fleet cut]
+  P2 --> P3[identity dual]
+  P3 --> P4[identity cut]
+  P4 --> P5[audit stream]
+  P5 --> P6[results/runs]
+  P6 --> P7[AuthZ one path]
 ```
 
 ---
 
-## 6. What stays out of Redis (this plan)
+## 12. `coop-store` modules (target)
 
-| Concern | Where |
-|---------|--------|
-| AssuranceLevel | Computed from AuthN evidence |
-| Temporal run artifacts / A2A answers | [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) / optional Iris |
-| Lindle contracts / Neo4j | Outside Coop |
-| JWT access tokens | Not stored |
-| Redis Iris product | [REDIS_IRIS.md](./REDIS_IRIS.md) — not hub AuthN/Z keys |
-
----
-
-## 7. Workstreams
-
-### Keys & store
-
-- [ ] Extend `crates/coop-store/src/keys.rs` — `fleet_member_ids`, `fleet_member`, `index_agent_fleets`, audit stream helper
-- [ ] `FleetStore`: edge put/get/list; reverse index; stop replace-all JSON members HASH
-- [ ] Migration dual-read → dual-write → drop `:members`
-- [ ] Principal HASH: persist `identity_revision`; clarify `fleet_ids` as grants
-- [ ] Audit `XADD` on fleet + identity mutations
-
-### AuthZ consumers
-
-- [ ] Hub membership checks read edge keys + revision
-- [ ] Same revision for `GET /fleets*` and AuthZ
-- [ ] Stale/unknown revision → refresh or 503
-- [ ] Scoped Service/Admin: grants from principal/credential — never blank allow-all
-
-### Docs
-
-- [ ] Update [STORE.md](./STORE.md) to target layout (point here until cut over)
-- [ ] Keep [PLAN_FLEETS](./PLAN_FLEETS.md) § Redis as summary; this doc owns detail
-- [ ] Link from [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md)
+| Module | Keys |
+|--------|------|
+| `auth` | principals, credentials, fleet_grants |
+| `fleets` | fleet HASH, edges, reverse index |
+| `agents` | agent, routes, secret, skill index |
+| `results` | result + indexes |
+| `runs` | run + artifacts + indexes |
+| `audit` | STREAM append helper |
+| `migrate` | schema 1→2 backfill |
+| `keys` | single layout source of truth |
 
 ---
 
-## 8. Decisions (closed)
+## 13. Decisions (closed)
 
 | # | Decision | Choice |
 |---|----------|--------|
-| 1 | Fleet membership storage | Edge SET + per-member HASH |
-| 2 | Reverse index | Required `coop:index:agent_fleets:{agent}` |
-| 3 | Legacy `:members` HASH | Migrate then delete |
-| 4 | `Principal.fleet_ids` in Redis | Scoped grants only — not roster |
-| 5 | Assurance in Redis | **No** — compute at AuthN |
-| 6 | Fleet / identity revision | Persist on HASH; AuthZ revision-aware |
-| 7 | Audit | Redis STREAM append; atomic with mutation |
-| 8 | Agents namespace | Unchanged |
-| 9 | Authority | Registry/Identity via Hub; Redis = persistence / projection |
+| 1 | One Redis DB for hub | Yes — auth, registry, results, runs, audit |
+| 2 | Fleet membership | Edge SET + per-member HASH |
+| 3 | Reverse fleet index | Required |
+| 4 | Service/Admin fleet scope | Principal `fleet_grants` SET (credential scopes optional intersect) |
+| 5 | Assurance in Redis | **No** (snapshot on result/audit only) |
+| 6 | Results | Native `coop:result:*` / `coop:run:*` (Iris optional later) |
+| 7 | Audit | STREAM `coop:audit:events` |
+| 8 | Schema marker | `coop:meta:schema` = `2` |
+| 9 | Prefix rename (`auth`→`id`) | **No** — keep `coop:auth:*` |
+| 10 | Suspended members in reverse SET | **Keep** until hard-delete exists |
+| 11 | Missing fleet HTTP | **403** (no enumeration) — aligns Auth plan |
 
 ### Still open (narrow)
 
-| Topic | Options |
-|-------|---------|
-| Service scope encoding | Credential `scopes_json` vs principal `fleet_ids_json` allow-list (same open as Auth plan) |
-| Suspended member in reverse SET | Keep (edge retained) vs remove until reactivated |
-| Audit retention | Unbounded STREAM vs maxlen / external sink |
-| `principal_id` ≠ `agent_id` keying | Keep agent-keyed keys for now vs rename to `principal:{id}` with alias |
+| Topic | Default lean |
+|-------|----------------|
+| `COOP_RESULT_TTL_SECS` | 30d in prod; unset = no TTL in dev |
+| Audit `MAXLEN` | `~100000` approximate until external sink |
+| OIDC credential key shape | `oidc:{sha256(iss)}:{sub}` |
+| Result write durability | Soft best-effort until product requires hard |
 
 ---
 
-## 9. Non-goals
+## 14. Non-goals
 
-- Redis as second AuthZ engine or policy store  
-- Storing TrustScore / assurance on principals  
-- Moving roster into Identity keys  
-- Iris / result-store schemas in this plan  
+- Redis as policy / ABAC engine  
+- Storing assurance as authority  
+- Roster inside Identity keys  
+- Replacing Lindle SoT  
 - Per-fleet Redis DB or Temporal namespace  
+- Intent-router / Iris replacing Hub AuthZ  
 
 ---
 
-## 10. References
+## 15. Workstreams
 
-- As-built research: [RESEARCH_FLEETS.md](./RESEARCH_FLEETS.md) § Persistence  
-- Fleet model: [PLAN_FLEETS.md](./PLAN_FLEETS.md) §4  
-- Auth contract: [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) §3–8  
-- Current store overview: [STORE.md](./STORE.md)  
-- Code: `crates/coop-store/src/keys.rs`, `fleets.rs`, `auth/`  
+- [ ] `keys.rs` — full cheat-sheet helpers + deprecate `fleet_members`
+- [ ] `FleetStore` edges + reverse index + migrator phase 1–2
+- [ ] `AuthStore` — `identity_revision`, `fleet_grants` SET, grant helpers
+- [ ] `audit` module — `XADD` on fleet/identity mutations
+- [ ] `results` + `runs` modules + hub/worker write hooks
+- [ ] Hub AuthZ — revision-aware Redis path only
+- [ ] Update [STORE.md](./STORE.md) as-built section when phases land
+- [ ] CI: empty/suspended fleet deny; grant-only Service; Redis down fail-closed
+
+---
+
+## 16. References
+
+- [PLAN_FLEETS.md](./PLAN_FLEETS.md) · [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md)  
+- [STORE.md](./STORE.md) · [RESEARCH_FLEETS.md](./RESEARCH_FLEETS.md)  
+- [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) · [REDIS_IRIS.md](./REDIS_IRIS.md)  
+- Code: `crates/coop-store`  
