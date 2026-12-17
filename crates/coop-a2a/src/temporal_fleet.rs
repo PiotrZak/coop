@@ -1,22 +1,19 @@
 //! Fleet Temporal control — start / signal / status (PLAN_ONBOARDING T5 MVP).
 
-use std::str::FromStr;
-
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use axum::Json;
 use coop_identity::IdentityAuth;
 use coop_temporal::{
-    AnswerBatch, ContractPipeline, ContractPipelineInput, DraftPackage, GateCommand,
+    connect, AnswerBatch, ContractPipeline, ContractPipelineInput, DraftPackage, GateCommand,
     GateDecisionKind, PrePilotAnalysis, PrePilotAnalysisInput, TenantOnboarding,
     TenantOnboardingInput, TASK_QUEUE,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use temporalio_client::{
-    Client, ClientOptions, Connection, ConnectionOptions, Url, WorkflowDescribeOptions,
-    WorkflowSignalOptions, WorkflowStartOptions,
+    Client, WorkflowDescribeOptions, WorkflowSignalOptions, WorkflowStartOptions,
 };
 
 #[derive(Clone)]
@@ -40,17 +37,7 @@ impl TemporalFleetState {
     }
 
     async fn client(&self) -> anyhow::Result<Client> {
-        let url = if self.temporal_address.starts_with("http") {
-            self.temporal_address.clone()
-        } else {
-            format!("http://{}", self.temporal_address)
-        };
-        let connection =
-            Connection::connect(ConnectionOptions::new(Url::from_str(&url)?).build()).await?;
-        Ok(Client::new(
-            connection,
-            ClientOptions::new(self.temporal_namespace.clone()).build(),
-        )?)
+        connect().await
     }
 
     /// Process BC readiness: open a Temporal frontend connection.

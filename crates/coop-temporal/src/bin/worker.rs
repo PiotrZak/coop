@@ -1,10 +1,7 @@
-use std::str::FromStr;
-
-use temporalio_client::{Client, ClientOptions, Connection, ConnectionOptions, Url};
 use temporalio_sdk::{Runtime, Worker, WorkerOptions};
 
 use coop_temporal::{
-    ContractPipeline, CoopActivities, PrePilotAnalysis, TenantOnboarding, TASK_QUEUE,
+    connect, ContractPipeline, CoopActivities, PrePilotAnalysis, TenantOnboarding, TASK_QUEUE,
 };
 
 #[tokio::main]
@@ -27,15 +24,8 @@ async fn main() -> anyhow::Result<()> {
         "coop-temporal worker starting"
     );
 
-    let url = if address.starts_with("http") {
-        address
-    } else {
-        format!("http://{address}")
-    };
     let runtime = Runtime::from_current_tokio(Default::default())?;
-    let connection =
-        Connection::connect(ConnectionOptions::new(Url::from_str(&url)?).build()).await?;
-    let client = Client::new(connection, ClientOptions::new(namespace).build())?;
+    let client = connect().await?;
     let opts = WorkerOptions::new(task_queue)
         .register_activities(activities)
         .register_workflow::<ContractPipeline>()?

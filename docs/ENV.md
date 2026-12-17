@@ -55,15 +55,19 @@ Empty Redis seeds **demo Identity principals only** — never agents/fleets from
 | `GET /health` | Liveness | Process up (`{ "ok": true, "role": "auth_hub" }`) — Docker / Cloud Run |
 | `GET /ready` | Readiness | Redis · Temporal · each connected outside agent · BC summary; **503** if any required check fails |
 
-`/ready` dependencies: Redis PING when `COOP_REDIS_URL` is set; Temporal connect via `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE`; `ensure_ready` on every registered agent (`POST /agents/connect`). Empty agent roster is OK (connect-first).
+`/ready` dependencies: Redis PING when `COOP_REDIS_URL` is set; Temporal connect via `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` (+ `TEMPORAL_API_KEY` on prod Cloud); `ensure_ready` on every registered agent (`POST /agents/connect`). Empty agent roster is OK (connect-first).
+
+**Temporal split:** local / compose → `localhost:7233` or `temporal:7233` (no API key). **Prod only** → Temporal Cloud via GitHub `TEMPORAL_*` + Secret Manager `TEMPORAL_API_KEY` ([DEPLOY.md](./DEPLOY.md)).
 
 ## Optional (hub)
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `COOP_PROCUREMENT_ORCHESTRATOR` | **off** | In-hub `procurement.sequence` demo (`1` to enable) |
-| `TEMPORAL_ADDRESS` | `localhost:7233` | Process BC + `/ready` Temporal check (compose: `temporal:7233`) |
-| `TEMPORAL_NAMESPACE` | `default` | Temporal namespace for fleet runs / readiness |
+| `TEMPORAL_ADDRESS` | `localhost:7233` | Local default; prod sets `HANDLE.tmprl.cloud:7233` |
+| `TEMPORAL_NAMESPACE` | `default` | Local default; prod sets full Cloud `HANDLE` |
+| `TEMPORAL_API_KEY` | none | **Prod Cloud only** — TLS + Bearer |
+| `TEMPORAL_TASK_QUEUE` | `procurement` | Worker / fleet start task queue |
 | `EXA_MCP_URL` + `EXA_API_KEY` | none | **Planned** — Exa system backend ([PLAN_EXA.md](./PLAN_EXA.md)) |
 
 Skill→route maps are **fixed in code** (`agents_http_config`, `mas_config`) and applied on connect. Journey recipes: Process BC `coop-temporal` / `journey.rs`.

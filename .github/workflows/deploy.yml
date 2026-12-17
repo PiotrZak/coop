@@ -81,6 +81,7 @@ jobs:
           echo "WORKER_IMAGE=$WORKER" >> "$GITHUB_ENV"
 
       # Non-secret env only; secrets mounted from Secret Manager (Terraform-created ids).
+      # Temporal Cloud env is appended only when TEMPORAL_ADDRESS is set (avoids empty mounts).
       - name: Deploy gateway
         id: gateway
         if: ${{ github.event_name == 'push' || inputs.deploy }}
@@ -97,10 +98,12 @@ jobs:
             COOP_REQUIRE_REDIS=1
             MAS_BASE_URL=${{ vars.MAS_BASE_URL }}
             COOP_MCP_URL=${{ vars.COOP_MCP_URL }}
+            ${{ vars.TEMPORAL_ADDRESS != '' && format('TEMPORAL_ADDRESS={0}\nTEMPORAL_NAMESPACE={1}\nTEMPORAL_TASK_QUEUE={2}', vars.TEMPORAL_ADDRESS, vars.TEMPORAL_NAMESPACE || 'default', vars.TEMPORAL_TASK_QUEUE || 'procurement') || '' }}
           secrets: |
             COOP_REDIS_URL=${{ env.SM_REDIS }}:latest
             COOP_SECRETS_KEK=${{ env.SM_KEK }}:latest
             AGENTS_INTERNAL_SECRET=${{ env.SM_AGENTS }}:latest
+            ${{ vars.TEMPORAL_ADDRESS != '' && format('TEMPORAL_API_KEY={0}:latest', env.SM_TEMPORAL) || '' }}
 
       - name: Resolve Coop URL for worker
         if: ${{ vars.TEMPORAL_ADDRESS != '' && (github.event_name == 'push' || inputs.deploy) }}

@@ -55,7 +55,7 @@ GitHub still needs `GCP_SA_KEY` (deployer) and optional `SLACK_DEPLOY_WEBHOOK_UR
 gh secret set SLACK_DEPLOY_WEBHOOK_URL -R PiotrZak/coop
 ```
 
-**Note:** Rust worker must read `TEMPORAL_API_KEY` for Temporal Cloud auth ([TODO_TEMPORAL.md](./TODO_TEMPORAL.md)) — SM mount is ready; client wiring may still be pending.
+**Note:** Gateway + worker read `TEMPORAL_API_KEY` (TLS + Bearer) via `coop_temporal::connect`.
 
 ## Diagram
 

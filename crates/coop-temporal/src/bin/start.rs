@@ -1,12 +1,10 @@
-use std::str::FromStr;
-
 use clap::Parser;
 use serde_json::json;
-use temporalio_client::{
-    Client, ClientOptions, Connection, ConnectionOptions, Url, WorkflowStartOptions,
-};
+use temporalio_client::WorkflowStartOptions;
 
-use coop_temporal::{ContractPipeline, ContractPipelineInput, DraftPackage, TASK_QUEUE};
+use coop_temporal::{
+    connect, ContractPipeline, ContractPipelineInput, DraftPackage, TASK_QUEUE,
+};
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -18,10 +16,6 @@ struct Args {
     fleet_id: String,
     #[arg(long)]
     company: String,
-    #[arg(long, default_value = "localhost:7233", env = "TEMPORAL_ADDRESS")]
-    temporal: String,
-    #[arg(long, default_value = "default", env = "TEMPORAL_NAMESPACE")]
-    namespace: String,
     #[arg(long, default_value = TASK_QUEUE, env = "TEMPORAL_TASK_QUEUE")]
     task_queue: String,
     #[arg(long)]
@@ -50,7 +44,7 @@ async fn main() -> anyhow::Result<()> {
         data: json!({}),
     };
     let workflow_id = input.workflow_id();
-    let client = connect(&args.temporal, &args.namespace).await?;
+    let client = connect().await?;
     let handle = client
         .start_workflow(
             ContractPipeline::run,
@@ -79,18 +73,4 @@ async fn main() -> anyhow::Result<()> {
         println!("{}", serde_json::to_string_pretty(&result)?);
     }
     Ok(())
-}
-
-async fn connect(address: &str, namespace: &str) -> anyhow::Result<Client> {
-    let url = if address.starts_with("http") {
-        address.to_string()
-    } else {
-        format!("http://{address}")
-    };
-    let connection =
-        Connection::connect(ConnectionOptions::new(Url::from_str(&url)?).build()).await?;
-    Ok(Client::new(
-        connection,
-        ClientOptions::new(namespace.to_string()).build(),
-    )?)
 }

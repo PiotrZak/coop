@@ -152,7 +152,7 @@ Canonical checklists live in the TODO docs (six workstreams, two per person). Th
 - [ ] Mark in-hub `procurement.sequence` demo-only; Temporal = prod waits  
 - [ ] ContractPipeline: live Lindle draft hops; then negotiate + close  
 - [ ] CapabilityJourney workflow #2  
-- [ ] Temporal Cloud + worker TLS/`TEMPORAL_API_KEY` ([DEPLOY](docs/DEPLOY.md))  
+- [x] Temporal Cloud client TLS/`TEMPORAL_API_KEY` ([DEPLOY](docs/DEPLOY.md)) — ops cutover still open  
 - [ ] Cloud Run gateway + worker via Coop Terraform / Actions  
 - [ ] Exa MCP system backend + optional Discover  
 - [ ] Result store decision + first write path  

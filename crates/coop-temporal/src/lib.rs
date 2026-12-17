@@ -2,6 +2,7 @@
 
 pub mod activities;
 pub mod adapters;
+pub mod connect;
 pub mod domain;
 pub mod error;
 pub mod journey;
@@ -12,6 +13,7 @@ pub mod saga;
 pub mod workflows;
 
 pub use activities::CoopActivities;
+pub use connect::connect;
 pub use domain::{
     ContractPipelineInput, ContractPipelineResult, DraftPackage, GateCommand, GateDecision,
     GateDecisionKind, HopResult, HopStatus, InvokeSkillArgs, CONTRACT_PIPELINE_DRAFT, TASK_QUEUE,

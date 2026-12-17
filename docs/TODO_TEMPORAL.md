@@ -36,7 +36,7 @@ flowchart TB
 - [ ] Negotiate + close phases in the same ContractPipeline workflow
 - [ ] CapabilityJourney as workflow #2
 - [x] PrePilotAnalysis + TenantOnboarding (child handoff, seed tiers) — [PLAN_ONBOARDING.md](./PLAN_ONBOARDING.md) · [PLAN_PREPILOT.md](./PLAN_PREPILOT.md)
-- [ ] Worker + start/signal clients: `TEMPORAL_API_KEY` (+ TLS) for Temporal Cloud
+- [x] Worker + start/signal + gateway clients: `TEMPORAL_API_KEY` (+ TLS) for Temporal Cloud
 - [ ] Prod worker → Temporal Cloud (ops cutover lives in [TODO_DEVOPS.md](./TODO_DEVOPS.md) · [DEPLOY.md](./DEPLOY.md#temporal-cloud-once))
 
 ## Non-goals (v1)

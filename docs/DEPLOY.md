@@ -89,7 +89,7 @@ echo "$HANDLE"   # → NAME.<account-id>
 | Variable | `TEMPORAL_TASK_QUEUE` | `procurement` |
 | Secret | `TEMPORAL_API_KEY` | Cloud API key (worker auth) |
 
-4. Enable the worker in `terraform.tfvars` (`deploy_temporal_worker = true`, same address/namespace) and redeploy. `deploy.yml` deploys `coop-temporal-worker` when `TEMPORAL_ADDRESS` is set. Pass `TEMPORAL_API_KEY` into the worker service (Secret Manager) once the Rust client supports it — today the worker only sets address/namespace ([TODO_TEMPORAL.md](./TODO_TEMPORAL.md)).
+4. Enable the worker in `terraform.tfvars` (`deploy_temporal_worker = true`, same address/namespace) and redeploy. `deploy.yml` deploys `coop-temporal-worker` when `TEMPORAL_ADDRESS` is set, and mounts `TEMPORAL_API_KEY` (Secret Manager) on both gateway and worker. Local/dev stays on compose Temporal (`localhost:7233`) — do not put Cloud vars in `.env`.
 
 5. Connectivity check (local CLI profile optional): `temporal workflow list --limit 1` against the namespace. Prod proof = Cloud Run worker logs show poll + a `ContractPipeline` start.
 
