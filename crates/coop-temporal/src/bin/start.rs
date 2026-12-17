@@ -2,9 +2,7 @@ use clap::Parser;
 use serde_json::json;
 use temporalio_client::WorkflowStartOptions;
 
-use coop_temporal::{
-    connect, ContractPipeline, ContractPipelineInput, DraftPackage, TASK_QUEUE,
-};
+use coop_temporal::{connect, ContractPipeline, ContractPipelineInput, DraftPackage, TASK_QUEUE};
 
 #[derive(Parser, Debug)]
 struct Args {

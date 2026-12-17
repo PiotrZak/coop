@@ -108,3 +108,15 @@ fn gateway_service_key_has_procurement_fleet_scope() {
     assert!(p.has_fleet_scope("procurement"));
     assert!(!p.has_fleet_scope("other"));
 }
+
+#[test]
+fn unbound_principal_has_no_agent_mapping() {
+    let admin = Principal {
+        agent_id: String::new(),
+        tenant_id: "shared".into(),
+        roles: vec![Role::Admin],
+        fleet_ids: vec!["procurement".into()],
+    };
+    assert!(admin.mapped_agent_id().is_none());
+    assert!(admin.has_fleet_scope("procurement"));
+}

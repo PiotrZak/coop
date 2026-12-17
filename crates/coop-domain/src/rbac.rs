@@ -132,6 +132,7 @@ impl Role {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Principal {
+    /// Directory principal id (AuthN subject / Redis key). Never taken from request bodies.
     pub agent_id: String,
     pub tenant_id: String,
     pub roles: Vec<Role>,
@@ -146,6 +147,11 @@ impl Principal {
         self.roles
             .iter()
             .any(|r| matches!(r, Role::Service | Role::Admin))
+    }
+
+    /// Optional canonical agent mapping (PLAN_AUTH_TRUST). Empty id ⇒ unbound (human Admin).
+    pub fn mapped_agent_id(&self) -> Option<&str> {
+        (!self.agent_id.is_empty()).then_some(self.agent_id.as_str())
     }
 
     /// True when this principal has an explicit scoped grant for `fleet_id`.

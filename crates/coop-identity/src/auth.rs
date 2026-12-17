@@ -6,8 +6,7 @@ use crate::lookup::{MtlsLookup, SharedSecretLookup};
 use crate::mtls::MtlsDirectory;
 use anyhow::{anyhow, Result};
 use coop_domain::{
-    AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, IdentityProof, Principal,
-    Scope,
+    AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, IdentityProof, Principal, Scope,
 };
 use http::HeaderMap;
 use std::sync::Arc;

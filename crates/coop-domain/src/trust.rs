@@ -138,7 +138,7 @@ impl Principal {
     pub fn decide_scope(&self, scope: Scope, proof: IdentityProof) -> AuthorizationDecision {
         let assurance = self.assurance(proof);
         let permissions_checked = vec![scope.as_str().to_string()];
-        let agent_id = Some(self.agent_id.clone());
+        let agent_id = self.mapped_agent_id().map(str::to_string);
         if self.authorize(scope).is_err() {
             return AuthorizationDecision::deny(
                 self.agent_id.clone(),
@@ -157,7 +157,12 @@ impl Principal {
                 permissions_checked,
             );
         }
-        AuthorizationDecision::allow(self.agent_id.clone(), agent_id, assurance, permissions_checked)
+        AuthorizationDecision::allow(
+            self.agent_id.clone(),
+            agent_id,
+            assurance,
+            permissions_checked,
+        )
     }
 }
 
@@ -184,10 +189,7 @@ mod tests {
             roles: vec![Role::Reader],
             fleet_ids: vec![],
         };
-        assert_eq!(
-            reader.assurance(IdentityProof::Mtls),
-            AssuranceLevel::High
-        );
+        assert_eq!(reader.assurance(IdentityProof::Mtls), AssuranceLevel::High);
         assert!(reader.authorize(Scope::FleetManage).is_err());
     }
 

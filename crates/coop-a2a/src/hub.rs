@@ -176,17 +176,26 @@ impl HubService {
         if fleets.is_empty() {
             return Ok(());
         }
-        let caller = principal.agent_id.as_str();
+        let scoped = fleets
+            .iter()
+            .any(|f| principal.has_fleet_scope(&f.id) && f.contains(target_id));
+        if scoped {
+            return Ok(());
+        }
+        let Some(caller) = principal.mapped_agent_id() else {
+            return Err(HubError::Auth {
+                status: StatusCode::FORBIDDEN,
+                code: -32003,
+                message: format!(
+                    "403 Forbidden: principal has no agent mapping ({})",
+                    DenialReason::IdentityMappingMissing
+                ),
+            });
+        };
         let co_member = fleets
             .iter()
             .any(|f| f.contains(caller) && f.contains(target_id));
         if co_member {
-            return Ok(());
-        }
-        let scoped = fleets.iter().any(|f| {
-            principal.has_fleet_scope(&f.id) && f.contains(target_id)
-        });
-        if scoped {
             return Ok(());
         }
         Err(HubError::Auth {
@@ -333,6 +342,22 @@ mod tests {
             roles: vec![Role::Service],
             fleet_ids: vec!["procurement".into()],
         };
+        assert!(hub.ensure_fleet_membership(&p, "agents-http").is_ok());
+    }
+
+    #[test]
+    fn unbound_admin_with_fleet_scope_allowed() {
+        let hub = test_hub(vec![Fleet {
+            id: "procurement".into(),
+            agents: vec![FleetAgent::system("agents-http")],
+        }]);
+        let p = Principal {
+            agent_id: String::new(),
+            tenant_id: "shared".into(),
+            roles: vec![Role::Admin],
+            fleet_ids: vec!["procurement".into()],
+        };
+        assert!(p.mapped_agent_id().is_none());
         assert!(hub.ensure_fleet_membership(&p, "agents-http").is_ok());
     }
 
