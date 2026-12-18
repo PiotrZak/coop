@@ -1,6 +1,6 @@
 # TODO — Persist answers & artifacts in Redis
 
-**Status:** not implemented — **track checklist in** [TODO_PLATFORM.md](./TODO_PLATFORM.md)  
+**Status:** Option A implemented in `coop-store` (`results` / `runs`) — hub + gateway write hooks; read HTTP still later. **Track remainder in** [TODO_PLATFORM.md](./TODO_PLATFORM.md)  
 **Related:** [REDIS_IRIS.md](./REDIS_IRIS.md) · [STORE.md](./STORE.md) · [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md) · [PLAN_TEMPORAL.md](./PLAN_TEMPORAL.md)
 
 Today Redis holds **hub config** only (auth, agents, fleets). A2A/`message/send` results (MCP tools, AgentsHttp, MAS, peers, in-hub sequencer) and Temporal pipeline artifacts are **response-only** — lost after the HTTP/workflow reply.
@@ -65,10 +65,10 @@ Short version: **Agent Memory** + **Lens** are the strongest fits for persisted 
 
 ## Checklist
 
-- [ ] Decide Option A vs B (or hybrid: config in Redis, results/memory in Redis Iris)
-- [ ] `coop-store` layer `results` **or** Iris client adapter behind the same port
-- [ ] Persist every `/a2a` `message/send` task + artifact (MCP, AgentsHttp, MAS, peer, local orch)
-- [ ] Persist Temporal hop/stage artifacts (link to result ids when via Coop)
-- [ ] Optional TTL env (e.g. `COOP_RESULT_TTL_SECS`) if Option A
-- [ ] Read endpoints + AuthZ
-- [ ] Update [STORE.md](./STORE.md) when shipped
+- [x] Decide Option A vs B (or hybrid: config in Redis, results/memory in Redis Iris) — **Option A**
+- [x] `coop-store` layer `results` / `runs`
+- [x] Persist every `/a2a` `message/send` task + artifact (hub `ResultStore::put`)
+- [x] Persist Temporal run start on gateway `POST /fleets/{id}/runs` (`RunStore`); hop artifacts via `/a2a` results
+- [x] Optional TTL env (`COOP_RESULT_TTL_SECS`)
+- [ ] Read endpoints + AuthZ (`GET /results*`, `GET /runs*`)
+- [x] Update [STORE.md](./STORE.md) when shipped

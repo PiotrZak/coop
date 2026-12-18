@@ -95,7 +95,18 @@ impl AuthStore {
             .query_async::<()>(&mut conn)
             .await
             .context("revoke auth api credential")?;
-        let _ = self.bump_identity_revision(&agent_id).await?;
+        let identity_revision = self.bump_identity_revision(&agent_id).await?;
+        let _ = crate::audit::AuditStore::from_manager(self.manager())
+            .append(&crate::audit::AuditEvent {
+                actor_id: agent_id.clone(),
+                action: "identity.credential.revoked".into(),
+                identity_revision: Some(identity_revision),
+                payload_json: Some(
+                    serde_json::json!({ "cred": format!("api:{hash}") }).to_string(),
+                ),
+                ..Default::default()
+            })
+            .await;
         Ok(agent_id)
     }
 

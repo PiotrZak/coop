@@ -68,8 +68,29 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         .as_ref()
         .map(|raw| derive_kek(raw))
         .transpose()?;
-    let store = Arc::new(CoopStore::new(conn, kek));
+    let store = Arc::new(CoopStore::new(conn, kek).with_result_ttl(store_cfg.result_ttl_secs));
+    match crate::migrate::migrate_to_schema_2(store.connectivity()).await {
+        Ok(r) if r.schema_set => tracing::info!(
+            fleets = r.fleets,
+            grants = r.grants,
+            skills = r.skills,
+            "Redis schema migrated to {}",
+            crate::keys::SCHEMA_VERSION
+        ),
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "Redis schema migrate skipped"),
+    }
     store.seed_if_empty().await?;
+    match store.agents().migrate_skills_under_agents().await {
+        Ok(n) if n > 0 => {
+            tracing::info!(
+                migrated = n,
+                "moved agent skills_json → coop:agent:{{id}}:skills"
+            )
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "agent skills migrate skipped"),
+    }
 
     let auth_store = Arc::new(store.auth());
     let mtls = MtlsDirectory::mtls_proxy_headers_enabled()

@@ -21,3 +21,4 @@ serde_json.workspace = true
 sha2 = "0.10"
 tracing.workspace = true
 tokio = { workspace = true, features = ["sync"] }
+uuid.workspace = true

@@ -48,7 +48,8 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 - [x] Update FLEET.md + domain `Fleet` / `FleetRole`
 - [x] Fleet lifecycle CRUD — `POST/PATCH /fleets`, `PUT/DELETE …/members`, `If-Match` ([PLAN_FLEETS.md](./PLAN_FLEETS.md)); Redis edge schema still [PLAN_REDIS](./PLAN_REDIS.md)
 - [x] Identity · Assurance · Authorization — [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (full contract: assurance split, scoped fleets, fail-closed, audit, revocation, AuthN harden, signal actor bind; fleet lifecycle CRUD still [PLAN_FLEETS](./PLAN_FLEETS.md))
-- [ ] Redis hub redesign — [PLAN_REDIS.md](./PLAN_REDIS.md) (`schema=2`: fleet edges, fleet_grants SET, identity_revision, results/runs, audit STREAM; migrate off `:members`)
+- [x] Redis hub redesign — [PLAN_REDIS.md](./PLAN_REDIS.md) (`schema=2`: fleet edges, fleet_grants SET, identity_revision, results/runs, audit STREAM; migrate off `:members`)
+  - [x] Agent skills nested under `coop:agent:{id}:skills` (no global `coop:index:skill:*`)
 
 ### Hub leftovers
 
@@ -56,7 +57,8 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 - [x] Identity admin provision — [PLAN_IDENTITY_PROVISION.md](./PLAN_IDENTITY_PROVISION.md) (create principal + mint/revoke API keys; Inc 4)
 - [ ] Mint/return API key on connect (optional, later)
 - [ ] Default Lindle outbound `tenantId` from `principal.tenant_id`
-- [ ] Include `mcp` on demo fleet when `COOP_MCP_URL` is set
+- [x] Capability journey MCP pipe: `lindle-mcp` pull → `pipeworx` push (+ connect defaults; anonymous MCP secret OK)
+- [ ] Include stdio MCP bridges (Kendrickjr / Zavora) when HTTP façade exists
 - [ ] Align or drop unrouted hops (`clutch.read`, Exa Discover) → [TODO_PLATFORM.md](./TODO_PLATFORM.md)
 
 ### BC migration (from plan)
