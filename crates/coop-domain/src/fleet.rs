@@ -120,6 +120,9 @@ impl FleetStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fleet {
     pub id: String,
+    /// Display label — not AuthZ identity (PLAN_FLEETS).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(default)]
     pub status: FleetStatus,
     /// Monotonic revision for AuthZ freshness (PLAN_AUTH_TRUST Inc 3).
@@ -132,14 +135,35 @@ fn default_revision() -> u64 {
     1
 }
 
+/// Fleet id: `[a-z0-9-]{3,64}` (PLAN_FLEETS).
+pub fn validate_fleet_id(id: &str) -> Result<(), &'static str> {
+    let b = id.as_bytes();
+    if b.len() < 3 || b.len() > 64 {
+        return Err("fleet id must be 3–64 chars [a-z0-9-]");
+    }
+    if !b
+        .iter()
+        .all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+    {
+        return Err("fleet id must be 3–64 chars [a-z0-9-]");
+    }
+    Ok(())
+}
+
 impl Fleet {
     pub fn new(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
+            name: None,
             status: FleetStatus::Active,
             revision: 1,
             agents: Vec::new(),
         }
+    }
+
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
     }
 
     pub fn is_active(&self) -> bool {
@@ -179,12 +203,51 @@ impl Fleet {
         self.agents.iter().find(|a| a.id == id)
     }
 
+    pub fn bump_revision(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+    }
+
     pub fn ensure_system(&mut self, id: impl Into<String>) {
         let id = id.into();
         if self.get(&id).is_none() {
             self.agents.push(FleetAgent::system(id));
-            self.revision = self.revision.saturating_add(1);
+            self.bump_revision();
         }
+    }
+
+    /// Add or reactivate a member edge (idempotent). Returns whether revision changed.
+    pub fn upsert_member(&mut self, agent: FleetAgent) -> bool {
+        if let Some(existing) = self.agents.iter_mut().find(|a| a.id == agent.id) {
+            let changed = existing.status != MemberStatus::Active
+                || existing.tenant != agent.tenant
+                || existing.role != agent.role;
+            existing.tenant = agent.tenant;
+            existing.role = agent.role;
+            existing.status = MemberStatus::Active;
+            if changed {
+                self.bump_revision();
+            }
+            return changed;
+        }
+        self.agents.push(FleetAgent {
+            status: MemberStatus::Active,
+            ..agent
+        });
+        self.bump_revision();
+        true
+    }
+
+    /// Suspend a member edge (idempotent). Missing member is a no-op (no revision bump).
+    pub fn suspend_member(&mut self, agent_id: &str) -> bool {
+        let Some(existing) = self.agents.iter_mut().find(|a| a.id == agent_id) else {
+            return false;
+        };
+        if existing.status == MemberStatus::Suspended {
+            return false;
+        }
+        existing.status = MemberStatus::Suspended;
+        self.bump_revision();
+        true
     }
 
     /// Upsert fleet by id, then ensure `agent_id` is a system member.
@@ -205,9 +268,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn validate_fleet_id_rules() {
+        assert!(validate_fleet_id("procurement").is_ok());
+        assert!(validate_fleet_id("ab").is_err());
+        assert!(validate_fleet_id("Bad_ID").is_err());
+        assert!(validate_fleet_id(&"a".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn upsert_and_suspend_member_idempotent() {
+        let mut f = Fleet::new("procurement");
+        assert!(f.upsert_member(FleetAgent::system("agents-http")));
+        assert_eq!(f.revision, 2);
+        assert!(!f.upsert_member(FleetAgent::system("agents-http")));
+        assert_eq!(f.revision, 2);
+        assert!(f.suspend_member("agents-http"));
+        assert_eq!(f.revision, 3);
+        assert!(!f.suspend_member("agents-http"));
+        assert!(f.upsert_member(FleetAgent::system("agents-http")));
+        assert!(f.contains_active("agents-http"));
+    }
+
+    #[test]
     fn systems_only_roster() {
         let f = Fleet {
             id: "ProcureIQ".into(),
+            name: None,
             status: FleetStatus::Active,
             revision: 1,
             agents: vec![

@@ -1,13 +1,13 @@
 //! Coop auth hub — thin HTTP router over Identity / Registry / Routing handlers.
 
 use anyhow::Result;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::Router;
 use clap::Parser;
 use coop_a2a::http::{
-    a2a_rpc, agent_card, connect_agent, create_principal, get_fleet, get_principal, health,
-    list_fleets, mint_api_credential, patch_principal, ready, revoke_api_credential, whoami,
-    AppState, ReadyState,
+    a2a_rpc, agent_card, connect_agent, create_fleet, create_principal, delete_fleet_member,
+    get_fleet, get_principal, health, list_fleets, mint_api_credential, patch_fleet,
+    patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState, ReadyState,
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
@@ -105,8 +105,12 @@ async fn main() -> Result<()> {
             "/identity/credentials/api/{hash}/revoke",
             post(revoke_api_credential),
         )
-        .route("/fleets", get(list_fleets))
-        .route("/fleets/{id}", get(get_fleet))
+        .route("/fleets", get(list_fleets).post(create_fleet))
+        .route("/fleets/{id}", get(get_fleet).patch(patch_fleet))
+        .route(
+            "/fleets/{id}/members/{agent}",
+            put(put_fleet_member).delete(delete_fleet_member),
+        )
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
         .merge(ready_routes)
@@ -293,5 +297,179 @@ mod tests {
         let fleet: Fleet = serde_json::from_slice(&body).unwrap();
         assert!(fleet.get("example").is_some());
         server.abort();
+    }
+
+    fn bearer(key: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert(
+            axum::http::header::AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {key}")).unwrap(),
+        );
+        h
+    }
+
+    fn with_if_match(mut h: HeaderMap, rev: u64) -> HeaderMap {
+        h.insert(
+            axum::http::header::IF_MATCH,
+            HeaderValue::from_str(&format!("\"{rev}\"")).unwrap(),
+        );
+        h
+    }
+
+    async fn json_of(resp: axum::response::Response) -> (StatusCode, serde_json::Value) {
+        let status = resp.status();
+        let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn fleet_lifecycle_create_member_patch() {
+        std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
+        let s = state();
+
+        let (st, _) = json_of(
+            create_fleet(
+                State(s.clone()),
+                bearer("reader-demo-key"),
+                Json(coop_a2a::http::CreateFleetBody {
+                    id: "procurement".into(),
+                    name: Some("ProcureIQ".into()),
+                    members: vec![],
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+
+        let (st, body) = json_of(
+            create_fleet(
+                State(s.clone()),
+                bearer("gateway-service-key"),
+                Json(coop_a2a::http::CreateFleetBody {
+                    id: "procurement".into(),
+                    name: Some("ProcureIQ".into()),
+                    members: vec![],
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        assert_eq!(body["revision"], 1);
+        assert!(body["agents"].as_array().unwrap().is_empty());
+
+        let (st, _) = json_of(
+            create_fleet(
+                State(s.clone()),
+                bearer("gateway-service-key"),
+                Json(coop_a2a::http::CreateFleetBody {
+                    id: "procurement".into(),
+                    name: None,
+                    members: vec![],
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+
+        let (st, _) = json_of(
+            put_fleet_member(
+                State(s.clone()),
+                bearer("gateway-service-key"),
+                axum::extract::Path(("procurement".into(), "agents-http".into())),
+                None,
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::PRECONDITION_REQUIRED);
+
+        let (st, body) = json_of(
+            put_fleet_member(
+                State(s.clone()),
+                with_if_match(bearer("gateway-service-key"), 1),
+                axum::extract::Path(("procurement".into(), "agents-http".into())),
+                None,
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["revision"], 2);
+        assert_eq!(body["agents"][0]["status"], "active");
+
+        let (st, body) = json_of(
+            delete_fleet_member(
+                State(s.clone()),
+                with_if_match(bearer("gateway-service-key"), 2),
+                axum::extract::Path(("procurement".into(), "agents-http".into())),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["revision"], 3);
+        assert_eq!(body["agents"][0]["status"], "suspended");
+
+        let (st, body) = json_of(
+            patch_fleet(
+                State(s.clone()),
+                with_if_match(bearer("gateway-service-key"), 3),
+                axum::extract::Path("procurement".into()),
+                Json(coop_a2a::http::PatchFleetBody {
+                    name: Some("ProcureIQ Pilot".into()),
+                    status: Some("suspended".into()),
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(body["name"], "ProcureIQ Pilot");
+        assert_eq!(body["status"], "suspended");
+        assert_eq!(body["revision"], 4);
+
+        let (st, got) = json_of(
+            get_fleet(
+                State(s),
+                bearer("gateway-service-key"),
+                axum::extract::Path("procurement".into()),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(got["status"], "suspended");
+    }
+
+    #[tokio::test]
+    async fn fleet_create_rejects_invalid_id() {
+        std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
+        let (st, body) = json_of(
+            create_fleet(
+                State(state()),
+                bearer("gateway-service-key"),
+                Json(coop_a2a::http::CreateFleetBody {
+                    id: "Bad_ID".into(),
+                    name: None,
+                    members: vec![],
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(body["error"].as_str().unwrap().contains("fleet id"));
     }
 }
