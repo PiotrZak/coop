@@ -28,6 +28,9 @@ pub struct TenantOnboardingInput {
     /// Skip `onboard.review_tenant` after provision (form / auto path).
     #[serde(default)]
     pub auto_approve: bool,
+    /// Attribution only — not a permanent AuthZ grant (PLAN_AUTH_TRUST §8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coop_security: Option<Value>,
 }
 
 fn default_seed_tier() -> String {

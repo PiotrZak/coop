@@ -54,8 +54,24 @@ impl JsonRpcResponse {
 }
 
 pub fn auth_failure(msg: &str) -> (StatusCode, i32) {
-    if msg.contains("missing credentials") || msg.contains("invalid credentials") {
+    let lower = msg.to_ascii_lowercase();
+    // AuthN denials before dependency/503 classification (revoked key / disabled principal).
+    if lower.contains("credential_invalid")
+        || lower.contains("principal_disabled")
+        || lower.contains("missing credentials")
+        || lower.contains("invalid credentials")
+        || lower.contains("unauthenticated")
+        || lower.contains("untrusted mtls")
+        || lower.contains("conflicting credentials")
+        || lower.contains("jwt validation")
+        || lower.contains("identity_mapping_missing")
+    {
         (StatusCode::UNAUTHORIZED, -32001)
+    } else if lower.contains("identity unavailable")
+        || lower.contains("redis")
+        || lower.contains("connection")
+    {
+        (StatusCode::SERVICE_UNAVAILABLE, -32004)
     } else {
         (StatusCode::FORBIDDEN, -32003)
     }

@@ -1,5 +1,7 @@
 //! Fleet Temporal control — start / signal / status (PLAN_ONBOARDING T5 MVP).
 
+use crate::auth_audit::audit_decision;
+use crate::hub::HubService;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
@@ -19,15 +21,17 @@ use temporalio_client::{
 #[derive(Clone)]
 pub struct TemporalFleetState {
     pub auth: std::sync::Arc<IdentityAuth>,
+    pub hub: HubService,
     pub temporal_address: String,
     pub temporal_namespace: String,
     pub task_queue: String,
 }
 
 impl TemporalFleetState {
-    pub fn from_env(auth: std::sync::Arc<IdentityAuth>) -> Self {
+    pub fn from_env(auth: std::sync::Arc<IdentityAuth>, hub: HubService) -> Self {
         Self {
             auth,
+            hub,
             temporal_address: std::env::var("TEMPORAL_ADDRESS")
                 .unwrap_or_else(|_| "localhost:7233".into()),
             temporal_namespace: std::env::var("TEMPORAL_NAMESPACE")
@@ -137,9 +141,11 @@ pub async fn fleet_start(
     Path(fleet_id): Path<String>,
     Json(body): Json<FleetStartBody>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_auth(&s, &headers).await {
-        return *resp;
-    }
+    let (principal, decision) =
+        match require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunStart).await {
+            Ok(v) => v,
+            Err(resp) => return *resp,
+        };
     let client = match s.client().await {
         Ok(c) => c,
         Err(e) => {
@@ -152,6 +158,7 @@ pub async fn fleet_start(
     };
 
     let wf = body.workflow.to_ascii_lowercase();
+    let security = run_security_metadata(&principal, &fleet_id, decision.fleet_revision);
     let result = match wf.as_str() {
         "prepilotanalysis" | "prepilot" | "prepilot.analysis" => {
             let run_key = run_key_or_now("prepilot", body.run_key);
@@ -165,6 +172,7 @@ pub async fn fleet_start(
                 question_sets: body.question_sets.clone().unwrap_or_default(),
                 answer_pack: body.answer_pack.unwrap_or(Value::Null),
                 auto_approve: body.auto_approve.unwrap_or(false),
+                coop_security: Some(security.clone()),
             };
             let workflow_id = input.workflow_id();
             client
@@ -186,6 +194,7 @@ pub async fn fleet_start(
                 seed_tier: body.seed_tier.unwrap_or_else(|| "lite".into()),
                 answer_pack: body.answer_pack.unwrap_or_else(|| json!({})),
                 auto_approve: body.auto_approve.unwrap_or(false),
+                coop_security: Some(security.clone()),
             };
             let workflow_id = input.workflow_id();
             client
@@ -207,6 +216,7 @@ pub async fn fleet_start(
                 tenant_id: body.tenant_id.clone(),
                 package: DraftPackage::for_company(&body.company),
                 data: body.data.unwrap_or(json!({})),
+                coop_security: Some(security.clone()),
             };
             let workflow_id = input.workflow_id();
             client
@@ -237,6 +247,7 @@ pub async fn fleet_start(
             "workflowId": workflow_id,
             "workflow": body.workflow,
             "skills": ["fleet.start", "fleet.signal", "fleet.status"],
+            "security": security,
         }))
         .into_response(),
         Err(e) => (
@@ -253,10 +264,30 @@ pub async fn fleet_signal(
     Path((fleet_id, workflow_id)): Path<(String, String)>,
     Json(body): Json<FleetSignalBody>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_auth(&s, &headers).await {
-        return *resp;
+    let (principal, _decision) =
+        match require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunSignal).await {
+            Ok(v) => v,
+            Err(resp) => return *resp,
+        };
+    if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(json!({ "error": msg })),
+        )
+            .into_response();
     }
-    let _ = fleet_id;
+    let actor = match bind_signal_actor(&principal, &fleet_id, &body.actor) {
+        Ok(a) => a,
+        Err(msg) => {
+            return (
+                axum::http::StatusCode::FORBIDDEN,
+                Json(json!({ "error": msg })),
+            )
+                .into_response();
+        }
+    };
+    let mut body = body;
+    body.actor = actor;
     let client = match s.client().await {
         Ok(c) => c,
         Err(e) => {
@@ -378,10 +409,18 @@ pub async fn fleet_status(
     headers: HeaderMap,
     Path((fleet_id, workflow_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    if let Err(resp) = require_auth(&s, &headers).await {
+    if let Err(resp) =
+        require_fleet_op(&s, &headers, &fleet_id, coop_domain::Scope::FleetRunRead).await
+    {
         return *resp;
     }
-    let _ = fleet_id;
+    if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(json!({ "error": msg })),
+        )
+            .into_response();
+    }
     let client = match s.client().await {
         Ok(c) => c,
         Err(e) => {
@@ -440,21 +479,101 @@ pub async fn fleet_status(
     }
 }
 
-async fn require_auth(
+async fn require_fleet_op(
     s: &TemporalFleetState,
     headers: &HeaderMap,
-) -> Result<(), Box<axum::response::Response>> {
-    match s.auth.authenticate(headers).await {
-        Ok(_) => Ok(()),
+    fleet_id: &str,
+    scope: coop_domain::Scope,
+) -> Result<
+    (coop_domain::Principal, coop_domain::AuthorizationDecision),
+    Box<axum::response::Response>,
+> {
+    let (principal, evidence, decision) = match s.auth.authorize_decision(headers, scope).await {
+        Ok(v) => v,
         Err(e) => {
             let msg = e.to_string();
+            let (status, _) = crate::models::auth_failure(&msg);
+            return Err(Box::new(
+                (status, Json(json!({ "error": msg }))).into_response(),
+            ));
+        }
+    };
+    audit_decision("fleet.run.scope", &decision);
+    if !decision.allowed {
+        return Err(Box::new(
+            (
+                axum::http::StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": decision.reason.map(|r| r.as_str()).unwrap_or("denied")
+                })),
+            )
+                .into_response(),
+        ));
+    }
+    match s
+        .hub
+        .check_fleet_member(&principal, fleet_id, evidence.assurance)
+        .await
+    {
+        Ok(decision) => {
+            audit_decision("fleet.run", &decision);
+            Ok((principal, decision))
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            let status = e.http_status();
             Err(Box::new(
-                (
-                    axum::http::StatusCode::UNAUTHORIZED,
-                    Json(json!({ "error": msg })),
-                )
-                    .into_response(),
+                (status, Json(json!({ "error": msg }))).into_response(),
             ))
         }
     }
+}
+
+/// Workflow ids are `proc:{fleet_id}:…` — path fleet must match binding.
+fn ensure_workflow_in_fleet(workflow_id: &str, fleet_id: &str) -> Result<(), String> {
+    let prefix = format!("proc:{fleet_id}:");
+    if workflow_id.starts_with(&prefix) {
+        Ok(())
+    } else {
+        Err(format!(
+            "workflow_fleet_mismatch: `{workflow_id}` is not bound to fleet `{fleet_id}`"
+        ))
+    }
+}
+
+/// Signal actor must equal caller agent_id, unless Service/Admin with grant for **this** fleet.
+fn bind_signal_actor(
+    principal: &coop_domain::Principal,
+    fleet_id: &str,
+    body_actor: &str,
+) -> Result<String, String> {
+    if principal.has_fleet_scope(fleet_id) {
+        return Ok(body_actor.to_string());
+    }
+    let caller = principal
+        .mapped_agent_id()
+        .ok_or_else(|| format!("identity_mapping_missing: signal requires agent mapping"))?;
+    if body_actor != caller {
+        return Err(format!(
+            "actor `{body_actor}` must equal caller `{caller}` (body agent_id is not authoritative)"
+        ));
+    }
+    Ok(caller.to_string())
+}
+
+/// Attribution only — not a permanent AuthZ grant (PLAN_AUTH_TRUST §8).
+fn run_security_metadata(
+    principal: &coop_domain::Principal,
+    fleet_id: &str,
+    fleet_revision: Option<u64>,
+) -> Value {
+    json!({
+        "fleet_id": fleet_id,
+        "initiated_by_principal": principal.agent_id,
+        "initiated_by_agent": principal.mapped_agent_id(),
+        "authorization_revision": {
+            "identity_revision": principal.identity_revision,
+            "fleet_revision": fleet_revision,
+        },
+    })
 }

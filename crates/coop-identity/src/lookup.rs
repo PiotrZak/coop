@@ -7,6 +7,13 @@ use coop_domain::Principal;
 #[async_trait]
 pub trait SharedSecretLookup: Send + Sync {
     async fn lookup(&self, token: &str) -> Result<Option<Principal>>;
+
+    /// Directory map by canonical agent / principal id (JWT `sub` → Principal).
+    /// Token role claims must not invent authority — use this after JWT validation.
+    async fn by_agent_id(&self, agent_id: &str) -> Result<Option<Principal>> {
+        let _ = agent_id;
+        Ok(None)
+    }
 }
 
 #[async_trait]

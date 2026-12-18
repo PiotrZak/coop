@@ -5,9 +5,9 @@ Part of [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 1. Agent Card advertises Bearer (and optional OAuth2 / mTLS).
 2. Caller sends `Authorization: Bearer …`.
-3. `coop-identity` AuthN → `Principal` + `IdentityProof`.
-4. Domain: skill → [`Scope`](../crates/coop-domain/src/rbac.rs); role presets (Admin ≠ Act) + [`TrustScore`](../crates/coop-domain/src/trust.rs).
-5. Hub: fleet membership AuthZ (co-members for `/a2a`) — see fleet plan.
+3. `coop-identity` AuthN → `Principal` + `IdentityProof` → [`AssuranceLevel`](../crates/coop-domain/src/trust.rs) (proof only).
+4. Domain: skill → [`Scope`](../crates/coop-domain/src/rbac.rs); role presets (Admin ≠ Act); permission ∧ assurance.
+5. Hub: fleet membership AuthZ (co-members, or scoped Service/Admin `fleet_ids`) — see fleet plan.
 6. Hub routes by `target_agent` or skill priority to an `AgentBackend`.
 
 ```text

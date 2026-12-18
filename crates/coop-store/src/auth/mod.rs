@@ -4,8 +4,10 @@
 //! - credential → `agent_id` (fast AuthN lookup)
 //! - principal → SET of credential refs (`api:{hash}` / `mtls:{subject}`)
 
-mod credentials;
+pub mod credentials;
 mod principals;
+
+pub use credentials::MintedApiKey;
 
 use crate::connectivity::RedisConn;
 use anyhow::Result;
@@ -36,6 +38,10 @@ impl AuthStore {
 impl SharedSecretLookup for AuthStore {
     async fn lookup(&self, token: &str) -> Result<Option<Principal>> {
         self.resolve_api_key(token).await
+    }
+
+    async fn by_agent_id(&self, agent_id: &str) -> Result<Option<Principal>> {
+        self.get_principal(agent_id).await
     }
 }
 

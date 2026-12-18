@@ -6,8 +6,9 @@
 
 Gateway boots with **empty** backends (optional in-hub sequencer only). Register Lindle then MAS via Identity-gated `POST /agents/connect`.
 
-**Connect AuthZ:** skill `agent.register` → scope `agent:register` → **TrustScore ≥ High**.  
-Use `gateway-service-key` (Service), Admin, or OIDC/mTLS — **not** Operator shared-secret (`agent-a-demo-key` is Medium).
+**Connect AuthZ:** skill `agent.register` → scope `agent:register` (Service/Admin permission).  
+Use `gateway-service-key` (Service, scoped to `procurement`) or Admin — **not** Operator (`agent-a-demo-key`).  
+Assurance is proof-only (SharedSecret→Low); step-up to High for admin ops is P2 ([PLAN_AUTH_TRUST](./PLAN_AUTH_TRUST.md)).
 
 ```bash
 # 1) Lindle first
@@ -31,7 +32,7 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
 
 Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.
 
-Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) still works for skills that need Medium trust.
+Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — permission gates skills; co-membership gates fleet.
 
 ---
 
@@ -42,7 +43,11 @@ Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) still 
 | `COOP_REDIS_URL` or `REDIS_URL` | unset | Redis — local `redis://127.0.0.1:6379/0` or Cloud `rediss://…` |
 | `COOP_SECRETS_KEK` | unset | Encrypt outbound agent secrets in Redis (needed when connecting agents with secrets) |
 | `COOP_REQUIRE_REDIS` | off | `1` in production — refuse in-memory demo fallback |
-| `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN (raises trust for connect) |
+| `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN (raises **assurance**, not permissions) |
+| `COOP_DEV_ASSURANCE_RELAX` | off | `1` local only — SharedSecret Service/Admin may satisfy High mins (connect) |
+| `COOP_DEV_OPEN_FLEETS` | off | `1` local only — allow A2A when no fleets loaded (otherwise fail closed) |
+| `COOP_ALLOW_IMPLICIT_FLEET_CREATE` | on | `0` require `POST /fleets` before connect-join; default allows deprecated create-on-connect |
+| `COOP_ALLOW_DIRECT_TEMPORAL` | off | `1` break-glass only — allow `coop-temporal-start` / `coop-temporal-signal` CLIs (otherwise use Hub) |
 
 Empty Redis seeds **demo Identity principals only** — never agents/fleets from env.
 
@@ -94,10 +99,34 @@ Then: `cargo run -p coop-a2a --bin coop-gateway` → connect Lindle → connect 
 
 ---
 
+## Identity admin (provision)
+
+Create principals and mint API keys (Redis required). Admin + High assurance (or `COOP_DEV_ASSURANCE_RELAX=1`). See [PLAN_IDENTITY_PROVISION.md](./PLAN_IDENTITY_PROVISION.md).
+
+```bash
+# Create principal (demo admin key)
+curl -sS -X POST "$COOP_URL/identity/principals" \
+  -H "Authorization: Bearer admin-demo-key" \
+  -H "Content-Type: application/json" \
+  -d '{"agent_id":"ops-1","tenant_id":"shared","roles":["operator"]}'
+
+# Mint API key (plaintext returned once)
+curl -sS -X POST "$COOP_URL/identity/principals/ops-1/credentials/api" \
+  -H "Authorization: Bearer admin-demo-key" \
+  -H "Content-Type: application/json" \
+  -d '{"label":"laptop"}'
+
+# Revoke by key hash from mint response
+curl -sS -X POST "$COOP_URL/identity/credentials/api/$HASH/revoke" \
+  -H "Authorization: Bearer admin-demo-key"
+```
+
+---
+
 ## Not required
 
 | Concern | How it works |
 |---------|----------------|
-| Demo principals | Built-in / seeded into Redis when empty |
+| Demo principals | Built-in / seeded into Redis when empty (`admin-demo-key`, …) |
 | Fleet roster | Created/updated on connect (`fleet_id`) |
 | Sequencer | Off unless `COOP_PROCUREMENT_ORCHESTRATOR=1` |

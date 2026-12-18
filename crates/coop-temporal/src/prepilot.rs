@@ -38,6 +38,9 @@ pub struct PrePilotAnalysisInput {
     /// Form / API path: skip collect + review gates and start TenantOnboarding.
     #[serde(default)]
     pub auto_approve: bool,
+    /// Attribution only — not a permanent AuthZ grant (PLAN_AUTH_TRUST §8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coop_security: Option<Value>,
 }
 
 fn default_seed_tier() -> String {
@@ -324,6 +327,7 @@ async fn start_onboard_child(
         seed_tier: input.seed_tier.clone(),
         answer_pack: answer_pack.clone(),
         auto_approve: input.auto_approve || pack_has_answers(&answer_pack),
+        coop_security: input.coop_security.clone(),
     };
     let child_id = child_input.workflow_id();
     let started = ctx

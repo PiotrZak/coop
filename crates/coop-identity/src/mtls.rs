@@ -28,6 +28,9 @@ impl MtlsDirectory {
             agent_id: "agent-a".into(),
             tenant_id: "tenant-a".into(),
             roles: vec![Role::Operator],
+            fleet_ids: vec![],
+            status: Default::default(),
+            identity_revision: 0,
         };
         vec![
             ("agent-a.agents.local".into(), p.clone()),
@@ -59,6 +62,11 @@ impl MtlsDirectory {
                 .as_str(),
             "1" | "true" | "yes"
         )
+    }
+
+    /// True when the request carries proxy client-cert verify headers (possibly forged).
+    pub fn client_supplied_mtls_headers(headers: &HeaderMap) -> bool {
+        verified(headers) || subject(headers).is_some()
     }
 
     /// `Ok(None)` if headers do not indicate a verified client cert.

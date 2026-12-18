@@ -3,9 +3,12 @@
 /// Demo fleet for tests — systems-only roster.
 #[cfg(test)]
 pub fn demo_procurement_fleet() -> coop_domain::Fleet {
-    use coop_domain::{Fleet, FleetAgent};
+    use coop_domain::{Fleet, FleetAgent, FleetStatus};
     Fleet {
         id: "ProcureIQ".into(),
+        name: None,
+        status: FleetStatus::Active,
+        revision: 1,
         agents: vec![
             FleetAgent::agent("agent-a", "tenant-a"),
             FleetAgent::agent("agent-b", "tenant-b"),

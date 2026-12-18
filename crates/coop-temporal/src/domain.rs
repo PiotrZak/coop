@@ -30,6 +30,9 @@ pub struct ContractPipelineInput {
     pub package: DraftPackage,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub data: Value,
+    /// Attribution only — not a permanent AuthZ grant (PLAN_AUTH_TRUST §8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coop_security: Option<Value>,
 }
 
 /// Opaque package for draft hops — Lindle refs only (no counterparty/deal aggregates).
@@ -416,6 +419,7 @@ mod tests {
             tenant_id: Some("tenant-a".into()),
             package: DraftPackage::for_company("ProcureIQ"),
             data: json!({"purpose": "Override"}),
+            coop_security: None,
         };
         let d = input.stage_data();
         assert_eq!(d["fleetId"], "ProcureIQ");

@@ -1,11 +1,14 @@
-//! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret.
+//! AuthN: mTLS → OIDC/OAuth2 JWT → shared secret (PLAN_AUTH_TRUST §9).
 
-use crate::directory::{bearer, credential_token, ApiKeyDirectory};
+use crate::directory::{api_key, bearer, ApiKeyDirectory};
 use crate::jwt::{is_jwt_bearer, JwtAuth};
 use crate::lookup::{MtlsLookup, SharedSecretLookup};
 use crate::mtls::MtlsDirectory;
-use anyhow::{anyhow, Result};
-use coop_domain::{IdentityProof, Principal, Scope, TrustScore};
+use anyhow::{anyhow, bail, Result};
+use coop_domain::{
+    AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, DenialReason, IdentityProof,
+    Principal, Scope,
+};
 use http::HeaderMap;
 use std::sync::Arc;
 
@@ -66,39 +69,152 @@ impl IdentityAuth {
     }
 
     pub async fn authenticate(&self, headers: &HeaderMap) -> Result<(Principal, IdentityProof)> {
+        // Reject client-forged proxy cert headers when mTLS AuthN is not enabled.
+        if self.mtls.is_none() && MtlsDirectory::client_supplied_mtls_headers(headers) {
+            bail!(
+                "untrusted mtls proxy headers ({})",
+                DenialReason::CredentialInvalid
+            );
+        }
+
+        let mut candidates: Vec<(Principal, IdentityProof)> = Vec::new();
+
         if let Some(mtls) = &self.mtls {
             if let Some(subject) = MtlsDirectory::verified_subject(headers)? {
                 let principal = mtls
                     .lookup_subject(&subject)
-                    .await?
-                    .ok_or_else(|| anyhow!("mTLS subject `{subject}` not registered"))?;
-                return Ok((principal, IdentityProof::Mtls));
+                    .await
+                    .map_err(map_lookup_err)?
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "mTLS subject `{subject}` not registered ({})",
+                            DenialReason::CredentialInvalid
+                        )
+                    })?;
+                candidates.push((principal, IdentityProof::Mtls));
             }
         }
+
+        let bearer_tok = bearer(headers);
+        let mut jwt_consumed_bearer = false;
         if let Some(jwt) = &self.jwt {
-            if let Some(token) = bearer(headers) {
+            if let Some(token) = bearer_tok {
                 if is_jwt_bearer(token) {
-                    return jwt.authenticate(token);
+                    jwt_consumed_bearer = true;
+                    let validated = jwt.validate(token)?;
+                    let principal = self
+                        .keys
+                        .by_agent_id(&validated.subject)
+                        .await
+                        .map_err(map_lookup_err)?
+                        .ok_or_else(|| {
+                            anyhow!(
+                                "JWT sub `{}` not in identity directory ({})",
+                                validated.subject,
+                                DenialReason::IdentityMappingMissing
+                            )
+                        })?;
+                    candidates.push((principal, validated.proof));
                 }
             }
         }
-        let token = credential_token(headers)
-            .ok_or_else(|| anyhow!("missing credentials (Bearer or X-API-Key)"))?;
-        let principal = self
-            .keys
-            .lookup(token)
-            .await?
-            .ok_or_else(|| anyhow!("invalid credentials"))?;
-        Ok((principal, IdentityProof::SharedSecret))
+
+        // Resolve every presented shared-secret independently (Bearer opaque + X-API-Key).
+        if let Some(token) = bearer_tok {
+            if !jwt_consumed_bearer {
+                let principal = self
+                    .keys
+                    .lookup(token)
+                    .await
+                    .map_err(map_lookup_err)?
+                    .ok_or_else(|| {
+                        anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
+                    })?;
+                candidates.push((principal, IdentityProof::SharedSecret));
+            }
+        }
+        if let Some(token) = api_key(headers) {
+            // Skip duplicate when Bearer and X-API-Key are the same string.
+            if bearer_tok != Some(token) {
+                let principal = self
+                    .keys
+                    .lookup(token)
+                    .await
+                    .map_err(map_lookup_err)?
+                    .ok_or_else(|| {
+                        anyhow!("invalid credentials ({})", DenialReason::CredentialInvalid)
+                    })?;
+                candidates.push((principal, IdentityProof::SharedSecret));
+            }
+        }
+
+        if candidates.is_empty() {
+            bail!(
+                "missing credentials (Bearer or X-API-Key) ({})",
+                DenialReason::Unauthenticated
+            );
+        }
+        let agent_ids: Vec<_> = candidates
+            .iter()
+            .map(|(p, _)| p.agent_id.as_str())
+            .collect();
+        if agent_ids.windows(2).any(|w| w[0] != w[1]) {
+            bail!(
+                "conflicting credentials ({})",
+                DenialReason::CredentialInvalid
+            );
+        }
+
+        // Precedence when identities agree: mTLS → JWT → shared secret (insertion order).
+        let (principal, proof) = candidates.into_iter().next().unwrap();
+        ensure_active(&principal)?;
+        Ok((principal, proof))
     }
 
     pub async fn authenticate_and_authorize(
         &self,
         headers: &HeaderMap,
         scope: Scope,
-    ) -> Result<(Principal, TrustScore, IdentityProof)> {
+    ) -> Result<(Principal, AssuranceLevel, IdentityProof)> {
         let (principal, proof) = self.authenticate(headers).await?;
-        let trust = principal.authorize_with_trust(scope, proof)?;
-        Ok((principal, trust, proof))
+        let assurance = principal.authorize_with_assurance(scope, proof)?;
+        Ok((principal, assurance, proof))
     }
+
+    /// AuthN + scope AuthZ as a shared [`AuthorizationDecision`].
+    ///
+    /// On AuthZ deny, still returns `Ok` with `decision.allowed == false` so callers can audit.
+    pub async fn authorize_decision(
+        &self,
+        headers: &HeaderMap,
+        scope: Scope,
+    ) -> Result<(Principal, AuthenticationEvidence, AuthorizationDecision)> {
+        let (principal, proof) = self.authenticate(headers).await?;
+        let evidence = AuthenticationEvidence::from_proof(proof);
+        let decision = principal.decide_scope(scope, proof);
+        Ok((principal, evidence, decision))
+    }
+}
+
+fn map_lookup_err(e: anyhow::Error) -> anyhow::Error {
+    let s = e.to_string().to_ascii_lowercase();
+    if s.contains("credential_invalid")
+        || s.contains("principal_disabled")
+        || s.contains("invalid credentials")
+    {
+        e
+    } else {
+        anyhow!("identity unavailable: {e}")
+    }
+}
+
+fn ensure_active(principal: &Principal) -> Result<()> {
+    if !principal.is_active() {
+        bail!(
+            "principal {} disabled ({})",
+            principal.agent_id,
+            DenialReason::PrincipalDisabled
+        );
+    }
+    Ok(())
 }

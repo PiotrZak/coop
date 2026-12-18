@@ -435,6 +435,7 @@ Property tests: `permissions(reader) == permissions(reader_mtls)`; `assurance(ad
 | **1** | Refactor `coop-identity`: authority vs assurance; authoritative agent mapping; `AuthenticationEvidence` | Correct math; no silent privilege from proof |
 | **2** | Shared `AuthorizationRequest`/`Decision`; Hub (+ Process via Hub) compose; **remove** blanket Admin/Service bypass; fleet scopes | One pipeline |
 | **3** | Registry revision-aware Fleet checks; strong revocation; denial reasons; full invariant tests | Matches PLAN_FLEETS |
+| **4** | Identity admin HTTP — create/update principal + mint/revoke API keys | [PLAN_IDENTITY_PROVISION.md](./PLAN_IDENTITY_PROVISION.md) |
 
 Evolutionary — not a greenfield AuthN rewrite.
 

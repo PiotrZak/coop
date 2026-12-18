@@ -9,9 +9,13 @@ mod mtls;
 use serde::{Deserialize, Serialize};
 
 pub use auth::IdentityAuth;
-pub use coop_domain::{IdentityProof, Principal, Role, Scope, TrustScore};
+pub use coop_domain::{
+    AssuranceLevel, AuthenticationEvidence, AuthorizationDecision, AuthorizationRequest,
+    AuthorizationVersion, DenialReason, IdentityProof, Principal, PrincipalStatus, Role, Scope,
+    TrustScore,
+};
 pub use directory::{credential_token, ApiKeyDirectory};
-pub use jwt::JwtAuth;
+pub use jwt::{JwtAuth, ValidatedJwt};
 pub use lookup::{MtlsLookup, SharedSecretLookup};
 pub use mtls::MtlsDirectory;
 

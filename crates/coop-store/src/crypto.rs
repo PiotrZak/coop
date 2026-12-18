@@ -55,6 +55,14 @@ pub fn hash_api_key(key: &str) -> String {
     hex::encode(Sha256::digest(key.as_bytes()))
 }
 
+/// Cryptographically random inbound API key (`coop_` + URL-safe base64, 32 bytes).
+pub fn generate_api_key() -> String {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    format!("coop_{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,5 +82,13 @@ mod tests {
             hash_api_key("agent-a-demo-key")
         );
         assert_ne!(hash_api_key("a"), hash_api_key("b"));
+    }
+
+    #[test]
+    fn generate_api_key_shape() {
+        let k = generate_api_key();
+        assert!(k.starts_with("coop_"));
+        assert!(k.len() > 20);
+        assert_ne!(generate_api_key(), generate_api_key());
     }
 }

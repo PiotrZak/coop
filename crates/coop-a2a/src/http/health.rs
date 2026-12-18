@@ -190,9 +190,10 @@ mod tests {
             Some(MtlsDirectory::demo()),
         ));
         let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
+        let hub = HubService::new(auth.clone(), AgentRegistry::default(), fleets.clone());
         let app = AppState {
             public_url: "http://127.0.0.1:7090".into(),
-            hub: HubService::new(auth.clone(), AgentRegistry::default(), fleets.clone()),
+            hub: hub.clone(),
             auth: auth.clone(),
             fleets,
             mcp: Arc::new(RwLock::new(vec![])),
@@ -203,6 +204,7 @@ mod tests {
             app,
             temporal: TemporalFleetState {
                 auth,
+                hub,
                 temporal_address: temporal_address.into(),
                 temporal_namespace: "default".into(),
                 task_queue: "procurement".into(),

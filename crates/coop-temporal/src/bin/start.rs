@@ -2,9 +2,7 @@ use clap::Parser;
 use serde_json::json;
 use temporalio_client::WorkflowStartOptions;
 
-use coop_temporal::{
-    connect, ContractPipeline, ContractPipelineInput, DraftPackage, TASK_QUEUE,
-};
+use coop_temporal::{connect, ContractPipeline, ContractPipelineInput, DraftPackage, TASK_QUEUE};
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -24,6 +22,13 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // PLAN_AUTH_TRUST: Process must not bypass Hub policy.
+    if !direct_temporal_allowed() {
+        anyhow::bail!(
+            "Direct Temporal start is disabled. Use POST /fleets/{{id}}/runs on coop-gateway. \
+Set COOP_ALLOW_DIRECT_TEMPORAL=1 only for break-glass lab use."
+        );
+    }
     let args = Args::parse();
     let run_key = args.run_key.unwrap_or_else(|| {
         format!(
@@ -42,6 +47,7 @@ async fn main() -> anyhow::Result<()> {
         tenant_id: Some(args.tenant),
         package: DraftPackage::for_company(&args.company),
         data: json!({}),
+        coop_security: None,
     };
     let workflow_id = input.workflow_id();
     let client = connect().await?;
@@ -73,4 +79,17 @@ async fn main() -> anyhow::Result<()> {
         println!("{}", serde_json::to_string_pretty(&result)?);
     }
     Ok(())
+}
+
+fn direct_temporal_allowed() -> bool {
+    matches!(
+        std::env::var("COOP_ALLOW_DIRECT_TEMPORAL")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
 }
