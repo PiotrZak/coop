@@ -1,6 +1,6 @@
-//! Per-skill arg allowlists, required fields, write tags, and Pipeworx renames.
+//! Procurement skill catalogs: arg allowlists, required fields, write tags, Pipeworx renames.
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 /// Skills that mutate state — require `dry_run` or `allow_writes` + human gate upstream.
 pub fn is_write_skill(skill: &str) -> bool {
@@ -169,114 +169,10 @@ pub fn build_tool_args(skill: &str, shared: &Value, item: Option<&Value>) -> Res
     Ok(Value::Object(map))
 }
 
-/// Extract list items from a prior hop MCP payload (`{tool, data: [...]}`).
-pub fn extract_data_items(payload: &Value) -> Vec<Value> {
-    if let Some(arr) = payload.get("data").and_then(|d| d.as_array()) {
-        return arr.clone();
-    }
-    if let Some(arr) = payload.as_array() {
-        return arr.clone();
-    }
-    Vec::new()
-}
-
-/// Default foreach max items per hop.
-pub const FOREACH_CAP: usize = 10;
-
-/// Pick field from item for the foreach arg name.
-pub fn item_arg_value(item: &Value, field: &str) -> Option<Value> {
-    item.get(field).cloned().or_else(|| {
-        if field == "vendor_name" || field == "supplier_name" || field == "name" {
-            item.get("supplier_name")
-                .or_else(|| item.get("vendor_name"))
-                .or_else(|| item.get("name"))
-                .or_else(|| item.get("title"))
-                .cloned()
-        } else if field == "contract_id" || field == "id" {
-            item.get("id").or_else(|| item.get("contract_id")).cloned()
-        } else if field == "supplier_id" {
-            item.get("supplier_id").or_else(|| item.get("id")).cloned()
-        } else {
-            None
-        }
-    })
-}
-
-pub fn tenant_from_data(data: &Value) -> Option<String> {
-    data.get("tenant_id")
-        .or_else(|| data.get("tenantId"))
-        .or_else(|| data.get("tenant"))
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-}
-
-/// Stub / empty hop heuristics for quality report.
-pub fn classify_payload(skill: &str, payload: &Value) -> &'static str {
-    if payload.get("isError").and_then(|v| v.as_bool()) == Some(true) {
-        return "failed";
-    }
-    if let Some(s) = payload.as_str() {
-        if s.starts_with("ok:") {
-            return "stubbed";
-        }
-    }
-    if let Some(s) = payload.pointer("/content/0/text").and_then(|t| t.as_str()) {
-        if s.starts_with("ok:") || (s.contains("ok:") && s.contains(skill)) {
-            return "stubbed";
-        }
-        if s.starts_with("Error executing tool") {
-            return "failed";
-        }
-    }
-    // structuredContent string
-    if let Some(s) = payload
-        .pointer("/structuredContent/result")
-        .and_then(|t| t.as_str())
-    {
-        if s.starts_with("ok:") {
-            return "stubbed";
-        }
-    }
-    if payload.get("mock").and_then(|v| v.as_bool()) == Some(true)
-        || payload.get("stub").and_then(|v| v.as_bool()) == Some(true)
-    {
-        return "stubbed";
-    }
-    if let Some(s) = payload.pointer("/content/0/text").and_then(|t| t.as_str()) {
-        if let Ok(inner) = serde_json::from_str::<Value>(s) {
-            if inner.get("stub").and_then(|v| v.as_bool()) == Some(true)
-                || inner.get("mock").and_then(|v| v.as_bool()) == Some(true)
-            {
-                return "stubbed";
-            }
-        }
-    }
-    let items = extract_data_items(
-        &serde_json::from_str(
-            payload
-                .pointer("/content/0/text")
-                .and_then(|t| t.as_str())
-                .unwrap_or("{}"),
-        )
-        .unwrap_or_else(|_| payload.clone()),
-    );
-    if items.is_empty()
-        && payload
-            .pointer("/content/0/text")
-            .and_then(|t| t.as_str())
-            .is_some()
-        && payload.get("isError") != Some(&json!(true))
-    {
-        // may still be a real empty list — treat as real
-        return "real";
-    }
-    "real"
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn pipeworx_renames_days_and_drops_junk() {

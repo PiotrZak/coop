@@ -7,10 +7,10 @@ use crate::models::{
     TaskStatus,
 };
 use anyhow::{bail, Result};
-use coop_recipes::skill_meta::classify_payload;
 use coop_recipes::{
-    build_tool_args, extract_data_items, is_write_skill, item_arg_value, resolve_sequence,
-    tenant_from_data, SequenceHop, FOREACH_CAP,
+    build_tool_args, classify_payload, derive_run_state, extract_data_items, hop_is_error,
+    is_write_skill, item_arg_value, mcp_tool_payload, quality_report, resolve_sequence,
+    summarize_hops, tenant_from_data, HopQuality, HopStatus, RunState, SequenceHop, FOREACH_CAP,
 };
 use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
@@ -52,43 +52,6 @@ impl ProcurementOrchestrator {
         }
     }
 
-    /// Peel MCP `tools/call` payload from a hop's stored `result` (Task / artifact).
-    fn mcp_tool_payload(hop: &Value) -> Option<Value> {
-        let data = hop
-            .pointer("/result/artifact/data")
-            .or_else(|| hop.pointer("/artifact/data"))
-            .or_else(|| hop.get("result"))?;
-        if let Some(s) = data
-            .pointer("/structuredContent/result")
-            .and_then(|v| v.as_str())
-        {
-            if let Ok(v) = serde_json::from_str::<Value>(s) {
-                return Some(v);
-            }
-        }
-        if let Some(text) = data.pointer("/content/0/text").and_then(|t| t.as_str()) {
-            if let Ok(v) = serde_json::from_str::<Value>(text) {
-                return Some(v);
-            }
-        }
-        Some(data.clone())
-    }
-
-    fn hop_is_error(resp_result: &Value) -> Option<String> {
-        let data = resp_result
-            .pointer("/artifact/data")
-            .or_else(|| resp_result.get("data"))
-            .unwrap_or(resp_result);
-        if data.get("isError").and_then(|v| v.as_bool()) == Some(true) {
-            let msg = data
-                .pointer("/content/0/text")
-                .and_then(|t| t.as_str())
-                .unwrap_or("tool returned isError");
-            return Some(msg.to_string());
-        }
-        None
-    }
-
     fn find_prior<'a>(prior: &'a [Value], hop_id: &str) -> Option<&'a Value> {
         prior
             .iter()
@@ -106,13 +69,13 @@ impl ProcurementOrchestrator {
                 spec.prior_hop
             )
         })?;
-        if prev.get("status").and_then(|v| v.as_str()) != Some("ok") {
+        if HopStatus::from_value(prev) != HopStatus::Ok {
             return Err(format!(
                 "foreach prior hop `{}` status is not ok",
                 spec.prior_hop
             ));
         }
-        let payload = Self::mcp_tool_payload(prev).unwrap_or(json!({}));
+        let payload = mcp_tool_payload(prev).unwrap_or(json!({}));
         let items = extract_data_items(&payload);
         let max = spec.max.min(FOREACH_CAP);
         let mut out = Vec::new();
@@ -164,20 +127,7 @@ impl ProcurementOrchestrator {
             .unwrap_or(true);
         if forward && !prior.is_empty() {
             if let Some(obj) = args.as_object_mut() {
-                let summary: Vec<Value> = prior
-                    .iter()
-                    .map(|r| {
-                        json!({
-                            "id": r.get("id"),
-                            "target_agent": r.get("target_agent"),
-                            "skill": r.get("skill"),
-                            "status": r.get("status"),
-                            "error": r.get("error"),
-                            "quality": r.get("quality"),
-                        })
-                    })
-                    .collect();
-                obj.insert("prior_hops".into(), json!(summary));
+                obj.insert("prior_hops".into(), json!(summarize_hops(prior)));
             }
         }
         Ok(args)
@@ -220,9 +170,9 @@ impl ProcurementOrchestrator {
                     "id": child_id,
                     "target_agent": hop.target_agent,
                     "skill": hop.skill,
-                    "status": "error",
+                    "status": HopStatus::Error.as_str(),
                     "error": e,
-                    "quality": "failed",
+                    "quality": HopQuality::Failed.as_str(),
                 });
             }
         };
@@ -234,9 +184,9 @@ impl ProcurementOrchestrator {
                     "id": child_id,
                     "target_agent": hop.target_agent,
                     "skill": hop.skill,
-                    "status": "error",
+                    "status": HopStatus::Error.as_str(),
                     "error": e,
-                    "quality": "failed",
+                    "quality": HopQuality::Failed.as_str(),
                 });
             }
         };
@@ -245,15 +195,15 @@ impl ProcurementOrchestrator {
         match agent.dispatch_skill(&hop.skill, &child).await {
             Ok(resp) => {
                 let result = resp.result.clone().unwrap_or(json!(null));
-                if let Some(err) = Self::hop_is_error(&result) {
+                if let Some(err) = hop_is_error(&result) {
                     json!({
                         "id": child_id,
                         "target_agent": hop.target_agent,
                         "skill": hop.skill,
-                        "status": "error",
+                        "status": HopStatus::Error.as_str(),
                         "error": err,
                         "result": result,
-                        "quality": "failed",
+                        "quality": HopQuality::Failed.as_str(),
                     })
                 } else {
                     let tool = result
@@ -261,18 +211,13 @@ impl ProcurementOrchestrator {
                         .cloned()
                         .unwrap_or(result.clone());
                     let quality = classify_payload(&hop.skill, &tool);
-                    let status = if quality == "stubbed" {
-                        "stubbed"
-                    } else {
-                        "ok"
-                    };
                     json!({
                         "id": child_id,
                         "target_agent": hop.target_agent,
                         "skill": hop.skill,
-                        "status": status,
+                        "status": quality.to_hop_status().as_str(),
                         "result": result,
-                        "quality": quality,
+                        "quality": quality.as_str(),
                     })
                 }
             }
@@ -280,9 +225,9 @@ impl ProcurementOrchestrator {
                 "id": child_id,
                 "target_agent": hop.target_agent,
                 "skill": hop.skill,
-                "status": "error",
+                "status": HopStatus::Error.as_str(),
                 "error": e.to_string(),
-                "quality": "failed",
+                "quality": HopQuality::Failed.as_str(),
             }),
         }
     }
@@ -317,15 +262,15 @@ impl ProcurementOrchestrator {
         for hop in &resolved.hops {
             if hop.human_gate {
                 let status = if dry_run {
-                    "planned_human_gate"
+                    HopStatus::PlannedHumanGate
                 } else {
-                    "awaiting_human"
+                    HopStatus::AwaitingHuman
                 };
                 results.push(json!({
                     "id": hop.id,
                     "target_agent": hop.target_agent,
                     "skill": hop.skill,
-                    "status": status,
+                    "status": status.as_str(),
                 }));
                 if !dry_run {
                     awaiting_human = Some(hop.id.clone());
@@ -341,9 +286,9 @@ impl ProcurementOrchestrator {
                     "id": hop.id,
                     "target_agent": hop.target_agent,
                     "skill": hop.skill,
-                    "status": "awaiting_human",
+                    "status": HopStatus::AwaitingHuman.as_str(),
                     "error": "write skill requires dry_run:true or allow_writes:true",
-                    "quality": "awaiting_approval",
+                    "quality": HopQuality::AwaitingApproval.as_str(),
                 }));
                 awaiting_human = Some(hop.id.clone());
                 break;
@@ -357,7 +302,11 @@ impl ProcurementOrchestrator {
                     "skill": hop.skill,
                     "write": is_write,
                     "foreach": hop.foreach.is_some(),
-                    "status": if present { "planned" } else { "planned_missing_agent" },
+                    "status": if present {
+                        HopStatus::Planned.as_str()
+                    } else {
+                        HopStatus::PlannedMissingAgent.as_str()
+                    },
                 }));
                 continue;
             }
@@ -377,9 +326,9 @@ impl ProcurementOrchestrator {
                                     "id": cid,
                                     "target_agent": hop.target_agent,
                                     "skill": hop.skill,
-                                    "status": "skipped",
+                                    "status": HopStatus::Skipped.as_str(),
                                     "error": "skipped_after_systematic_failure",
-                                    "quality": "failed",
+                                    "quality": HopQuality::Failed.as_str(),
                                 }));
                                 skipped += 1;
                                 continue;
@@ -387,8 +336,8 @@ impl ProcurementOrchestrator {
                             let row = self
                                 .dispatch_one(req, &payload, hop, &results, Some(item), &cid)
                                 .await;
-                            let st = row.get("status").and_then(|v| v.as_str()).unwrap_or("");
-                            if st == "error" {
+                            let st = HopStatus::from_value(&row);
+                            if st == HopStatus::Error {
                                 any_err = true;
                                 failed_hops.push(cid.clone());
                                 let sig = row
@@ -400,7 +349,7 @@ impl ProcurementOrchestrator {
                                     Some((prev, n)) if prev == sig => Some((sig, n + 1)),
                                     _ => Some((sig, 1)),
                                 };
-                            } else if st == "stubbed" {
+                            } else if st == HopStatus::Stubbed {
                                 any_stub = true;
                                 consecutive_same = None;
                                 if !allow_stubs {
@@ -412,29 +361,23 @@ impl ProcurementOrchestrator {
                             }
                             child_results.push(row);
                         }
-                        let status = if any_err {
-                            "partial"
+                        let (status, quality) = if any_err {
+                            (HopStatus::Partial, HopQuality::Failed)
                         } else if any_stub {
-                            "stubbed"
+                            (HopStatus::Stubbed, HopQuality::Stubbed)
                         } else {
-                            "ok"
+                            (HopStatus::Ok, HopQuality::Real)
                         };
                         results.push(json!({
                             "id": hop.id,
                             "target_agent": hop.target_agent,
                             "skill": hop.skill,
-                            "status": status,
+                            "status": status.as_str(),
                             "foreach": true,
                             "items": child_results.len(),
                             "skipped": skipped,
                             "results": child_results,
-                            "quality": if any_err {
-                                "failed"
-                            } else if any_stub {
-                                "stubbed"
-                            } else {
-                                "real"
-                            },
+                            "quality": quality.as_str(),
                         }));
                         if any_err && stop_on_error {
                             break;
@@ -445,9 +388,9 @@ impl ProcurementOrchestrator {
                             "id": hop.id,
                             "target_agent": hop.target_agent,
                             "skill": hop.skill,
-                            "status": "error",
+                            "status": HopStatus::Error.as_str(),
                             "error": e,
-                            "quality": "failed",
+                            "quality": HopQuality::Failed.as_str(),
                         }));
                         failed_hops.push(hop.id.clone());
                         if stop_on_error {
@@ -461,14 +404,14 @@ impl ProcurementOrchestrator {
             let row = self
                 .dispatch_one(req, &payload, hop, &results, None, &hop.id)
                 .await;
-            let st = row.get("status").and_then(|v| v.as_str()).unwrap_or("");
-            if st == "error" || st == "partial" {
+            let st = HopStatus::from_value(&row);
+            if matches!(st, HopStatus::Error | HopStatus::Partial) {
                 failed_hops.push(hop.id.clone());
                 results.push(row);
                 if stop_on_error {
                     break;
                 }
-            } else if st == "stubbed" {
+            } else if st == HopStatus::Stubbed {
                 if !allow_stubs {
                     failed_hops.push(hop.id.clone());
                 }
@@ -482,8 +425,7 @@ impl ProcurementOrchestrator {
         }
 
         let quality = quality_report(&results);
-        let (state, ok, partial) =
-            derive_run_state(&results, &failed_hops, awaiting_human.as_ref());
+        let state = derive_run_state(&results, &failed_hops, awaiting_human.as_ref());
 
         Ok(json!({
             "orchestrator": self.cfg.id,
@@ -491,9 +433,9 @@ impl ProcurementOrchestrator {
             "next": resolved.next,
             "dry_run": dry_run,
             "allow_stubs": allow_stubs,
-            "state": state,
-            "ok": ok,
-            "partial": partial,
+            "state": state.as_str(),
+            "ok": state.ok(),
+            "partial": state.partial(),
             "failed_hops": failed_hops,
             "awaiting_human": awaiting_human,
             "quality": quality,
@@ -502,131 +444,11 @@ impl ProcurementOrchestrator {
     }
 }
 
-fn quality_report(hops: &[Value]) -> Value {
-    let mut real = 0;
-    let mut empty = 0;
-    let mut stubbed = 0;
-    let mut failed = 0;
-    let mut awaiting_approval = 0;
-    let mut skipped = 0;
-    for h in hops {
-        // Count foreach children when present.
-        if let Some(children) = h.get("results").and_then(|v| v.as_array()) {
-            for c in children {
-                tally_hop(
-                    c,
-                    &mut real,
-                    &mut empty,
-                    &mut stubbed,
-                    &mut failed,
-                    &mut awaiting_approval,
-                    &mut skipped,
-                );
-            }
-            continue;
-        }
-        tally_hop(
-            h,
-            &mut real,
-            &mut empty,
-            &mut stubbed,
-            &mut failed,
-            &mut awaiting_approval,
-            &mut skipped,
-        );
-    }
-    let accounted = real + stubbed + failed + awaiting_approval + skipped;
-    let fully_real = stubbed == 0 && failed == 0 && awaiting_approval == 0 && real > 0;
-    let summary = format!(
-        "{real} of {accounted} hops real, {stubbed} stubbed, {failed} failed, {awaiting_approval} awaiting approval"
-    );
-    json!({
-        "real": real,
-        "empty": empty,
-        "stubbed": stubbed,
-        "failed": failed,
-        "awaiting_approval": awaiting_approval,
-        "skipped": skipped,
-        "fully_real": fully_real,
-        "summary": summary,
-        "total_hops": hops.len(),
-    })
-}
-
-fn tally_hop(
-    h: &Value,
-    real: &mut u32,
-    empty: &mut u32,
-    stubbed: &mut u32,
-    failed: &mut u32,
-    awaiting_approval: &mut u32,
-    skipped: &mut u32,
-) {
-    match h.get("quality").and_then(|v| v.as_str()).unwrap_or("") {
-        "real" => *real += 1,
-        "empty" => {
-            *empty += 1;
-            *stubbed += 1;
-        }
-        "stubbed" => *stubbed += 1,
-        "failed" => *failed += 1,
-        "awaiting_approval" => *awaiting_approval += 1,
-        _ => match h.get("status").and_then(|v| v.as_str()) {
-            Some("ok") => *real += 1,
-            Some("stubbed") => *stubbed += 1,
-            Some("skipped") => *skipped += 1,
-            Some("awaiting_human") => *awaiting_approval += 1,
-            Some("error") | Some("blocked_write") | Some("partial") => *failed += 1,
-            _ => {}
-        },
-    }
-}
-
-/// Run-level honesty: completed / completed_with_warnings / partial / failed / awaiting_human.
-fn derive_run_state(
-    results: &[Value],
-    failed_hops: &[String],
-    awaiting: Option<&String>,
-) -> (&'static str, bool, bool) {
-    if awaiting.is_some() {
-        return ("awaiting_human", false, false);
-    }
-    let has_real_ok = results.iter().any(|h| {
-        h.get("status").and_then(|v| v.as_str()) == Some("ok")
-            || h.get("results")
-                .and_then(|v| v.as_array())
-                .is_some_and(|cs| {
-                    cs.iter()
-                        .any(|c| c.get("status").and_then(|v| v.as_str()) == Some("ok"))
-                })
-    });
-    let has_stub = results.iter().any(|h| {
-        h.get("status").and_then(|v| v.as_str()) == Some("stubbed")
-            || h.get("quality").and_then(|v| v.as_str()) == Some("stubbed")
-            || h.get("results")
-                .and_then(|v| v.as_array())
-                .is_some_and(|cs| {
-                    cs.iter()
-                        .any(|c| c.get("status").and_then(|v| v.as_str()) == Some("stubbed"))
-                })
-    });
-    if failed_hops.is_empty() {
-        if has_stub {
-            return ("completed_with_warnings", true, false);
-        }
-        return ("completed", true, false);
-    }
-    if has_real_ok {
-        return ("partial", false, true);
-    }
-    ("failed", false, false)
-}
-
-fn task_status_for_state(state: &str) -> TaskStatus {
+fn task_status_for_run_state(state: RunState) -> TaskStatus {
     match state {
-        "awaiting_human" => TaskStatus::InputRequired,
-        "failed" | "partial" => TaskStatus::Failed,
-        _ => TaskStatus::Completed,
+        RunState::AwaitingHuman => TaskStatus::InputRequired,
+        RunState::Failed | RunState::Partial => TaskStatus::Failed,
+        RunState::Completed | RunState::CompletedWithWarnings => TaskStatus::Completed,
     }
 }
 
@@ -658,10 +480,11 @@ impl AgentBackend for ProcurementOrchestrator {
             let state = data
                 .get("state")
                 .and_then(|v| v.as_str())
-                .unwrap_or("completed");
+                .and_then(RunState::parse)
+                .unwrap_or(RunState::Completed);
             let task = task_with_status(
                 skill,
-                task_status_for_state(state),
+                task_status_for_run_state(state),
                 Artifact {
                     name: skill.into(),
                     mime_type: "application/json".into(),

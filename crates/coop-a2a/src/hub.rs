@@ -229,15 +229,9 @@ impl HubService {
             .as_ref()
             .and_then(|r| r.pointer("/artifact/data/state"))
             .and_then(|v| v.as_str())
+            .and_then(coop_recipes::RunState::parse)
         {
-            match state {
-                "awaiting_human" => "awaiting_human",
-                "partial" => "partial",
-                "failed" => "error",
-                "completed_with_warnings" => "ok",
-                "completed" => "ok",
-                other => other,
-            }
+            state.persist_status()
         } else if resp
             .result
             .as_ref()

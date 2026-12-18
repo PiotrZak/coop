@@ -27,11 +27,18 @@
 use anyhow::{bail, Result};
 use serde_json::Value;
 
+pub mod mcp_payload;
+pub mod sequence_outcome;
 pub mod skill_meta;
-pub use skill_meta::{
-    build_tool_args, extract_data_items, is_write_skill, item_arg_value, tenant_from_data,
-    FOREACH_CAP,
+
+pub use mcp_payload::{
+    classify_payload, extract_data_items, hop_is_error, item_arg_value, mcp_tool_payload,
+    tenant_from_data, FOREACH_CAP,
 };
+pub use sequence_outcome::{
+    derive_run_state, quality_report, summarize_hops, HopQuality, HopStatus, RunState,
+};
+pub use skill_meta::{build_tool_args, is_write_skill};
 
 /// Domain events that open a documented journey stage.
 pub mod events {
@@ -201,8 +208,8 @@ fn capability_journey() -> Vec<SequenceHop> {
     hops
 }
 
-/// Tenant graph pull (Lindle MCP) then OCDS push (Pipeworx).
-pub fn mcp_pull_push() -> Vec<SequenceHop> {
+/// Shared Lindle pull fragment (suppliers / renewals / concentration).
+pub fn mcp_lindle_pull_core() -> Vec<SequenceHop> {
     vec![
         SequenceHop::cmd("0.pull.suppliers", "mcp-lindle", "list-all-suppliers"),
         SequenceHop::cmd("0.pull.renewals", "mcp-lindle", "renewal-impact-analysis"),
@@ -211,25 +218,40 @@ pub fn mcp_pull_push() -> Vec<SequenceHop> {
             "mcp-lindle",
             "supplier-concentration-analysis",
         ),
-        SequenceHop::cmd("0.push.ocds", "pipeworx", "oc_tender_search"),
     ]
+}
+
+/// Tenant graph pull (Lindle MCP) then OCDS push (Pipeworx).
+pub fn mcp_pull_push() -> Vec<SequenceHop> {
+    let mut hops = mcp_lindle_pull_core();
+    hops.push(SequenceHop::cmd(
+        "0.push.ocds",
+        "pipeworx",
+        "oc_tender_search",
+    ));
+    hops
 }
 
 /// Basic live demo for tenant `acme`: mcp-lindle graph pull → Pipeworx OCDS.
 /// Needs `mcp-lindle` + `pipeworx` on fleet `procurement` (no MAS).
 pub fn capability_journey_basic() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("0.pull.suppliers", "mcp-lindle", "list-all-suppliers"),
-        SequenceHop::cmd("0.pull.renewals", "mcp-lindle", "renewal-impact-analysis"),
-        SequenceHop::cmd(
-            "0.pull.concentration",
-            "mcp-lindle",
-            "supplier-concentration-analysis",
-        ),
-        SequenceHop::cmd("0.pull.risk", "mcp-lindle", "top-risk-suppliers"),
-        SequenceHop::cmd("0.push.coverage", "pipeworx", "oc_coverage"),
-        SequenceHop::cmd("0.push.ocds", "pipeworx", "oc_tender_search"),
-    ]
+    let mut hops = mcp_lindle_pull_core();
+    hops.push(SequenceHop::cmd(
+        "0.pull.risk",
+        "mcp-lindle",
+        "top-risk-suppliers",
+    ));
+    hops.push(SequenceHop::cmd(
+        "0.push.coverage",
+        "pipeworx",
+        "oc_coverage",
+    ));
+    hops.push(SequenceHop::cmd(
+        "0.push.ocds",
+        "pipeworx",
+        "oc_tender_search",
+    ));
+    hops
 }
 
 // --- Lindle tenant scenarios: pull mcp-lindle → push sinks --------------------

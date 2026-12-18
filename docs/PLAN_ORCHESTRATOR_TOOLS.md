@@ -1,8 +1,6 @@
 # Procurement orchestrator — common truth + implementation plan
 
 **This is the single source of truth** for journeys, MCP response handling, and tool/orchestrator fixes.  
-Older notes redirect here: [TODO_ORCHESTRATOR_IMPROVEMENTS](./TODO_ORCHESTRATOR_IMPROVEMENTS.md) · [TODO_JOURNEY_IMPROVEMENTS](./TODO_JOURNEY_IMPROVEMENTS.md).
-
 **Scope:** Coop `procurement.sequence` + tools (`mcp-lindle`, `pipeworx`, `mcp-enterprise-proc`, `mcp-zavora-*`).  
 **Out of scope except detection:** messy titles, missing supplier links, risk=1.0 — Lindle owns fixes; Coop may flag.  
 **Evidence:** tenant `synthapse` · Redis `coop:result:synth2-*`.
