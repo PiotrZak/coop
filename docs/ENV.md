@@ -58,9 +58,9 @@ Empty Redis seeds **demo Identity principals only** — never agents/fleets from
 | Path | Role | Checks |
 |------|------|--------|
 | `GET /health` | Liveness | Process up (`{ "ok": true, "role": "auth_hub" }`) — Docker / Cloud Run |
-| `GET /ready` | Readiness | Redis · Temporal · each connected outside agent · BC summary; **503** if any required check fails |
+| `GET /ready` | Readiness | Redis · Temporal · agents · **MCP connectors** · BC summary; **503** if any required check fails |
 
-`/ready` dependencies: Redis PING when `COOP_REDIS_URL` is set; Temporal connect via `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` (+ `TEMPORAL_API_KEY` on prod Cloud); `ensure_ready` on every registered agent (`POST /agents/connect`). Empty agent roster is OK (connect-first).
+`/ready` dependencies: Redis PING when `COOP_REDIS_URL` is set; Temporal connect via `TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` (+ `TEMPORAL_API_KEY` on prod Cloud); `ensure_ready` on every registered agent (`POST /agents/connect`); `dependencies.connectors` lists MCP backends (`kind=mcp`) with `id` / `base_url` / `skills` / `ok`. Empty agent/connector roster is OK (connect-first).
 
 **Temporal split:** local / compose → `localhost:7233` or `temporal:7233` (no API key). **Prod only** → Temporal Cloud via GitHub `TEMPORAL_*` + Secret Manager `TEMPORAL_API_KEY` ([DEPLOY.md](./DEPLOY.md)).
 
