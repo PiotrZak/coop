@@ -27,13 +27,14 @@ Registered as `target_agent=procurement-orchestrator`. **One skill:** `procureme
 | `data` / `steps.{id\|skill}` | Shared or per-hop payload |
 
 ```text
-capability.journey              → Discover → Analyze → Decide → Negotiate → Act → Audit
+capability.journey              → MCP pull (lindle-mcp) → push (pipeworx)
+                                → Discover → Analyze → Decide → Negotiate → Act → Audit
 contract.pipeline.draft         → request → draft → dpa → «review_drafts»
         └─ next ──────────────► contract.pipeline.negotiate → … → «approve_terms»
         └─ next ──────────────► contract.pipeline.close → votes → «legal» → «signature»
 ```
 
-Hop tables match the TODO doc (including `clutch.read` on discover). Human gate → response `next`; continue with that `on`.
+Hop tables match the TODO doc. Prior hop results are forwarded as `prior_hops` on later hops (`forward_prior: false` to disable). Human gate → response `next`; continue with that `on`.
 
 ```bash
 curl -s -X POST http://127.0.0.1:7090/a2a \

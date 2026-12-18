@@ -21,22 +21,64 @@ impl ProcurementOrchestrator {
     }
 
     /// Body for a hop: `steps.{id|skill}` override, else `data`, else payload minus controls.
-    fn hop_data(payload: &Value, hop: &SequenceHop) -> Value {
-        if let Some(steps) = payload.get("steps") {
+    /// When `forward_prior` is true (default), attach prior hop summaries as `prior_hops`
+    /// so Pipeworx/sink MCPs can consume Lindle MCP pull results.
+    fn hop_data(payload: &Value, hop: &SequenceHop, prior: &[Value]) -> Value {
+        let mut data = if let Some(steps) = payload.get("steps") {
             if let Some(by_id) = steps.get(&hop.id) {
-                return by_id.clone();
+                by_id.clone()
+            } else if let Some(by_skill) = steps.get(&hop.skill) {
+                by_skill.clone()
+            } else {
+                Self::shared_or_stripped(payload)
             }
-            if let Some(by_skill) = steps.get(&hop.skill) {
-                return by_skill.clone();
+        } else {
+            Self::shared_or_stripped(payload)
+        };
+
+        let forward = payload
+            .get("forward_prior")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        if forward && !prior.is_empty() {
+            if !data.is_object() {
+                data = json!({ "value": data });
+            }
+            if let Some(obj) = data.as_object_mut() {
+                let summary: Vec<Value> = prior
+                    .iter()
+                    .map(|r| {
+                        json!({
+                            "id": r.get("id"),
+                            "target_agent": r.get("target_agent"),
+                            "skill": r.get("skill"),
+                            "status": r.get("status"),
+                            "result": r.get("result"),
+                        })
+                    })
+                    .collect();
+                obj.insert("prior_hops".into(), json!(summary));
             }
         }
+        data
+    }
+
+    fn shared_or_stripped(payload: &Value) -> Value {
         if let Some(shared) = payload.get("data") {
             return shared.clone();
         }
         match payload {
             Value::Object(map) => {
                 let mut out = map.clone();
-                for k in ["sequence", "steps", "data", "dry_run", "on", "event"] {
+                for k in [
+                    "sequence",
+                    "steps",
+                    "data",
+                    "dry_run",
+                    "on",
+                    "event",
+                    "forward_prior",
+                ] {
                     out.remove(k);
                 }
                 Value::Object(out)
@@ -126,7 +168,7 @@ impl ProcurementOrchestrator {
                 }
             };
 
-            let data = Self::hop_data(&payload, hop);
+            let data = Self::hop_data(&payload, hop, &results);
             let child = Self::child_request(req, hop, data);
             match agent.dispatch_skill(&hop.skill, &child).await {
                 Ok(resp) => results.push(json!({
@@ -344,6 +386,75 @@ mod tests {
             .clone();
         assert_eq!(hops[0]["status"], "ok");
         assert_eq!(hops[1]["status"], "ok");
+    }
+
+    struct CapturingBackend {
+        cfg: AgentBackendConfig,
+        last_data: Arc<std::sync::Mutex<Option<Value>>>,
+    }
+
+    impl AgentBackend for CapturingBackend {
+        fn config(&self) -> &AgentBackendConfig {
+            &self.cfg
+        }
+        fn ensure_ready(
+            &self,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn dispatch_skill<'a>(
+            &'a self,
+            skill: &'a str,
+            req: &'a JsonRpcRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
+        {
+            Box::pin(async move {
+                let msg = message_from_params(&req.params);
+                *self.last_data.lock().unwrap() = msg.data_value();
+                Ok(JsonRpcResponse::ok(
+                    req.id.clone(),
+                    json!({ "echo_skill": skill, "agent": self.cfg.id }),
+                ))
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn forwards_prior_hops_into_next_data() {
+        let pipe = Arc::new(CapturingBackend {
+            cfg: stub_cfg("pipeworx", &["oc_tender_search"]),
+            last_data: Arc::new(std::sync::Mutex::new(None)),
+        });
+        let captured = pipe.last_data.clone();
+        let siblings = AgentRegistry::new(vec![
+            Arc::new(NoopBackend {
+                cfg: stub_cfg("lindle-mcp", &["list-all-suppliers"]),
+            }),
+            pipe,
+        ]);
+        let req = JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: "1".into(),
+            method: "message/send".into(),
+            params: json!({
+                "skill": "procurement.sequence",
+                "message": {"role":"user","parts":[{"kind":"data","data":{
+                    "data": {"tenant_id": "acme"},
+                    "sequence": [
+                        {"id":"0.pull.suppliers","target_agent":"lindle-mcp","skill":"list-all-suppliers"},
+                        {"id":"0.push.ocds","target_agent":"pipeworx","skill":"oc_tender_search"}
+                    ]
+                }}]}
+            }),
+        };
+        orch(siblings)
+            .dispatch_skill("procurement.sequence", &req)
+            .await
+            .unwrap();
+        let data = captured.lock().unwrap().clone().unwrap();
+        assert_eq!(data["tenant_id"], "acme");
+        assert_eq!(data["prior_hops"][0]["id"], "0.pull.suppliers");
+        assert_eq!(data["prior_hops"][0]["status"], "ok");
     }
 
     #[tokio::test]

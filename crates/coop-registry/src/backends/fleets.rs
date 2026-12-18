@@ -15,7 +15,8 @@ pub fn demo_procurement_fleet() -> coop_domain::Fleet {
             FleetAgent::system("procurement-orchestrator"),
             FleetAgent::system("agents-http"),
             FleetAgent::system("mas"),
-            FleetAgent::system("mcp"),
+            FleetAgent::system("lindle-mcp"),
+            FleetAgent::system("pipeworx"),
         ],
     }
 }
@@ -29,9 +30,10 @@ mod tests {
     fn demo_systems_only() {
         let f = demo_procurement_fleet();
         assert_eq!(f.id, "ProcureIQ");
-        assert_eq!(f.members().count(), 6);
+        assert_eq!(f.members().count(), 7);
         assert_eq!(f.get("agent-a").unwrap().role, FleetRole::System);
         assert!(f.contains("mas"));
-        assert!(f.contains("mcp"));
+        assert!(f.contains("lindle-mcp"));
+        assert!(f.contains("pipeworx"));
     }
 }
