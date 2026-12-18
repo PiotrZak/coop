@@ -13,6 +13,4 @@ credentials.json
 **/*.tfstate.*
 **/crash.log
 **/.terraform.lock.hcl
-site/node_modules/
-site/dist/
 .vendor/
