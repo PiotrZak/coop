@@ -381,6 +381,7 @@ pub async fn delete_fleet_member(
     Json(serde_json::json!(fleet)).into_response()
 }
 
+#[allow(clippy::result_large_err)]
 fn require_fleet_grant(
     principal: &Principal,
     fleet_id: &str,
@@ -407,6 +408,7 @@ fn parse_if_match(headers: &HeaderMap) -> Option<u64> {
         .and_then(|s| s.parse().ok())
 }
 
+#[allow(clippy::result_large_err)]
 fn require_if_match(headers: &HeaderMap, current: u64) -> Result<(), axum::response::Response> {
     let Some(expected) = parse_if_match(headers) else {
         return Err((
