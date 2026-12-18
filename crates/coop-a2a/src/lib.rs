@@ -13,6 +13,7 @@ pub mod http;
 pub mod http_base;
 pub mod hub;
 pub mod models;
+pub mod observability;
 pub mod peer;
 pub mod registry_http;
 pub mod temporal_fleet;

@@ -84,6 +84,9 @@ Empty Redis seeds **demo Identity principals only** — never agents/fleets from
 | `TEMPORAL_API_KEY` | none | **Prod Cloud only** — TLS + Bearer |
 | `TEMPORAL_TASK_QUEUE` | `procurement` | Worker / fleet start task queue |
 | `EXA_MCP_URL` + `EXA_API_KEY` | none | **Planned** — Exa system backend ([PLAN_EXA.md](./PLAN_EXA.md)) |
+| `LANGFUSE_SECRET_KEY` | none | Optional OTEL traces ([TODO_LANGFUSE.md](./TODO_LANGFUSE.md)); off when unset |
+| `LANGFUSE_PROJECT_ID` (or `LANGFUSE_PUBLIC_KEY`) | none | Langfuse project id header (with secret) |
+| `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | Langfuse host (`…/api/public/otel/v1/traces`) |
 
 Skill→route maps are **fixed in code** (`agents_http_config`, `mas_config`) and applied on connect. Journey recipes: Process BC `coop-temporal` / `journey.rs`.
 
