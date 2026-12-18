@@ -107,10 +107,7 @@ impl FleetStore {
             .get("revision")
             .and_then(|r| r.parse().ok())
             .unwrap_or(1);
-        let name = map
-            .get("name")
-            .cloned()
-            .filter(|n| !n.trim().is_empty());
+        let name = map.get("name").cloned().filter(|n| !n.trim().is_empty());
         Ok(Some(Fleet {
             id: fleet_id,
             name,

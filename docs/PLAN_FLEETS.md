@@ -457,21 +457,21 @@ Atomic with mutation (or outbox). Application logs are not the audit trail.
 
 ### Hygiene
 
-- [ ] Canonical id `procurement`; validate `[a-z0-9-]{3,64}`
+- [x] Canonical id `procurement`; validate `[a-z0-9-]{3,64}`
 - [ ] README connect → `gateway-service-key`; scrub stale docs
 
 ### Safety
 
-- [ ] Invariant tests (§7)
-- [ ] Axum membership layer; fail closed; `COOP_DEV_OPEN_FLEETS` for local
-- [ ] Path `fleet_id` binding; scoped Service/Admin
-- [ ] AuthZ on Registry revision (sync refresh or 503)
+- [x] Invariant tests (core membership / lifecycle; expand §8 remaining cases)
+- [x] Axum membership layer; fail closed; `COOP_DEV_OPEN_FLEETS` for local
+- [x] Path `fleet_id` binding; scoped Service/Admin
+- [x] AuthZ on Registry revision (sync refresh or 503)
 
 ### Model & store
 
-- [ ] Shared Fleet / FleetMember / status / revision types
-- [ ] Edge storage + reverse index + migration
-- [ ] Atomic audit + revision bump
+- [x] Shared Fleet status / revision / name + member Active|Suspended (agents[] projection)
+- [ ] Edge storage + reverse index + migration (`PLAN_REDIS` schema 2)
+- [x] Revision bump on mutations; audit via structured logs (STREAM outbox later)
 
 ### Lifecycle API
 

@@ -9,9 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
-use coop_domain::{
-    validate_fleet_id, Fleet, FleetAgent, FleetStatus, Principal, Scope,
-};
+use coop_domain::{validate_fleet_id, Fleet, FleetAgent, FleetStatus, Principal, Scope};
 use serde::Deserialize;
 
 pub async fn agent_card(State(s): State<AppState>) -> impl IntoResponse {
@@ -179,12 +177,7 @@ pub async fn create_fleet(
         }
     }
 
-    if load_fleet(&s, &id)
-        .await
-        .ok()
-        .flatten()
-        .is_some()
-    {
+    if load_fleet(&s, &id).await.ok().flatten().is_some() {
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({ "error": "fleet_exists", "id": id })),
@@ -193,7 +186,11 @@ pub async fn create_fleet(
     }
 
     let mut fleet = Fleet::new(&id);
-    if let Some(name) = body.name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
+    if let Some(name) = body
+        .name
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+    {
         fleet.name = Some(name);
     }
     for m in body.members {
@@ -312,7 +309,8 @@ pub async fn put_fleet_member(
     Path((id, agent)): Path<(String, String)>,
     body: Option<Json<UpsertMemberBody>>,
 ) -> impl IntoResponse {
-    let (principal, decision) = match authorize_scope(&s, &headers, Scope::FleetMemberManage).await {
+    let (principal, decision) = match authorize_scope(&s, &headers, Scope::FleetMemberManage).await
+    {
         Ok(v) => v,
         Err(resp) => return resp,
     };
@@ -377,7 +375,8 @@ pub async fn delete_fleet_member(
     headers: HeaderMap,
     Path((id, agent)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    let (principal, decision) = match authorize_scope(&s, &headers, Scope::FleetMemberManage).await {
+    let (principal, decision) = match authorize_scope(&s, &headers, Scope::FleetMemberManage).await
+    {
         Ok(v) => v,
         Err(resp) => return resp,
     };
@@ -654,7 +653,10 @@ async fn authorize_scope(
     Ok((principal, decision))
 }
 
-fn require_fleet_grant(principal: &Principal, fleet_id: &str) -> Result<(), axum::response::Response> {
+fn require_fleet_grant(
+    principal: &Principal,
+    fleet_id: &str,
+) -> Result<(), axum::response::Response> {
     if principal.has_fleet_scope(fleet_id) {
         Ok(())
     } else {
