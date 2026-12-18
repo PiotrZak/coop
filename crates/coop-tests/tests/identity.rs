@@ -273,6 +273,66 @@ fn auth_failure_maps_identity_unavailable_to_503() {
 }
 
 #[test]
+fn auth_failure_prefers_authn_denial_over_503() {
+    use coop_a2a::models::auth_failure;
+    let (status, _) =
+        auth_failure("identity unavailable: principal x disabled (principal_disabled)");
+    assert_eq!(status.as_u16(), 401);
+    let (status, _) =
+        auth_failure("identity unavailable: invalid credentials (credential_invalid)");
+    assert_eq!(status.as_u16(), 401);
+}
+
+#[test]
+fn fleet_run_scopes_require_medium() {
+    assert_eq!(Scope::FleetRead.min_assurance(), AssuranceLevel::Medium);
+    assert_eq!(Scope::FleetRunStart.min_assurance(), AssuranceLevel::Medium);
+    assert_eq!(
+        Scope::FleetRunSignal.min_assurance(),
+        AssuranceLevel::Medium
+    );
+    assert_eq!(Scope::FleetRunRead.min_assurance(), AssuranceLevel::Medium);
+}
+
+#[tokio::test]
+async fn conflicting_jwt_and_api_key_rejected() {
+    use coop_identity::JwtAuth;
+    use jsonwebtoken::{encode, EncodingKey, Header};
+    use serde::Serialize;
+
+    #[derive(Serialize)]
+    struct Claims {
+        sub: String,
+        iss: String,
+        aud: String,
+        exp: usize,
+    }
+
+    let jwt = JwtAuth::hs256("https://issuer.test", "coop-gateway", b"secret");
+    let claims = Claims {
+        sub: "agent-a".into(),
+        iss: "https://issuer.test".into(),
+        aud: "coop-gateway".into(),
+        exp: usize::MAX / 2,
+    };
+    let token = encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(b"secret"),
+    )
+    .unwrap();
+    let auth = IdentityAuth::new(ApiKeyDirectory::demo(), Some(jwt), None);
+    let mut h = HeaderMap::new();
+    h.insert(
+        AUTHORIZATION,
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    h.insert("x-api-key", HeaderValue::from_static("gateway-service-key"));
+    let err = auth.authenticate(&h).await.unwrap_err().to_string();
+    assert!(err.contains("conflicting"), "err={err}");
+}
+
+#[test]
 fn service_cannot_policy_write_admin_can() {
     assert!(!Role::Service.grants(Scope::PolicyWrite));
     assert!(Role::Admin.grants(Scope::PolicyWrite));
@@ -283,16 +343,19 @@ fn service_cannot_policy_write_admin_can() {
 async fn operator_and_service_denied_identity_provision() {
     std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
     let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
-    let op = auth
+    let (_, _, op) = auth
         .authorize_decision(&bearer("agent-a-demo-key"), Scope::PolicyWrite)
-        .await;
-    assert!(op.is_err(), "operator must not policy:write");
-    let svc = auth
+        .await
+        .unwrap();
+    assert!(!op.allowed, "operator must not policy:write");
+    let (_, _, svc) = auth
         .authorize_decision(&bearer("gateway-service-key"), Scope::PolicyWrite)
-        .await;
-    assert!(svc.is_err(), "service must not policy:write");
-    let admin = auth
+        .await
+        .unwrap();
+    assert!(!svc.allowed, "service must not policy:write");
+    let (_, _, admin) = auth
         .authorize_decision(&bearer("admin-demo-key"), Scope::PolicyWrite)
-        .await;
-    assert!(admin.is_ok(), "admin + relax should policy:write");
+        .await
+        .unwrap();
+    assert!(admin.allowed, "admin + relax should policy:write");
 }

@@ -27,6 +27,15 @@ pub async fn list_fleets(State(s): State<AppState>, headers: HeaderMap) -> impl 
             }
         };
     audit_decision("fleet.list", &decision);
+    if !decision.allowed {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": decision.reason.map(|r| r.as_str()).unwrap_or("denied")
+            })),
+        )
+            .into_response();
+    }
 
     let fleets = if let Some(store) = &s.store {
         match store.fleets().list_fleets().await {
@@ -47,14 +56,20 @@ pub async fn list_fleets(State(s): State<AppState>, headers: HeaderMap) -> impl 
 
     let visible: Vec<_> = fleets
         .into_iter()
-        .filter(|f| {
-            principal.has_fleet_scope(&f.id)
-                || principal.mapped_agent_id().is_some_and(|id| f.contains(id))
-        })
+        .filter(|f| roster_visible(&principal, f))
         .collect();
 
     let _ = evidence;
     Json(serde_json::json!({ "fleets": visible })).into_response()
+}
+
+fn roster_visible(principal: &coop_domain::Principal, f: &Fleet) -> bool {
+    f.is_active()
+        && !f.is_empty_roster()
+        && (principal.has_fleet_scope(&f.id)
+            || principal
+                .mapped_agent_id()
+                .is_some_and(|id| f.contains_active(id)))
 }
 
 pub async fn get_fleet(
@@ -72,6 +87,15 @@ pub async fn get_fleet(
             }
         };
     audit_decision("fleet.get", &decision);
+    if !decision.allowed {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": decision.reason.map(|r| r.as_str()).unwrap_or("denied")
+            })),
+        )
+            .into_response();
+    }
     let _ = evidence;
 
     let fleet = if let Some(store) = &s.store {
@@ -105,11 +129,7 @@ pub async fn get_fleet(
             .into_response();
     };
 
-    let allowed = principal.has_fleet_scope(&fleet.id)
-        || principal
-            .mapped_agent_id()
-            .is_some_and(|aid| fleet.contains(aid));
-    if !allowed {
+    if !roster_visible(&principal, &fleet) {
         return (
             axum::http::StatusCode::FORBIDDEN,
             Json(serde_json::json!({ "error": "not_fleet_member" })),
@@ -139,8 +159,29 @@ pub async fn connect_agent(
         }
     };
     audit_decision("agent.connect", &decision);
+    if !decision.allowed {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "error": decision.reason.map(|r| r.as_str()).unwrap_or("denied")
+            })),
+        )
+            .into_response();
+    }
     let trust = evidence.assurance;
     let proof = evidence.method;
+
+    // Authorize the requested fleet before mutating roster (incl. implicit create).
+    if let Some(fleet_id) = body
+        .fleet_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Err(resp) = authorize_connect_fleet(&s, &principal, fleet_id, trust).await {
+            return resp;
+        }
+    }
 
     match connect::prepare(body).await {
         Ok(prepared) => {
@@ -212,5 +253,66 @@ pub async fn connect_agent(
             };
             (status, Json(serde_json::json!({ "error": msg }))).into_response()
         }
+    }
+}
+
+async fn authorize_connect_fleet(
+    s: &AppState,
+    principal: &coop_domain::Principal,
+    fleet_id: &str,
+    assurance: coop_domain::AssuranceLevel,
+) -> Result<(), axum::response::Response> {
+    if let Err(e) = s.hub.sync_fleets().await {
+        return Err((
+            e.http_status(),
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response());
+    }
+    let exists = s
+        .fleets
+        .read()
+        .expect("fleets")
+        .iter()
+        .any(|f| f.id == fleet_id);
+    if exists {
+        match s
+            .hub
+            .check_fleet_member(principal, fleet_id, assurance)
+            .await
+        {
+            Ok(d) => {
+                audit_decision("agent.connect.fleet", &d);
+                Ok(())
+            }
+            Err(e) => Err((
+                e.http_status(),
+                Json(serde_json::json!({ "error": e.to_string() })),
+            )
+                .into_response()),
+        }
+    } else {
+        // Implicit create — need fleet:create; scoped Service/Admin must grant this fleet id.
+        if principal.authorize(Scope::FleetCreate).is_err() {
+            return Err((
+                axum::http::StatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "error": "fleet_create_denied" })),
+            )
+                .into_response());
+        }
+        if principal.is_service_or_admin()
+            && !principal.fleet_ids.is_empty()
+            && !principal.has_fleet_scope(fleet_id)
+        {
+            return Err((
+                axum::http::StatusCode::FORBIDDEN,
+                Json(serde_json::json!({
+                    "error": "fleet_scope_denied",
+                    "fleet_id": fleet_id
+                })),
+            )
+                .into_response());
+        }
+        Ok(())
     }
 }

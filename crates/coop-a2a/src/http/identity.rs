@@ -88,6 +88,15 @@ async fn authorize_mutate(
             (status, msg)
         })?;
     audit_decision("identity.mutate", &decision);
+    if !decision.allowed {
+        return Err((
+            StatusCode::FORBIDDEN,
+            decision
+                .reason
+                .map(|r| r.as_str().to_string())
+                .unwrap_or_else(|| "denied".into()),
+        ));
+    }
     Ok((principal, decision))
 }
 
@@ -105,6 +114,15 @@ async fn authorize_read(
             (status, msg)
         })?;
     audit_decision("identity.read", &decision);
+    if !decision.allowed {
+        return Err((
+            StatusCode::FORBIDDEN,
+            decision
+                .reason
+                .map(|r| r.as_str().to_string())
+                .unwrap_or_else(|| "denied".into()),
+        ));
+    }
     Ok(principal)
 }
 

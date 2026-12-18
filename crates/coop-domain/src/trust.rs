@@ -82,6 +82,9 @@ impl Scope {
             | Self::FleetCreate
             | Self::FleetManage
             | Self::FleetMemberManage => AssuranceLevel::High,
+            Self::FleetRead | Self::FleetRunStart | Self::FleetRunSignal | Self::FleetRunRead => {
+                AssuranceLevel::Medium
+            }
             _ => AssuranceLevel::Low,
         }
     }
@@ -135,8 +138,7 @@ impl Principal {
         }
         let min = scope.min_assurance();
         if assurance < min {
-            let relax = assurance_relax_enabled() && self.is_service_or_admin();
-            if !relax {
+            if !self.assurance_relax_allows(min) {
                 anyhow::bail!(
                     "principal {} assurance {assurance} below {min:?} for `{scope}` ({})",
                     self.agent_id,
@@ -145,6 +147,17 @@ impl Principal {
             }
         }
         Ok(assurance)
+    }
+
+    /// `COOP_DEV_ASSURANCE_RELAX=1`: Service/Admin may satisfy High; any role may satisfy Medium.
+    fn assurance_relax_allows(&self, min: AssuranceLevel) -> bool {
+        if !assurance_relax_enabled() {
+            return false;
+        }
+        match min {
+            AssuranceLevel::High => self.is_service_or_admin(),
+            AssuranceLevel::Medium | AssuranceLevel::Low => true,
+        }
     }
 
     /// Deprecated name — use [`Principal::authorize_with_assurance`].
@@ -173,8 +186,7 @@ impl Principal {
         }
         let min = scope.min_assurance();
         if assurance < min {
-            let relax = assurance_relax_enabled() && self.is_service_or_admin();
-            if !relax {
+            if !self.assurance_relax_allows(min) {
                 return AuthorizationDecision::deny(
                     self.agent_id.clone(),
                     agent_id,
