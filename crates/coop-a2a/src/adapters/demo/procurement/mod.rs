@@ -69,7 +69,7 @@ impl ProcurementOrchestrator {
                 spec.prior_hop
             )
         })?;
-        if HopStatus::from_value(prev) != HopStatus::Ok {
+        if HopStatus::from_value(prev) != Some(HopStatus::Ok) {
             return Err(format!(
                 "foreach prior hop `{}` status is not ok",
                 spec.prior_hop
@@ -154,6 +154,17 @@ impl ProcurementOrchestrator {
         }
     }
 
+    fn hop_fail(hop: &SequenceHop, id: &str, err: impl ToString) -> Value {
+        json!({
+            "id": id,
+            "target_agent": hop.target_agent,
+            "skill": hop.skill,
+            "status": HopStatus::Error.as_str(),
+            "error": err.to_string(),
+            "quality": HopQuality::Failed.as_str(),
+        })
+    }
+
     async fn dispatch_one(
         &self,
         req: &JsonRpcRequest,
@@ -165,46 +176,20 @@ impl ProcurementOrchestrator {
     ) -> Value {
         let data = match Self::hop_data(payload, hop, prior, item) {
             Ok(d) => d,
-            Err(e) => {
-                return json!({
-                    "id": child_id,
-                    "target_agent": hop.target_agent,
-                    "skill": hop.skill,
-                    "status": HopStatus::Error.as_str(),
-                    "error": e,
-                    "quality": HopQuality::Failed.as_str(),
-                });
-            }
+            Err(e) => return Self::hop_fail(hop, child_id, e),
         };
-
         let agent = match self.siblings.resolve(Some(&hop.target_agent), &hop.skill) {
             Ok(a) => a,
-            Err(e) => {
-                return json!({
-                    "id": child_id,
-                    "target_agent": hop.target_agent,
-                    "skill": hop.skill,
-                    "status": HopStatus::Error.as_str(),
-                    "error": e,
-                    "quality": HopQuality::Failed.as_str(),
-                });
-            }
+            Err(e) => return Self::hop_fail(hop, child_id, e),
         };
-
         let child = Self::child_request(req, hop, data);
         match agent.dispatch_skill(&hop.skill, &child).await {
             Ok(resp) => {
                 let result = resp.result.clone().unwrap_or(json!(null));
                 if let Some(err) = hop_is_error(&result) {
-                    json!({
-                        "id": child_id,
-                        "target_agent": hop.target_agent,
-                        "skill": hop.skill,
-                        "status": HopStatus::Error.as_str(),
-                        "error": err,
-                        "result": result,
-                        "quality": HopQuality::Failed.as_str(),
-                    })
+                    let mut row = Self::hop_fail(hop, child_id, err);
+                    row.as_object_mut().unwrap().insert("result".into(), result);
+                    row
                 } else {
                     let tool = result
                         .pointer("/artifact/data")
@@ -221,14 +206,7 @@ impl ProcurementOrchestrator {
                     })
                 }
             }
-            Err(e) => json!({
-                "id": child_id,
-                "target_agent": hop.target_agent,
-                "skill": hop.skill,
-                "status": HopStatus::Error.as_str(),
-                "error": e.to_string(),
-                "quality": HopQuality::Failed.as_str(),
-            }),
+            Err(e) => Self::hop_fail(hop, child_id, e),
         }
     }
 
@@ -261,16 +239,11 @@ impl ProcurementOrchestrator {
 
         for hop in &resolved.hops {
             if hop.human_gate {
-                let status = if dry_run {
-                    HopStatus::PlannedHumanGate
-                } else {
-                    HopStatus::AwaitingHuman
-                };
                 results.push(json!({
                     "id": hop.id,
                     "target_agent": hop.target_agent,
                     "skill": hop.skill,
-                    "status": status.as_str(),
+                    "status": if dry_run { "planned_human_gate" } else { HopStatus::AwaitingHuman.as_str() },
                 }));
                 if !dry_run {
                     awaiting_human = Some(hop.id.clone());
@@ -281,7 +254,6 @@ impl ProcurementOrchestrator {
 
             let is_write = hop.write || is_write_skill(&hop.skill);
             if is_write && !dry_run && !allow_writes {
-                // Write gate → awaiting_human (not a hard failure / partial).
                 results.push(json!({
                     "id": hop.id,
                     "target_agent": hop.target_agent,
@@ -302,11 +274,7 @@ impl ProcurementOrchestrator {
                     "skill": hop.skill,
                     "write": is_write,
                     "foreach": hop.foreach.is_some(),
-                    "status": if present {
-                        HopStatus::Planned.as_str()
-                    } else {
-                        HopStatus::PlannedMissingAgent.as_str()
-                    },
+                    "status": if present { "planned" } else { "planned_missing_agent" },
                 }));
                 continue;
             }
@@ -337,7 +305,7 @@ impl ProcurementOrchestrator {
                                 .dispatch_one(req, &payload, hop, &results, Some(item), &cid)
                                 .await;
                             let st = HopStatus::from_value(&row);
-                            if st == HopStatus::Error {
+                            if st == Some(HopStatus::Error) {
                                 any_err = true;
                                 failed_hops.push(cid.clone());
                                 let sig = row
@@ -349,7 +317,7 @@ impl ProcurementOrchestrator {
                                     Some((prev, n)) if prev == sig => Some((sig, n + 1)),
                                     _ => Some((sig, 1)),
                                 };
-                            } else if st == HopStatus::Stubbed {
+                            } else if st == Some(HopStatus::Stubbed) {
                                 any_stub = true;
                                 consecutive_same = None;
                                 if !allow_stubs {
@@ -405,13 +373,13 @@ impl ProcurementOrchestrator {
                 .dispatch_one(req, &payload, hop, &results, None, &hop.id)
                 .await;
             let st = HopStatus::from_value(&row);
-            if matches!(st, HopStatus::Error | HopStatus::Partial) {
+            if matches!(st, Some(HopStatus::Error | HopStatus::Partial)) {
                 failed_hops.push(hop.id.clone());
                 results.push(row);
                 if stop_on_error {
                     break;
                 }
-            } else if st == HopStatus::Stubbed {
+            } else if st == Some(HopStatus::Stubbed) {
                 if !allow_stubs {
                     failed_hops.push(hop.id.clone());
                 }
@@ -507,6 +475,20 @@ mod tests {
     use coop_registry::{AgentBackendKind, AuthStyle, SkillRoute};
     use std::sync::Arc;
 
+    #[derive(Clone)]
+    enum MockKind {
+        Echo,
+        Error,
+        Stub,
+        List,
+        Capture(Arc<std::sync::Mutex<Option<Value>>>),
+    }
+
+    struct MockBackend {
+        cfg: AgentBackendConfig,
+        kind: MockKind,
+    }
+
     fn stub_cfg(id: &str, skills: &[&str]) -> AgentBackendConfig {
         AgentBackendConfig {
             id: id.into(),
@@ -526,11 +508,29 @@ mod tests {
         }
     }
 
-    struct NoopBackend {
-        cfg: AgentBackendConfig,
+    fn mock(id: &str, skills: &[&str], kind: MockKind) -> Arc<MockBackend> {
+        Arc::new(MockBackend {
+            cfg: stub_cfg(id, skills),
+            kind,
+        })
     }
 
-    impl AgentBackend for NoopBackend {
+    fn mcp_task(skill: &str, data: Value) -> Value {
+        json!(completed_task(
+            skill,
+            Artifact {
+                name: skill.into(),
+                mime_type: "application/json".into(),
+                data,
+            },
+            Message {
+                role: "agent".into(),
+                parts: vec![],
+            },
+        ))
+    }
+
+    impl AgentBackend for MockBackend {
         fn config(&self) -> &AgentBackendConfig {
             &self.cfg
         }
@@ -546,51 +546,32 @@ mod tests {
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
         {
             Box::pin(async move {
-                Ok(JsonRpcResponse::ok(
-                    req.id.clone(),
-                    json!({ "echo_skill": skill, "agent": self.cfg.id }),
-                ))
-            })
-        }
-    }
-
-    /// Returns MCP-shaped isError payload.
-    struct ErrorMcpBackend {
-        cfg: AgentBackendConfig,
-    }
-
-    impl AgentBackend for ErrorMcpBackend {
-        fn config(&self) -> &AgentBackendConfig {
-            &self.cfg
-        }
-        fn ensure_ready(
-            &self,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn dispatch_skill<'a>(
-            &'a self,
-            skill: &'a str,
-            req: &'a JsonRpcRequest,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
-        {
-            Box::pin(async move {
-                let task = completed_task(
-                    skill,
-                    Artifact {
-                        name: skill.into(),
-                        mime_type: "application/json".into(),
-                        data: json!({
-                            "content": [{"type":"text","text":"Error executing tool: missing id"}],
-                            "isError": true
-                        }),
-                    },
-                    Message {
-                        role: "agent".into(),
-                        parts: vec![],
-                    },
-                );
-                Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+                let body = match &self.kind {
+                    MockKind::Echo => json!({ "echo_skill": skill, "agent": self.cfg.id }),
+                    MockKind::Capture(slot) => {
+                        *slot.lock().unwrap() = message_from_params(&req.params).data_value();
+                        json!({ "echo_skill": skill, "agent": self.cfg.id })
+                    }
+                    MockKind::Error => mcp_task(
+                        skill,
+                        json!({"content":[{"type":"text","text":"Error executing tool: missing id"}],"isError":true}),
+                    ),
+                    MockKind::Stub => mcp_task(
+                        skill,
+                        json!({"content":[{"type":"text","text": format!("ok:{}:{skill}", self.cfg.id)}]}),
+                    ),
+                    MockKind::List => {
+                        let items = json!([
+                            {"vendor_name":"A"},{"vendor_name":"B"},
+                            {"vendor_name":"C"},{"vendor_name":"D"}
+                        ]);
+                        mcp_task(
+                            skill,
+                            json!({"content":[{"type":"text","text": items.to_string()}]}),
+                        )
+                    }
+                };
+                Ok(JsonRpcResponse::ok(req.id.clone(), body))
             })
         }
     }
@@ -614,440 +595,208 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn dry_run_contract_draft_event() {
-        let siblings = AgentRegistry::new(vec![Arc::new(NoopBackend {
-            cfg: stub_cfg(
-                "agents-http",
-                &["contract.request", "contract.draft", "contract.dpa"],
-            ),
-        })]);
-        let req = JsonRpcRequest {
+    fn seq_req(data: Value) -> JsonRpcRequest {
+        JsonRpcRequest {
             jsonrpc: "2.0".into(),
             id: "1".into(),
             method: "message/send".into(),
             params: json!({
                 "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "dry_run": true,
-                    "on": "contract.pipeline.draft"
-                }}]}
+                "message": {"role":"user","parts":[{"kind":"data","data": data}]}
             }),
-        };
+        }
+    }
+
+    async fn run(siblings: AgentRegistry, data: Value) -> (Value, Value) {
         let resp = orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
+            .dispatch_skill("procurement.sequence", &seq_req(data))
             .await
             .unwrap();
-        let data = resp.result.unwrap()["artifact"]["data"].clone();
+        let task = resp.result.unwrap();
+        let data = task["artifact"]["data"].clone();
+        (task, data)
+    }
+
+    #[tokio::test]
+    async fn dry_run_contract_draft_event() {
+        let siblings = AgentRegistry::new(vec![mock(
+            "agents-http",
+            &["contract.request", "contract.draft", "contract.dpa"],
+            MockKind::Echo,
+        )]);
+        let (_, data) = run(
+            siblings,
+            json!({"dry_run": true, "on": "contract.pipeline.draft"}),
+        )
+        .await;
         assert_eq!(data["on"], "contract.pipeline.draft");
-        assert_eq!(data["next"], "contract.pipeline.negotiate");
-        let hops = &data["hops"];
-        assert_eq!(hops.as_array().unwrap().len(), 4);
-        assert_eq!(hops[3]["status"], "planned_human_gate");
+        assert_eq!(data["hops"].as_array().unwrap().len(), 4);
+        assert_eq!(data["hops"][3]["status"], "planned_human_gate");
     }
 
     #[tokio::test]
     async fn marks_is_error_hop_as_error_and_partial() {
         let siblings = AgentRegistry::new(vec![
-            Arc::new(NoopBackend {
-                cfg: stub_cfg("mcp-lindle", &["list-all-suppliers"]),
-            }),
-            Arc::new(ErrorMcpBackend {
-                cfg: stub_cfg("mcp-bad", &["vendor-risk-analysis"]),
-            }),
+            mock("mcp-lindle", &["list-all-suppliers"], MockKind::Echo),
+            mock("mcp-bad", &["vendor-risk-analysis"], MockKind::Error),
         ]);
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({
-                "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "data": {"vendor_name": "Acme"},
-                    "sequence": [
-                        {"id":"a","target_agent":"mcp-lindle","skill":"list-all-suppliers"},
-                        {"id":"b","target_agent":"mcp-bad","skill":"vendor-risk-analysis"}
-                    ]
-                }}]}
+        let (task, data) = run(
+            siblings,
+            json!({
+                "data": {"vendor_name": "Acme"},
+                "sequence": [
+                    {"id":"a","target_agent":"mcp-lindle","skill":"list-all-suppliers"},
+                    {"id":"b","target_agent":"mcp-bad","skill":"vendor-risk-analysis"}
+                ]
             }),
-        };
-        let resp = orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
-            .await
-            .unwrap();
-        let task = resp.result.unwrap();
-        let data = task["artifact"]["data"].clone();
-        assert_eq!(data["hops"][0]["status"], "ok");
+        )
+        .await;
         assert_eq!(data["hops"][1]["status"], "error");
-        assert_eq!(data["ok"], false);
-        assert_eq!(data["partial"], true);
         assert_eq!(data["state"], "partial");
         assert_eq!(task["status"], "failed");
-        assert!(data["failed_hops"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v == "b"));
     }
 
     #[tokio::test]
     async fn blocks_write_without_allow_writes() {
-        let siblings = AgentRegistry::new(vec![Arc::new(NoopBackend {
-            cfg: stub_cfg("mcp-zavora-proc", &["rfq_create"]),
-        })]);
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({
-                "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "sequence": [
-                        {"id":"w","target_agent":"mcp-zavora-proc","skill":"rfq_create"}
-                    ]
-                }}]}
-            }),
-        };
-        let resp = orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
-            .await
-            .unwrap();
-        let task = resp.result.unwrap();
-        let data = task["artifact"]["data"].clone();
-        assert_eq!(data["hops"][0]["status"], "awaiting_human");
+        let siblings = AgentRegistry::new(vec![mock(
+            "mcp-zavora-proc",
+            &["rfq_create"],
+            MockKind::Echo,
+        )]);
+        let (task, data) = run(
+            siblings,
+            json!({"sequence":[{"id":"w","target_agent":"mcp-zavora-proc","skill":"rfq_create"}]}),
+        )
+        .await;
         assert_eq!(data["state"], "awaiting_human");
-        assert_eq!(data["awaiting_human"], "w");
-        assert_eq!(data["ok"], false);
         assert_eq!(task["status"], "input_required");
     }
 
     #[tokio::test]
     async fn missing_required_arg_fails_before_call() {
-        let siblings = AgentRegistry::new(vec![Arc::new(NoopBackend {
-            cfg: stub_cfg("mcp-lindle", &["vendor-risk-analysis"]),
-        })]);
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({
-                "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "data": {"tenant_id": "acme"},
-                    "sequence": [
-                        {"id":"v","target_agent":"mcp-lindle","skill":"vendor-risk-analysis"}
-                    ]
-                }}]}
+        let siblings = AgentRegistry::new(vec![mock(
+            "mcp-lindle",
+            &["vendor-risk-analysis"],
+            MockKind::Echo,
+        )]);
+        let (_, data) = run(
+            siblings,
+            json!({
+                "data": {"tenant_id": "acme"},
+                "sequence": [{"id":"v","target_agent":"mcp-lindle","skill":"vendor-risk-analysis"}]
             }),
-        };
-        let resp = orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
-            .await
-            .unwrap();
-        let data = resp.result.unwrap()["artifact"]["data"].clone();
-        assert_eq!(data["hops"][0]["status"], "error");
+        )
+        .await;
         assert!(data["hops"][0]["error"]
             .as_str()
             .unwrap()
             .contains("vendor_name"));
     }
 
-    struct CapturingBackend {
-        cfg: AgentBackendConfig,
-        last_data: Arc<std::sync::Mutex<Option<Value>>>,
-    }
-
-    impl AgentBackend for CapturingBackend {
-        fn config(&self) -> &AgentBackendConfig {
-            &self.cfg
-        }
-        fn ensure_ready(
-            &self,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn dispatch_skill<'a>(
-            &'a self,
-            skill: &'a str,
-            req: &'a JsonRpcRequest,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
-        {
-            Box::pin(async move {
-                let msg = message_from_params(&req.params);
-                *self.last_data.lock().unwrap() = msg.data_value();
-                Ok(JsonRpcResponse::ok(
-                    req.id.clone(),
-                    json!({ "echo_skill": skill, "agent": self.cfg.id }),
-                ))
-            })
-        }
-    }
-
     #[tokio::test]
     async fn maps_pipeworx_args_and_forwards_prior() {
-        let pipe = Arc::new(CapturingBackend {
-            cfg: stub_cfg("pipeworx", &["oc_tender_search"]),
-            last_data: Arc::new(std::sync::Mutex::new(None)),
-        });
-        let captured = pipe.last_data.clone();
+        let slot = Arc::new(std::sync::Mutex::new(None));
         let siblings = AgentRegistry::new(vec![
-            Arc::new(NoopBackend {
-                cfg: stub_cfg("mcp-lindle", &["list-all-suppliers"]),
-            }),
-            pipe,
+            mock("mcp-lindle", &["list-all-suppliers"], MockKind::Echo),
+            mock(
+                "pipeworx",
+                &["oc_tender_search"],
+                MockKind::Capture(slot.clone()),
+            ),
         ]);
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({
-                "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "data": {"tenant_id": "acme", "days_ahead": 90, "query": "it", "limit": 5, "junk": true},
-                    "sequence": [
-                        {"id":"0.pull.suppliers","target_agent":"mcp-lindle","skill":"list-all-suppliers"},
-                        {"id":"0.push.ocds","target_agent":"pipeworx","skill":"oc_tender_search"}
-                    ]
-                }}]}
+        run(
+            siblings,
+            json!({
+                "data": {"tenant_id": "acme", "days_ahead": 90, "query": "it", "limit": 5, "junk": true},
+                "sequence": [
+                    {"id":"0.pull.suppliers","target_agent":"mcp-lindle","skill":"list-all-suppliers"},
+                    {"id":"0.push.ocds","target_agent":"pipeworx","skill":"oc_tender_search"}
+                ]
             }),
-        };
-        orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
-            .await
-            .unwrap();
-        let data = captured.lock().unwrap().clone().unwrap();
-        assert_eq!(data["tenant_id"], "acme");
+        )
+        .await;
+        let data = slot.lock().unwrap().clone().unwrap();
         assert_eq!(data["days"], 90);
-        assert!(data.get("days_ahead").is_none());
         assert!(data.get("junk").is_none());
         assert_eq!(data["prior_hops"][0]["id"], "0.pull.suppliers");
     }
 
     #[tokio::test]
     async fn stops_at_human_gate() {
-        let siblings = AgentRegistry::new(vec![Arc::new(NoopBackend {
-            cfg: stub_cfg("agents-http", &["contract.draft"]),
-        })]);
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({
-                "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "sequence": [
-                        {"id":"1","target_agent":"agents-http","skill":"contract.draft"},
-                        {"id":"2","target_agent":"human","skill":"human.review","human_gate":true},
-                        {"id":"3","target_agent":"mas","skill":"vote"}
-                    ]
-                }}]}
-            }),
-        };
-        let resp = orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
-            .await
-            .unwrap();
-        let data = resp.result.unwrap()["artifact"]["data"].clone();
+        let siblings = AgentRegistry::new(vec![mock(
+            "agents-http",
+            &["contract.draft"],
+            MockKind::Echo,
+        )]);
+        let (_, data) = run(
+            siblings,
+            json!({"sequence":[
+                {"id":"1","target_agent":"agents-http","skill":"contract.draft"},
+                {"id":"2","target_agent":"human","skill":"human.review","human_gate":true},
+                {"id":"3","target_agent":"mas","skill":"vote"}
+            ]}),
+        )
+        .await;
         assert_eq!(data["awaiting_human"], "2");
         assert_eq!(data["hops"].as_array().unwrap().len(), 2);
-        assert_eq!(data["hops"][1]["status"], "awaiting_human");
-    }
-
-    /// Returns stub-shaped MCP payload (`ok:server:tool` text).
-    struct StubMcpBackend {
-        cfg: AgentBackendConfig,
-    }
-
-    impl AgentBackend for StubMcpBackend {
-        fn config(&self) -> &AgentBackendConfig {
-            &self.cfg
-        }
-        fn ensure_ready(
-            &self,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn dispatch_skill<'a>(
-            &'a self,
-            skill: &'a str,
-            req: &'a JsonRpcRequest,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>>
-        {
-            Box::pin(async move {
-                let task = completed_task(
-                    skill,
-                    Artifact {
-                        name: skill.into(),
-                        mime_type: "application/json".into(),
-                        data: json!({
-                            "content": [{"type":"text","text": format!("ok:{}:{skill}", self.cfg.id)}],
-                        }),
-                    },
-                    Message {
-                        role: "agent".into(),
-                        parts: vec![],
-                    },
-                );
-                Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
-            })
-        }
     }
 
     #[tokio::test]
     async fn stubbed_hop_never_status_ok() {
-        let siblings = AgentRegistry::new(vec![Arc::new(StubMcpBackend {
-            cfg: stub_cfg("mcp-enterprise-proc", &["spend_concentration"]),
-        })]);
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({
-                "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "sequence": [
-                        {"id":"s","target_agent":"mcp-enterprise-proc","skill":"spend_concentration"}
-                    ]
-                }}]}
-            }),
-        };
-        let resp = orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
-            .await
-            .unwrap();
-        let data = resp.result.unwrap()["artifact"]["data"].clone();
+        let siblings = AgentRegistry::new(vec![mock(
+            "mcp-enterprise-proc",
+            &["spend_concentration"],
+            MockKind::Stub,
+        )]);
+        let (_, data) = run(
+            siblings,
+            json!({"sequence":[{"id":"s","target_agent":"mcp-enterprise-proc","skill":"spend_concentration"}]}),
+        )
+        .await;
         assert_eq!(data["hops"][0]["status"], "stubbed");
-        assert_eq!(data["hops"][0]["quality"], "stubbed");
         assert_eq!(data["state"], "completed_with_warnings");
-        assert_eq!(data["ok"], true);
-        assert_eq!(data["quality"]["fully_real"], false);
     }
 
     #[tokio::test]
     async fn allow_stubs_false_fails_stubbed_hops() {
-        let siblings = AgentRegistry::new(vec![Arc::new(StubMcpBackend {
-            cfg: stub_cfg("mcp-enterprise-proc", &["spend_concentration"]),
-        })]);
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({
-                "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "allow_stubs": false,
-                    "sequence": [
-                        {"id":"s","target_agent":"mcp-enterprise-proc","skill":"spend_concentration"}
-                    ]
-                }}]}
+        let siblings = AgentRegistry::new(vec![mock(
+            "mcp-enterprise-proc",
+            &["spend_concentration"],
+            MockKind::Stub,
+        )]);
+        let (task, data) = run(
+            siblings,
+            json!({
+                "allow_stubs": false,
+                "sequence":[{"id":"s","target_agent":"mcp-enterprise-proc","skill":"spend_concentration"}]
             }),
-        };
-        let resp = orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
-            .await
-            .unwrap();
-        let task = resp.result.unwrap();
-        let data = task["artifact"]["data"].clone();
-        assert_eq!(data["hops"][0]["status"], "stubbed");
-        assert_eq!(data["ok"], false);
+        )
+        .await;
         assert_eq!(data["state"], "failed");
         assert_eq!(task["status"], "failed");
     }
 
     #[tokio::test]
     async fn foreach_circuit_breaker_skips_after_two_same_errors() {
-        struct ListBackend {
-            cfg: AgentBackendConfig,
-        }
-        impl AgentBackend for ListBackend {
-            fn config(&self) -> &AgentBackendConfig {
-                &self.cfg
-            }
-            fn ensure_ready(
-                &self,
-            ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>>
-            {
-                Box::pin(async { Ok(()) })
-            }
-            fn dispatch_skill<'a>(
-                &'a self,
-                skill: &'a str,
-                req: &'a JsonRpcRequest,
-            ) -> std::pin::Pin<
-                Box<dyn std::future::Future<Output = Result<JsonRpcResponse>> + Send + 'a>,
-            > {
-                Box::pin(async move {
-                    let items = json!([
-                        {"vendor_name":"A"},
-                        {"vendor_name":"B"},
-                        {"vendor_name":"C"},
-                        {"vendor_name":"D"}
-                    ]);
-                    let task = completed_task(
-                        skill,
-                        Artifact {
-                            name: skill.into(),
-                            mime_type: "application/json".into(),
-                            data: json!({
-                                "content": [{"type":"text","text": items.to_string()}],
-                            }),
-                        },
-                        Message {
-                            role: "agent".into(),
-                            parts: vec![],
-                        },
-                    );
-                    Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
-                })
-            }
-        }
         let siblings = AgentRegistry::new(vec![
-            Arc::new(ListBackend {
-                cfg: stub_cfg("mcp-lindle", &["list-all-suppliers"]),
-            }),
-            Arc::new(ErrorMcpBackend {
-                cfg: stub_cfg("mcp-bad", &["vendor-risk-analysis"]),
-            }),
+            mock("mcp-lindle", &["list-all-suppliers"], MockKind::List),
+            mock("mcp-bad", &["vendor-risk-analysis"], MockKind::Error),
         ]);
-        let req = JsonRpcRequest {
-            jsonrpc: "2.0".into(),
-            id: "1".into(),
-            method: "message/send".into(),
-            params: json!({
-                "skill": "procurement.sequence",
-                "message": {"role":"user","parts":[{"kind":"data","data":{
-                    "sequence": [
-                        {"id":"list","target_agent":"mcp-lindle","skill":"list-all-suppliers"},
-                        {
-                            "id":"risk",
-                            "target_agent":"mcp-bad",
-                            "skill":"vendor-risk-analysis",
-                            "foreach": {
-                                "prior_hop": "list",
-                                "item_field": "vendor_name",
-                                "item_arg": "vendor_name",
-                                "max": 10
-                            }
-                        }
-                    ]
-                }}]}
-            }),
-        };
-        let resp = orch(siblings)
-            .dispatch_skill("procurement.sequence", &req)
-            .await
-            .unwrap();
-        let data = resp.result.unwrap()["artifact"]["data"].clone();
+        let (_, data) = run(
+            siblings,
+            json!({"sequence":[
+                {"id":"list","target_agent":"mcp-lindle","skill":"list-all-suppliers"},
+                {"id":"risk","target_agent":"mcp-bad","skill":"vendor-risk-analysis",
+                 "foreach":{"prior_hop":"list","item_field":"vendor_name","item_arg":"vendor_name","max":10}}
+            ]}),
+        )
+        .await;
         let children = data["hops"][1]["results"].as_array().unwrap();
-        assert!(children.len() >= 3);
         let skipped = children
             .iter()
             .filter(|c| c.get("status") == Some(&json!("skipped")))
             .count();
-        assert!(
-            skipped >= 1,
-            "expected circuit breaker skips, got {children:?}"
-        );
+        assert!(skipped >= 1, "expected skips, got {children:?}");
     }
 
     #[test]

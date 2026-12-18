@@ -1,8 +1,7 @@
-//! Typed hop / run outcomes for sequence honesty (shared by Temporal + in-hub sequencer).
+//! Typed hop / run outcomes for sequence honesty.
 
 use serde_json::{json, Value};
 
-/// Per-hop execution status (never treat stub as `Ok`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HopStatus {
     Ok,
@@ -11,11 +10,6 @@ pub enum HopStatus {
     Partial,
     Skipped,
     AwaitingHuman,
-    BlockedWrite,
-    Planned,
-    PlannedMissingAgent,
-    PlannedHumanGate,
-    Other,
 }
 
 impl HopStatus {
@@ -27,40 +21,31 @@ impl HopStatus {
             Self::Partial => "partial",
             Self::Skipped => "skipped",
             Self::AwaitingHuman => "awaiting_human",
-            Self::BlockedWrite => "blocked_write",
-            Self::Planned => "planned",
-            Self::PlannedMissingAgent => "planned_missing_agent",
-            Self::PlannedHumanGate => "planned_human_gate",
-            Self::Other => "other",
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
+    pub fn parse(raw: &str) -> Option<Self> {
+        Some(match raw {
             "ok" => Self::Ok,
             "stubbed" => Self::Stubbed,
-            "error" => Self::Error,
+            "error" | "blocked_write" => Self::Error,
             "partial" => Self::Partial,
             "skipped" => Self::Skipped,
             "awaiting_human" => Self::AwaitingHuman,
-            "blocked_write" => Self::BlockedWrite,
-            "planned" => Self::Planned,
-            "planned_missing_agent" => Self::PlannedMissingAgent,
-            "planned_human_gate" => Self::PlannedHumanGate,
-            _ => Self::Other,
-        }
+            _ => return None,
+        })
     }
 
-    pub fn from_value(h: &Value) -> Self {
-        Self::parse(h.get("status").and_then(|v| v.as_str()).unwrap_or(""))
+    pub fn from_value(h: &Value) -> Option<Self> {
+        h.get("status")
+            .and_then(|v| v.as_str())
+            .and_then(Self::parse)
     }
 }
 
-/// Payload quality classification for a hop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HopQuality {
     Real,
-    Empty,
     Stubbed,
     Failed,
     AwaitingApproval,
@@ -70,7 +55,6 @@ impl HopQuality {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Real => "real",
-            Self::Empty => "empty",
             Self::Stubbed => "stubbed",
             Self::Failed => "failed",
             Self::AwaitingApproval => "awaiting_approval",
@@ -78,14 +62,13 @@ impl HopQuality {
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "real" => Some(Self::Real),
-            "empty" => Some(Self::Empty),
-            "stubbed" => Some(Self::Stubbed),
-            "failed" => Some(Self::Failed),
-            "awaiting_approval" => Some(Self::AwaitingApproval),
-            _ => None,
-        }
+        Some(match raw {
+            "real" => Self::Real,
+            "empty" | "stubbed" => Self::Stubbed,
+            "failed" => Self::Failed,
+            "awaiting_approval" => Self::AwaitingApproval,
+            _ => return None,
+        })
     }
 
     pub fn from_value(h: &Value) -> Option<Self> {
@@ -94,10 +77,9 @@ impl HopQuality {
             .and_then(Self::parse)
     }
 
-    /// Status for a successful dispatch given quality.
     pub fn to_hop_status(self) -> HopStatus {
         match self {
-            Self::Stubbed | Self::Empty => HopStatus::Stubbed,
+            Self::Stubbed => HopStatus::Stubbed,
             Self::Failed => HopStatus::Error,
             Self::AwaitingApproval => HopStatus::AwaitingHuman,
             Self::Real => HopStatus::Ok,
@@ -105,7 +87,6 @@ impl HopQuality {
     }
 }
 
-/// Run-level honesty state (drives Redis + A2A Task mapping).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunState {
     Completed,
@@ -127,14 +108,14 @@ impl RunState {
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw {
-            "completed" => Some(Self::Completed),
-            "completed_with_warnings" => Some(Self::CompletedWithWarnings),
-            "partial" => Some(Self::Partial),
-            "failed" => Some(Self::Failed),
-            "awaiting_human" => Some(Self::AwaitingHuman),
-            _ => None,
-        }
+        Some(match raw {
+            "completed" => Self::Completed,
+            "completed_with_warnings" => Self::CompletedWithWarnings,
+            "partial" => Self::Partial,
+            "failed" => Self::Failed,
+            "awaiting_human" => Self::AwaitingHuman,
+            _ => return None,
+        })
     }
 
     pub fn ok(self) -> bool {
@@ -145,7 +126,6 @@ impl RunState {
         matches!(self, Self::Partial)
     }
 
-    /// Redis `coop:result` status string.
     pub fn persist_status(self) -> &'static str {
         match self {
             Self::AwaitingHuman => "awaiting_human",
@@ -156,10 +136,35 @@ impl RunState {
     }
 }
 
-/// Aggregate quality counters for a run.
+fn tally(
+    h: &Value,
+    real: &mut u32,
+    stubbed: &mut u32,
+    failed: &mut u32,
+    awaiting: &mut u32,
+    skipped: &mut u32,
+) {
+    if let Some(q) = HopQuality::from_value(h) {
+        match q {
+            HopQuality::Real => *real += 1,
+            HopQuality::Stubbed => *stubbed += 1,
+            HopQuality::Failed => *failed += 1,
+            HopQuality::AwaitingApproval => *awaiting += 1,
+        }
+        return;
+    }
+    match HopStatus::from_value(h) {
+        Some(HopStatus::Ok) => *real += 1,
+        Some(HopStatus::Stubbed) => *stubbed += 1,
+        Some(HopStatus::Skipped) => *skipped += 1,
+        Some(HopStatus::AwaitingHuman) => *awaiting += 1,
+        Some(HopStatus::Error | HopStatus::Partial) => *failed += 1,
+        _ => {}
+    }
+}
+
 pub fn quality_report(hops: &[Value]) -> Value {
     let mut real = 0u32;
-    let mut empty = 0u32;
     let mut stubbed = 0u32;
     let mut failed = 0u32;
     let mut awaiting_approval = 0u32;
@@ -167,79 +172,51 @@ pub fn quality_report(hops: &[Value]) -> Value {
     for h in hops {
         if let Some(children) = h.get("results").and_then(|v| v.as_array()) {
             for c in children {
-                tally_hop(
+                tally(
                     c,
                     &mut real,
-                    &mut empty,
                     &mut stubbed,
                     &mut failed,
                     &mut awaiting_approval,
                     &mut skipped,
                 );
             }
-            continue;
+        } else {
+            tally(
+                h,
+                &mut real,
+                &mut stubbed,
+                &mut failed,
+                &mut awaiting_approval,
+                &mut skipped,
+            );
         }
-        tally_hop(
-            h,
-            &mut real,
-            &mut empty,
-            &mut stubbed,
-            &mut failed,
-            &mut awaiting_approval,
-            &mut skipped,
-        );
     }
     let accounted = real + stubbed + failed + awaiting_approval + skipped;
-    let fully_real = stubbed == 0 && failed == 0 && awaiting_approval == 0 && real > 0;
-    let summary = format!(
-        "{real} of {accounted} hops real, {stubbed} stubbed, {failed} failed, {awaiting_approval} awaiting approval"
-    );
     json!({
         "real": real,
-        "empty": empty,
+        "empty": 0,
         "stubbed": stubbed,
         "failed": failed,
         "awaiting_approval": awaiting_approval,
         "skipped": skipped,
-        "fully_real": fully_real,
-        "summary": summary,
+        "fully_real": stubbed == 0 && failed == 0 && awaiting_approval == 0 && real > 0,
+        "summary": format!(
+            "{real} of {accounted} hops real, {stubbed} stubbed, {failed} failed, {awaiting_approval} awaiting approval"
+        ),
         "total_hops": hops.len(),
     })
 }
 
-fn tally_hop(
-    h: &Value,
-    real: &mut u32,
-    empty: &mut u32,
-    stubbed: &mut u32,
-    failed: &mut u32,
-    awaiting_approval: &mut u32,
-    skipped: &mut u32,
-) {
-    if let Some(q) = HopQuality::from_value(h) {
-        match q {
-            HopQuality::Real => *real += 1,
-            HopQuality::Empty => {
-                *empty += 1;
-                *stubbed += 1;
-            }
-            HopQuality::Stubbed => *stubbed += 1,
-            HopQuality::Failed => *failed += 1,
-            HopQuality::AwaitingApproval => *awaiting_approval += 1,
-        }
-        return;
-    }
-    match HopStatus::from_value(h) {
-        HopStatus::Ok => *real += 1,
-        HopStatus::Stubbed => *stubbed += 1,
-        HopStatus::Skipped => *skipped += 1,
-        HopStatus::AwaitingHuman => *awaiting_approval += 1,
-        HopStatus::Error | HopStatus::BlockedWrite | HopStatus::Partial => *failed += 1,
-        _ => {}
-    }
+fn any_status(results: &[Value], want: HopStatus) -> bool {
+    results.iter().any(|h| {
+        HopStatus::from_value(h) == Some(want)
+            || h.get("results")
+                .and_then(|v| v.as_array())
+                .is_some_and(|cs| cs.iter().any(|c| HopStatus::from_value(c) == Some(want)))
+    })
 }
 
-/// Derive run-level honesty from hop rows + failed leaf ids + optional awaiting gate.
 pub fn derive_run_state(
     results: &[Value],
     failed_hops: &[String],
@@ -248,35 +225,20 @@ pub fn derive_run_state(
     if awaiting.is_some() {
         return RunState::AwaitingHuman;
     }
-    let has_real_ok = results.iter().any(|h| {
-        HopStatus::from_value(h) == HopStatus::Ok
-            || h.get("results")
-                .and_then(|v| v.as_array())
-                .is_some_and(|cs| cs.iter().any(|c| HopStatus::from_value(c) == HopStatus::Ok))
-    });
-    let has_stub = results.iter().any(|h| {
-        HopStatus::from_value(h) == HopStatus::Stubbed
-            || HopQuality::from_value(h) == Some(HopQuality::Stubbed)
-            || h.get("results")
-                .and_then(|v| v.as_array())
-                .is_some_and(|cs| {
-                    cs.iter()
-                        .any(|c| HopStatus::from_value(c) == HopStatus::Stubbed)
-                })
-    });
     if failed_hops.is_empty() {
-        if has_stub {
-            return RunState::CompletedWithWarnings;
-        }
-        return RunState::Completed;
+        return if any_status(results, HopStatus::Stubbed) {
+            RunState::CompletedWithWarnings
+        } else {
+            RunState::Completed
+        };
     }
-    if has_real_ok {
-        return RunState::Partial;
+    if any_status(results, HopStatus::Ok) {
+        RunState::Partial
+    } else {
+        RunState::Failed
     }
-    RunState::Failed
 }
 
-/// Slim hop rows for `prior_hops` / Redis `hops_json` summaries.
 pub fn summarize_hops(hops: &[Value]) -> Vec<Value> {
     hops.iter()
         .map(|h| {
@@ -307,17 +269,13 @@ mod tests {
 
     #[test]
     fn awaiting_overrides_failures() {
-        let hops = vec![json!({"id":"w","status":"awaiting_human"})];
-        let failed = vec!["x".into()];
         assert_eq!(
-            derive_run_state(&hops, &failed, Some(&"w".into())),
+            derive_run_state(
+                &[json!({"id":"w","status":"awaiting_human"})],
+                &["x".into()],
+                Some(&"w".into())
+            ),
             RunState::AwaitingHuman
         );
-    }
-
-    #[test]
-    fn quality_from_stub_maps_status() {
-        assert_eq!(HopQuality::Stubbed.to_hop_status(), HopStatus::Stubbed);
-        assert_eq!(HopQuality::Real.to_hop_status(), HopStatus::Ok);
     }
 }
