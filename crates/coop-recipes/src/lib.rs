@@ -10,6 +10,7 @@
 //!
 //! ```text
 //! on capability.journey          → full capability hop table
+//! on capability.journey.basic    → acme profile + Pipeworx OCDS (no MAS)
 //! on contract.pipeline.draft     → request → draft → dpa → «review_drafts»
 //! on contract.pipeline.negotiate → negotiate → «approve_terms»
 //! on contract.pipeline.close     → votes → «legal» → «signature»
@@ -25,6 +26,8 @@ use serde_json::Value;
 pub mod events {
     /// Capability journey (first signals / pilot hops).
     pub const CAPABILITY_JOURNEY: &str = "capability.journey";
+    /// Minimal live path: Lindle tenant profile → Pipeworx OCDS (tenant `acme` demos).
+    pub const CAPABILITY_JOURNEY_BASIC: &str = "capability.journey.basic";
     /// Contract pipeline — MSA/DPA drafts + human review.
     pub const CONTRACT_PIPELINE_DRAFT: &str = "contract.pipeline.draft";
     /// Contract pipeline — negotiate after drafts approved.
@@ -35,6 +38,7 @@ pub mod events {
     pub fn all() -> &'static [&'static str] {
         &[
             CAPABILITY_JOURNEY,
+            CAPABILITY_JOURNEY_BASIC,
             CONTRACT_PIPELINE_DRAFT,
             CONTRACT_PIPELINE_NEGOTIATE,
             CONTRACT_PIPELINE_CLOSE,
@@ -75,6 +79,7 @@ impl SequenceHop {
 pub fn stage_for(event: &str) -> Option<Vec<SequenceHop>> {
     match normalize(event).as_str() {
         e if e == events::CAPABILITY_JOURNEY => Some(capability_journey()),
+        e if e == events::CAPABILITY_JOURNEY_BASIC => Some(capability_journey_basic()),
         e if e == events::CONTRACT_PIPELINE_DRAFT => Some(contract_pipeline_draft()),
         e if e == events::CONTRACT_PIPELINE_NEGOTIATE => Some(contract_pipeline_negotiate()),
         e if e == events::CONTRACT_PIPELINE_CLOSE => Some(contract_pipeline_close()),
@@ -135,6 +140,16 @@ pub fn mcp_pull_push() -> Vec<SequenceHop> {
             "lindle-mcp",
             "supplier-concentration-analysis",
         ),
+        SequenceHop::cmd("0.push.ocds", "pipeworx", "oc_tender_search"),
+    ]
+}
+
+/// Basic live demo for tenant `acme`: Lindle AgentsHttp profile → Pipeworx OCDS.
+/// Needs `agents-http` + `pipeworx` on fleet `procurement` (no MAS / lindle-mcp).
+pub fn capability_journey_basic() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("0.profile", "agents-http", "tenant_profile.read"),
+        SequenceHop::cmd("0.push.coverage", "pipeworx", "oc_coverage"),
         SequenceHop::cmd("0.push.ocds", "pipeworx", "oc_tender_search"),
     ]
 }
@@ -262,6 +277,16 @@ mod tests {
         let h = mcp_pull_push();
         assert_eq!(h.len(), 4);
         assert!(h.iter().all(|x| !x.human_gate));
+    }
+
+    #[test]
+    fn capability_basic_acme_hops() {
+        let h = stage_for(events::CAPABILITY_JOURNEY_BASIC).unwrap();
+        assert_eq!(h.len(), 3);
+        assert_eq!(h[0].target_agent, "agents-http");
+        assert_eq!(h[0].skill, "tenant_profile.read");
+        assert_eq!(h[1].target_agent, "pipeworx");
+        assert_eq!(h[2].skill, "oc_tender_search");
     }
 
     #[test]
