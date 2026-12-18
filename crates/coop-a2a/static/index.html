@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Coop — A2A auth hub and Worldwide Agentic Web MVP agent site."
+    />
+    <title>Coop</title>
+    <link rel="stylesheet" href="./assistant.css" />
+    <link rel="stylesheet" href="./coop.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <h1>Coop</h1>
+        <p class="tagline">A2A auth hub for the open agentic web.</p>
+      </div>
+      <nav>
+        <a href="./agent-manifest.json">Manifest</a>
+        <a href="./coop_hub.network.json">Network</a>
+        <a href="./.well-known/agent.json">Agent Card</a>
+        <a href="./health">Health</a>
+        <a href="https://github.com/PiotrZak/coop">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro">
+        <p>
+          This origin is Coop: authenticate callers, register adapters, route one
+          skill hop — and publish a portable Neuro SAN network browsers can run
+          (WAW MVP Profile 0.3).
+        </p>
+        <ul class="facts" id="hub-facts">
+          <li>Identity · Registry · Routing · Temporal Process</li>
+          <li>
+            Adapters: <code>agents_http</code> · <code>mas</code> ·
+            <code>mcp</code> · <code>peer</code>
+          </li>
+          <li>
+            Invoke: <code>POST /a2a</code> · Connect:
+            <code>POST /agents/connect</code>
+          </li>
+        </ul>
+        <pre class="probes" id="probe-out">Checking /health and /ready…</pre>
+      </section>
+
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask Coop</h2>
+        <p>
+          Browser runtime for the <code>coop_hub</code> network. Facts come from
+          this page’s actions and live probes on this same origin.
+        </p>
+        <p class="assistant-note">
+          Messages go to the LLM provider you choose below (BYOK). Public
+          artifacts:
+          <a href="./agent-manifest.json">manifest</a>,
+          <a href="./coop_hub.network.json">network</a>,
+          <a href="./links.json">links</a>. Peer network URL path:
+          <code>/coop_hub</code>.
+        </p>
+        <p id="assistant-status" role="status">
+          Connecting the assistant… If this stays, the assistant could not load;
+          the hub API still works.
+        </p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>Coop gateway · WAW MVP Profile 0.3</span>
+      <a
+        href="https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md"
+        >Spec</a
+      >
+    </footer>
+
+    <script type="module">
+      // Same-origin probes for the page (assistant also uses website_refresh_probes).
+      const out = document.getElementById('probe-out')
+      const base = window.location.origin
+      Promise.all(
+        ['/health', '/ready'].map(async (path) => {
+          try {
+            const res = await fetch(base + path)
+            const text = await res.text()
+            return `${path} → ${res.status} ${text.slice(0, 120)}`
+          } catch (e) {
+            return `${path} → ${e instanceof Error ? e.message : 'error'}`
+          }
+        }),
+      ).then((lines) => {
+        out.textContent = lines.join('\n')
+      })
+    </script>
+    <script type="module" src="./site.js"></script>
+  </body>
+</html>

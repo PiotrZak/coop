@@ -591,7 +591,7 @@ fn bind_signal_actor(
     }
     let caller = principal
         .mapped_agent_id()
-        .ok_or_else(|| format!("identity_mapping_missing: signal requires agent mapping"))?;
+        .ok_or_else(|| "identity_mapping_missing: signal requires agent mapping".to_string())?;
     if body_actor != caller {
         return Err(format!(
             "actor `{body_actor}` must equal caller `{caller}` (body agent_id is not authoritative)"

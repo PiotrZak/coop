@@ -1,0 +1,152 @@
+:root {
+  --bg: #0c0c0c;
+  --text: #ededed;
+  --muted: #8a8a8a;
+  --border: #2a2a2a;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  line-height: 1.5;
+}
+
+a {
+  color: inherit;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: clamp(2.5rem, 7vw, 3.75rem);
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.tagline {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  max-width: 28rem;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+nav a:hover {
+  color: var(--text);
+}
+
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1.5rem 3rem;
+}
+
+.intro {
+  padding: 2rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.intro > p {
+  margin: 0;
+  max-width: 40rem;
+  color: var(--muted);
+}
+
+.facts {
+  margin: 1rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.probes {
+  margin: 1.25rem 0 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  background: #111;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+
+#assistant {
+  margin-top: 2rem;
+}
+
+#assistant h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  letter-spacing: -0.03em;
+}
+
+#assistant > p {
+  margin: 0.65rem 0 0;
+  max-width: 40rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+#assistant-status {
+  margin: 1rem 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+#agent-app {
+  --ns-font: var(--sans);
+  --ns-bg: #111;
+  --ns-fg: #ededed;
+  --ns-primary: #c8c8c8;
+  --ns-accent: #a0a0a0;
+  --ns-border: #2a2a2a;
+  --ns-panelbg: #111;
+  --ns-msgbg: #1a1a1a;
+  --ns-muted: #8a8a8a;
+}
+
+footer {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .assistant-panels {
+    grid-template-columns: 1fr;
+  }
+}

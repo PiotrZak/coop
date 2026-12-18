@@ -137,14 +137,12 @@ impl Principal {
             );
         }
         let min = scope.min_assurance();
-        if assurance < min {
-            if !self.assurance_relax_allows(min) {
-                anyhow::bail!(
-                    "principal {} assurance {assurance} below {min:?} for `{scope}` ({})",
-                    self.agent_id,
-                    DenialReason::AssuranceInsufficient
-                );
-            }
+        if assurance < min && !self.assurance_relax_allows(min) {
+            anyhow::bail!(
+                "principal {} assurance {assurance} below {min:?} for `{scope}` ({})",
+                self.agent_id,
+                DenialReason::AssuranceInsufficient
+            );
         }
         Ok(assurance)
     }
@@ -185,17 +183,15 @@ impl Principal {
             .with_identity_revision(self.identity_revision);
         }
         let min = scope.min_assurance();
-        if assurance < min {
-            if !self.assurance_relax_allows(min) {
-                return AuthorizationDecision::deny(
-                    self.agent_id.clone(),
-                    agent_id,
-                    assurance,
-                    DenialReason::AssuranceInsufficient,
-                    permissions_checked,
-                )
-                .with_identity_revision(self.identity_revision);
-            }
+        if assurance < min && !self.assurance_relax_allows(min) {
+            return AuthorizationDecision::deny(
+                self.agent_id.clone(),
+                agent_id,
+                assurance,
+                DenialReason::AssuranceInsufficient,
+                permissions_checked,
+            )
+            .with_identity_revision(self.identity_revision);
         }
         AuthorizationDecision::allow(
             self.agent_id.clone(),
