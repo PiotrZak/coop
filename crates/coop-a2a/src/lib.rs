@@ -1,5 +1,8 @@
 //! Auth hub over registered [`AgentBackend`] adapters.
 
+// Axum helpers return `Result<T, Response>`; Response is intentionally large.
+#![allow(clippy::result_large_err)]
+
 pub mod adapters;
 pub mod agent_backend;
 pub mod auth_audit;
