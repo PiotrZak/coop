@@ -41,6 +41,7 @@ Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — pe
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `COOP_REDIS_URL` or `REDIS_URL` | unset | Redis — local `redis://127.0.0.1:6379/0` or Cloud `rediss://…` |
+| `COOP_RESULT_TTL_SECS` | unset | Optional TTL (seconds) on `coop:result:*` hashes |
 | `COOP_SECRETS_KEK` | unset | Encrypt outbound agent secrets in Redis (needed when connecting agents with secrets) |
 | `COOP_REQUIRE_REDIS` | off | `1` in production — refuse in-memory demo fallback |
 | `COOP_OIDC_*` / `COOP_MTLS_PROXY_HEADERS` | off | JWT / mTLS AuthN (raises **assurance**, not permissions) |

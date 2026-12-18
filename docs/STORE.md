@@ -1,10 +1,8 @@
-# Redis hub store (Identity + Registry persistence)
+# Redis hub store (Identity + Registry + Hub artifacts)
 
-**Crate:** `coop-store` · **BC:** Identity + Registry — [BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md)
+**Crate:** `coop-store` · **BC:** Identity + Registry + Hub projections — [BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md)
 
-This is Coop’s **Redis-backed hub store** (auth, agents, fleets). It is **not** a product named “Iris,” and it is **not** [Redis Iris](https://redis.io/iris/). Optional Redis module ideas: [REDIS_IRIS.md](./REDIS_IRIS.md). Result persistence: [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md).
-
-**Target layout (full hub redesign):** [PLAN_REDIS.md](./PLAN_REDIS.md) — Identity, fleets edges, agents, results/runs, audit, indexes (`schema=2`). Companions [PLAN_FLEETS.md](./PLAN_FLEETS.md) · [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md). Below is the **as-built** overview until migration completes.
+This is Coop’s **Redis-backed hub store** (auth, agents, fleets, results, runs, audit). It is **not** a product named “Iris,” and it is **not** [Redis Iris](https://redis.io/iris/). Optional Redis module ideas: [REDIS_IRIS.md](./REDIS_IRIS.md). Design target: [PLAN_REDIS.md](./PLAN_REDIS.md) (`schema=2`).
 
 **Prod:** set `COOP_REQUIRE_REDIS=1` (deploy.yml / compose / Cloud Run when Redis URL is configured).
 
@@ -12,76 +10,72 @@ This is Coop’s **Redis-backed hub store** (auth, agents, fleets). It is **not*
 
 | Module | Responsibility |
 |--------|----------------|
-| `config` | Load env (`COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`) |
+| `config` | Load env (`COOP_REDIS_URL`, `COOP_SECRETS_KEK`, `COOP_REQUIRE_REDIS`, `COOP_RESULT_TTL_SECS`) |
 | `connectivity` | Redis infra — connect + PING |
-| `auth` | Identity port — principals + credentials under `coop:auth:*` |
-| `agents` / `fleets` | Registry port — adapter registry / fleet roster |
-| `bootstrap` | Wire store + `registry: RegistryConfig`; no Redis commands of its own |
+| `auth` | Identity — principals, credentials, `fleet_grants` SET, `identity_revision` |
+| `agents` / `fleets` | Registry — adapters; fleet edges + reverse index |
+| `results` / `runs` | Hub hop answers + Temporal run metadata |
+| `audit` | STREAM `coop:audit:events` |
+| `migrate` | schema 1→2 backfill on bootstrap |
+| `bootstrap` | Wire store + `registry: RegistryConfig` |
 
-**Not stored (yet):** Temporal workflow artifacts, A2A/`message/send` answers (MCP / AgentsHttp / MAS / peers) — see [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md).  
-Also not stored: Lindle contracts/RFQs as SoT, JWT access tokens.
+**Not stored:** Lindle contracts/RFQs as SoT, JWT access tokens, raw Bearer / MCP secrets in result payloads.
 
 ---
 
-## Env (3 Redis-related vars)
+## Env
 
 ```bash
-# Local Docker Redis
 docker compose up -d redis
 export COOP_REDIS_URL=redis://127.0.0.1:6379/0
 export COOP_SECRETS_KEK=local-dev-kek-change-me
-# optional hard-require Redis (no in-memory demo):
+# optional:
 # export COOP_REQUIRE_REDIS=1
-
-# Redis Cloud (TLS)
-# export COOP_REDIS_URL='rediss://default:PASSWORD@redis-….cloud.redislabs.com:PORT'
-# export COOP_SECRETS_KEK='…'
-# export COOP_REQUIRE_REDIS=1
+# export COOP_RESULT_TTL_SECS=2592000   # 30d on coop:result:*
 ```
 
 `REDIS_URL` is accepted as an alias of `COOP_REDIS_URL`.
 
 ---
 
-## Auth key layout (linked)
+## Key layout (`schema=2`)
 
 ```text
-coop:auth:principal:{agent_id}                HASH   identity card
-coop:auth:principal:{agent_id}:credentials    SET    refs → api:{hash} | mtls:{subject}
-coop:auth:credential:api:{sha256(key)}        HASH   agent_id, kind, label, status, …
-coop:auth:credential:mtls:{subject}           HASH   agent_id, kind, status
-coop:auth:index:principals                    SET
-```
+# Identity
+coop:auth:principal:{id}                         HASH   + identity_revision
+coop:auth:principal:{id}:credentials             SET
+coop:auth:principal:{id}:fleet_grants            SET    scoped Service/Admin fleets
+coop:auth:credential:api:{sha256}                HASH
+coop:auth:credential:mtls:{subject}              HASH
+coop:auth:index:principals                       SET
 
-**How they connect**
+# Registry
+coop:agent:{id} (+ :skills SET, :routes, :secret)
+coop:fleet:{id}                                  HASH   revision, status, name
+coop:fleet:{id}:member_ids                       SET
+coop:fleet:{id}:member:{agent}                   HASH   tenant, status, …
+coop:index:agents / fleets
+coop:index:agent_fleets:{agent}                  SET
 
-- Credential → principal: field `agent_id` on the credential HASH (AuthN hot path).
-- Principal → credentials: SET `…:credentials` lists `api:{hash}` / `mtls:{subject}` (inventory / revoke).
+# Hub
+coop:result:{task_id} (+ indexes by agent/fleet)
+coop:run:{workflow_id} (+ :artifacts, index by fleet)
+coop:audit:events                                STREAM
 
-```text
-Bearer agent-a-demo-key
-  → SHA-256
-  → HGETALL coop:auth:credential:api:{hash}   # agent_id=agent-a
-  → HGETALL coop:auth:principal:agent-a       # roles, tenant
-```
-
-Reverse:
-
-```text
-SMEMBERS coop:auth:principal:agent-a:credentials
-  → api:abc…  mtls:CN=…
-```
-
----
-
-## Agents / fleets
-
-```text
-coop:agent:{id} (+ :skills SET, :routes, :secret)   # skills under agent — not coop:index:skill:*
-coop:fleet:{id} (+ :members)                        # as-built; target → member_ids + member:{agent} — PLAN_REDIS
-coop:index:agents / coop:index:fleets
+# Meta
 coop:meta:seeded
+coop:meta:schema                                 "2"
 ```
+
+**AuthN hot path**
+
+```text
+Bearer key → SHA-256 → credential HASH → principal HASH + SMEMBERS fleet_grants
+```
+
+**Fleet AuthZ** loads edges from Redis (Hub `sync_fleets`); membership = active edge or scoped `fleet_grants`. Fail closed when Redis is required and down.
+
+**Legacy (migrated away):** `coop:fleet:{id}:members`, `coop:index:skill:*`, `coop:audit:log`, sole reliance on `fleet_ids_json`.
 
 ---
 
@@ -89,7 +83,9 @@ coop:meta:seeded
 
 1. `StoreConfig::from_env()`
 2. `RedisConn::connect(url)` if URL set
-3. `AuthStore` / `AgentStore` / `FleetStore` via `CoopStore` facade
-4. `seed_if_empty` once — **Identity principals only** (no agent/fleet env seed)
-5. `IdentityAuth` built from **`AuthStore` only** (not mixed into connectivity)
-6. Agents/fleets loaded from Redis; register more via Identity-gated `POST /agents/connect`
+3. `migrate_to_schema_2` (fleet edges, fleet_grants, drop skill index, set schema)
+4. `seed_if_empty` — Identity principals only
+5. Agent skills migrate (`skills_json` → `:skills` SET)
+6. `IdentityAuth` from `AuthStore`; agents/fleets loaded; register more via `POST /agents/connect`
+
+Writers: hub persists `coop:result:*` after `/a2a` `message/send`; gateway persists `coop:run:*` on `POST /fleets/{id}/runs`.

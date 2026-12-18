@@ -476,14 +476,14 @@ flowchart LR
 ## 15. Workstreams
 
 - [x] Agents: skills nested under `coop:agent:{id}:skills`; drop global `coop:index:skill:*`
-- [ ] `keys.rs` — full cheat-sheet helpers + deprecate `fleet_members`
-- [ ] `FleetStore` edges + reverse index + migrator phase 1–2
-- [ ] `AuthStore` — `identity_revision`, `fleet_grants` SET, grant helpers
-- [ ] `audit` module — `XADD` on fleet/identity mutations
-- [ ] `results` + `runs` modules + hub/worker write hooks
-- [ ] Hub AuthZ — revision-aware Redis path only
-- [ ] Update [STORE.md](./STORE.md) as-built section when phases land
-- [ ] CI: empty/suspended fleet deny; grant-only Service; Redis down fail-closed
+- [x] `keys.rs` — full cheat-sheet helpers + deprecate `fleet_members`
+- [x] `FleetStore` edges + reverse index + migrator phase 1–2
+- [x] `AuthStore` — `identity_revision`, `fleet_grants` SET, grant helpers
+- [x] `audit` module — `XADD` on fleet/identity mutations
+- [x] `results` + `runs` modules + hub / gateway run-start write hooks
+- [x] Hub AuthZ — revision-aware Redis path (`sync_fleets` → edges; fail-closed when Redis required)
+- [x] Update [STORE.md](./STORE.md) as-built section when phases land
+- [x] CI: hub fleet deny cases + `coop-tests` `redis_plan` (edges, grants, results/runs, schema) when Redis URL set
 
 ---
 
