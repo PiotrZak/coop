@@ -20,6 +20,8 @@ pub struct StoredResult {
     pub identity_revision: Option<u64>,
     pub fleet_revision: Option<u64>,
     pub artifact_json: String,
+    /// Compact hop table for `procurement.sequence` (id / target_agent / skill / status).
+    pub hops_json: Option<String>,
     pub created_at: u64,
 }
 
@@ -51,6 +53,9 @@ impl ResultStore {
             .hset(&key, "status", &result.status)
             .hset(&key, "artifact_json", &result.artifact_json)
             .hset(&key, "created_at", result.created_at.to_string());
+        if let Some(v) = &result.hops_json {
+            pipe.hset(&key, "hops_json", v);
+        }
         if let Some(v) = &result.fleet_id {
             pipe.hset(&key, "fleet_id", v);
         }
@@ -121,10 +126,51 @@ impl ResultStore {
                 .get("artifact_json")
                 .cloned()
                 .unwrap_or_else(|| "{}".into()),
+            hops_json: map.get("hops_json").cloned(),
             created_at: map
                 .get("created_at")
                 .and_then(|t| t.parse().ok())
                 .unwrap_or(0),
         }))
+    }
+}
+
+/// Extract `[{id, target_agent, skill, status}]` from a sequence artifact (if present).
+pub fn hops_summary_json(artifact_json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(artifact_json).ok()?;
+    let hops = v
+        .pointer("/artifact/data/hops")
+        .or_else(|| v.pointer("/data/hops"))
+        .or_else(|| v.get("hops"))?;
+    let hops = hops.as_array()?;
+    let summary: Vec<serde_json::Value> = hops
+        .iter()
+        .map(|h| {
+            serde_json::json!({
+                "id": h.get("id"),
+                "target_agent": h.get("target_agent"),
+                "skill": h.get("skill"),
+                "status": h.get("status"),
+            })
+        })
+        .collect();
+    serde_json::to_string(&summary).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hops_summary_from_sequence_artifact() {
+        let raw = r#"{"artifact":{"data":{"hops":[
+          {"id":"0.pull.suppliers","target_agent":"mcp-lindle","skill":"list-all-suppliers","status":"ok"},
+          {"id":"0.push.ocds","target_agent":"pipeworx","skill":"oc_tender_search","status":"ok"}
+        ]}}}"#;
+        let s = hops_summary_json(raw).expect("summary");
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        assert_eq!(v.as_array().unwrap().len(), 2);
+        assert_eq!(v[0]["target_agent"], "mcp-lindle");
+        assert_eq!(v[1]["target_agent"], "pipeworx");
     }
 }

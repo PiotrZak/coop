@@ -234,6 +234,7 @@ impl HubService {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
+        let hops_json = coop_store::hops_summary_json(&artifact_json);
         let stored = coop_store::StoredResult {
             task_id: resp.id.clone(),
             fleet_id: fleet_decision.fleet_id.clone(),
@@ -246,6 +247,7 @@ impl HubService {
             identity_revision: Some(auth.principal.identity_revision),
             fleet_revision: fleet_decision.fleet_revision,
             artifact_json,
+            hops_json,
             created_at,
         };
         let store = store.clone();
