@@ -151,6 +151,8 @@ pub fn hops_summary_json(artifact_json: &str) -> Option<String> {
                 "target_agent": h.get("target_agent"),
                 "skill": h.get("skill"),
                 "status": h.get("status"),
+                "error": h.get("error"),
+                "quality": h.get("quality"),
             })
         })
         .collect();

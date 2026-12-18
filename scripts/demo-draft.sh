@@ -26,5 +26,5 @@ echo "==> Signaling GateDecision approve"
 cargo run -q -p coop-temporal --bin coop-temporal-signal -- \
   --workflow-id "${WORKFLOW_ID}" \
   --decision approve \
-  --actor agent-a \
+  --actor operator \
   --wait

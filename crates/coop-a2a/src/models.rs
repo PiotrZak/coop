@@ -1,6 +1,8 @@
 //! Re-export A2A models + JSON-RPC envelope types for the gateway.
 
-pub use coop_domain::{completed_task, Artifact, Message, Part, Task, TaskStatus};
+pub use coop_domain::{
+    completed_task, task_with_status, Artifact, Message, Part, Task, TaskStatus,
+};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};

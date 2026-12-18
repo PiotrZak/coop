@@ -78,7 +78,7 @@ Or manually:
   cargo run -p coop-temporal --bin coop-temporal-start -- --run-key ctr:demo-1
   cargo run -p coop-temporal --bin coop-temporal-signal -- \\
     --workflow-id proc:procurement:contract:ctr:demo-1 \\
-    --decision approve --actor agent-a --wait
+    --decision approve --actor operator --wait
 
 Stop with:  ./scripts/down.sh
 EOF

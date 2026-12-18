@@ -14,17 +14,20 @@ pub async fn migrate_to_schema_2(conn: &RedisConn) -> Result<MigrateReport> {
         return Ok(MigrateReport::default());
     }
 
-    let mut report = MigrateReport::default();
-    report.fleets = migrate_fleet_edges(&mut manager).await?;
-    report.grants = migrate_fleet_grants(&mut manager).await?;
-    report.skills = migrate_drop_skill_index(&mut manager).await?;
+    let fleets = migrate_fleet_edges(&mut manager).await?;
+    let grants = migrate_fleet_grants(&mut manager).await?;
+    let skills = migrate_drop_skill_index(&mut manager).await?;
 
     let _: () = manager
         .set(keys::schema_marker(), keys::SCHEMA_VERSION)
         .await
         .context("set coop:meta:schema")?;
-    report.schema_set = true;
-    Ok(report)
+    Ok(MigrateReport {
+        fleets,
+        grants,
+        skills,
+        schema_set: true,
+    })
 }
 
 #[derive(Debug, Clone, Default)]

@@ -25,16 +25,16 @@ impl MtlsDirectory {
     /// Demo CN bindings for local/dev and Redis seed-if-empty.
     pub fn demo_entries() -> Vec<(String, Principal)> {
         let p = Principal {
-            agent_id: "agent-a".into(),
-            tenant_id: "tenant-a".into(),
+            agent_id: "operator".into(),
+            tenant_id: "shared".into(),
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
             identity_revision: 0,
         };
         vec![
-            ("agent-a.agents.local".into(), p.clone()),
-            ("CN=agent-a.agents.local".into(), p),
+            ("operator.agents.local".into(), p.clone()),
+            ("CN=operator.agents.local".into(), p),
         ]
     }
 

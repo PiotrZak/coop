@@ -58,7 +58,7 @@ Do **not** add `McpPipeWorkflow` / third choreography. Demo path: in-hub `procur
 | `agents-http` | optional | Orleans investigate/correlate/contract |
 | `mas` | optional | Debate / vote / report |
 
-Speakers (`agent-a` / …) AuthN separately; membership gates dispatch.
+Principals (`operator` / Service) AuthN separately; membership / fleet scope gates dispatch.
 
 ## MCP inventory
 

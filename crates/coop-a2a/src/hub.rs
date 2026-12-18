@@ -191,6 +191,7 @@ impl HubService {
         let fleet_decision =
             self.ensure_fleet_membership(&auth.principal, &target_id, auth.trust)?;
         audit_decision("a2a.fleet", &fleet_decision);
+        check_tenant_alignment(auth, &req)?;
 
         tracing::info!(
             agent = %auth.principal.agent_id,
@@ -204,7 +205,7 @@ impl HubService {
         let mut resp = self
             .dispatch_with_fallback(auth, primary, target.is_some(), skill, &req)
             .await?;
-        attach_trust(&mut resp, auth, &target_id);
+        attach_trust(&mut resp, auth, &target_id, &req);
         self.persist_result(auth, skill, &target_id, &fleet_decision, &resp);
         Ok(resp)
     }
@@ -221,7 +222,41 @@ impl HubService {
         let Some(store) = &self.store else {
             return;
         };
-        let status = if resp.error.is_some() { "error" } else { "ok" };
+        let status = if resp.error.is_some() {
+            "error"
+        } else if let Some(state) = resp
+            .result
+            .as_ref()
+            .and_then(|r| r.pointer("/artifact/data/state"))
+            .and_then(|v| v.as_str())
+        {
+            match state {
+                "awaiting_human" => "awaiting_human",
+                "partial" => "partial",
+                "failed" => "error",
+                "completed_with_warnings" => "ok",
+                "completed" => "ok",
+                other => other,
+            }
+        } else if resp
+            .result
+            .as_ref()
+            .and_then(|r| r.pointer("/artifact/data/ok"))
+            .and_then(|v| v.as_bool())
+            == Some(false)
+        {
+            "error"
+        } else if resp
+            .result
+            .as_ref()
+            .and_then(|r| r.pointer("/artifact/data/partial"))
+            .and_then(|v| v.as_bool())
+            == Some(true)
+        {
+            "partial"
+        } else {
+            "ok"
+        };
         let artifact_json = if let Some(err) = &resp.error {
             serde_json::json!({"code": err.code, "message": err.message}).to_string()
         } else {
@@ -635,10 +670,52 @@ pub fn req_skill_target(req: &JsonRpcRequest) -> (&str, Option<&str>) {
     (skill, target)
 }
 
-fn attach_trust(resp: &mut JsonRpcResponse, auth: &AuthContext, target_agent: &str) {
+fn message_data_tenant(req: &JsonRpcRequest) -> Option<String> {
+    let data = crate::models::message_from_params(&req.params).data_value()?;
+    coop_recipes::tenant_from_data(&data)
+        .or_else(|| data.get("data").and_then(coop_recipes::tenant_from_data))
+}
+
+/// When principal is bound to a real tenant (not `shared`/empty), message `tenant_id` must match.
+fn check_tenant_alignment(auth: &AuthContext, req: &JsonRpcRequest) -> Result<(), HubError> {
+    let principal_tenant = auth.principal.tenant_id.trim();
+    if principal_tenant.is_empty() || principal_tenant.eq_ignore_ascii_case("shared") {
+        return Ok(());
+    }
+    let Some(msg_tenant) = message_data_tenant(req) else {
+        return Ok(());
+    };
+    if msg_tenant != principal_tenant {
+        return Err(HubError::Auth {
+            status: StatusCode::FORBIDDEN,
+            code: -32003,
+            message: format!(
+                "tenant mismatch: principal tenant_id=`{principal_tenant}` vs args tenantId=`{msg_tenant}`"
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn attach_trust(
+    resp: &mut JsonRpcResponse,
+    auth: &AuthContext,
+    target_agent: &str,
+    req: &JsonRpcRequest,
+) {
     let Some(obj) = resp.result.as_mut().and_then(|r| r.as_object_mut()) else {
         return;
     };
+    let data_tenant = message_data_tenant(req);
+    let principal_tenant = auth.principal.tenant_id.trim();
+    let tenant_id =
+        if principal_tenant.is_empty() || principal_tenant.eq_ignore_ascii_case("shared") {
+            data_tenant
+                .clone()
+                .unwrap_or_else(|| auth.principal.tenant_id.clone())
+        } else {
+            auth.principal.tenant_id.clone()
+        };
     obj.insert(
         "coop_trust".into(),
         serde_json::json!({
@@ -646,7 +723,9 @@ fn attach_trust(resp: &mut JsonRpcResponse, auth: &AuthContext, target_agent: &s
             "assurance": auth.trust.as_str(),
             "proof": auth.proof.as_str(),
             "agent_id": auth.principal.agent_id,
-            "tenant_id": auth.principal.tenant_id,
+            "tenant_id": tenant_id,
+            "principal_tenant_id": auth.principal.tenant_id,
+            "data_tenant_id": data_tenant,
             "target_agent": target_agent,
         }),
     );
@@ -696,13 +775,13 @@ mod tests {
             status: FleetStatus::Active,
             revision: 1,
             agents: vec![
-                FleetAgent::agent("agent-a", "tenant-a"),
+                FleetAgent::system("operator"),
                 FleetAgent::system("agents-http"),
             ],
         }]);
         let p = Principal {
-            agent_id: "agent-a".into(),
-            tenant_id: "tenant-a".into(),
+            agent_id: "operator".into(),
+            tenant_id: "shared".into(),
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
@@ -810,8 +889,8 @@ mod tests {
     fn empty_fleets_fail_closed() {
         let hub = test_hub(vec![]);
         let p = Principal {
-            agent_id: "agent-a".into(),
-            tenant_id: "tenant-a".into(),
+            agent_id: "operator".into(),
+            tenant_id: "shared".into(),
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
@@ -826,7 +905,7 @@ mod tests {
     fn suspended_member_denied() {
         use coop_domain::MemberStatus;
         let mut agents = vec![
-            FleetAgent::agent("agent-a", "tenant-a"),
+            FleetAgent::system("operator"),
             FleetAgent::system("agents-http"),
         ];
         agents[0].status = MemberStatus::Suspended;
@@ -838,8 +917,8 @@ mod tests {
             agents,
         }]);
         let p = Principal {
-            agent_id: "agent-a".into(),
-            tenant_id: "tenant-a".into(),
+            agent_id: "operator".into(),
+            tenant_id: "shared".into(),
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
@@ -858,13 +937,13 @@ mod tests {
             status: FleetStatus::Suspended,
             revision: 3,
             agents: vec![
-                FleetAgent::agent("agent-a", "tenant-a"),
+                FleetAgent::system("operator"),
                 FleetAgent::system("agents-http"),
             ],
         }]);
         let p = Principal {
-            agent_id: "agent-a".into(),
-            tenant_id: "tenant-a".into(),
+            agent_id: "operator".into(),
+            tenant_id: "shared".into(),
             roles: vec![Role::Operator],
             fleet_ids: vec![],
             status: Default::default(),
@@ -882,8 +961,8 @@ mod tests {
         let mut resp = JsonRpcResponse::ok("1", json!({ "status": "ok" }));
         let auth = AuthContext {
             principal: Principal {
-                agent_id: "agent-a".into(),
-                tenant_id: "tenant-a".into(),
+                agent_id: "operator".into(),
+                tenant_id: "shared".into(),
                 roles: vec![Role::Operator],
                 fleet_ids: vec![],
                 status: Default::default(),
@@ -892,10 +971,21 @@ mod tests {
             trust: AssuranceLevel::Low,
             proof: IdentityProof::SharedSecret,
         };
-        attach_trust(&mut resp, &auth, "mcp");
+        let req = JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: "1".into(),
+            method: "message/send".into(),
+            params: serde_json::json!({
+                "skill": "x",
+                "message": {"role":"user","parts":[{"kind":"data","data":{"tenant_id":"synthapse"}}]}
+            }),
+        };
+        attach_trust(&mut resp, &auth, "mcp", &req);
         let trust = resp.result.as_ref().unwrap()["coop_trust"].clone();
-        assert_eq!(trust["agent_id"], "agent-a");
+        assert_eq!(trust["agent_id"], "operator");
         assert_eq!(trust["target_agent"], "mcp");
         assert_eq!(trust["band"], "low");
+        assert_eq!(trust["tenant_id"], "synthapse");
+        assert_eq!(trust["data_tenant_id"], "synthapse");
     }
 }

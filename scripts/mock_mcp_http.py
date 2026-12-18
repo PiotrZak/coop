@@ -57,7 +57,9 @@ class Handler(BaseHTTPRequestHandler):
             }
         elif method == "tools/call":
             name = (body.get("params") or {}).get("name") or "unknown"
-            result = {"content": [{"type": "text", "text": f"ok:{NAME}:{name}"}]}
+            # Explicit stub marker so Coop can set hop status:stubbed (not ok).
+            stub = json.dumps({"stub": True, "server": NAME, "tool": name})
+            result = {"content": [{"type": "text", "text": stub}]}
         else:
             result = {"ok": True, "method": method, "server": NAME}
         self._write_json(200, {"jsonrpc": "2.0", "id": req_id, "result": result})

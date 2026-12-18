@@ -51,7 +51,7 @@ Full map + ubiquitous language: **[BOUNDED_CONTEXTS.md](./BOUNDED_CONTEXTS.md)**
 ```mermaid
 flowchart LR
   subgraph callers [Who calls]
-    B[agent-a / agent-b]
+    B[Operator / Service]
     S[Service / Temporal]
   end
 

@@ -7,7 +7,7 @@
 Gateway boots with **empty** backends (optional in-hub sequencer only). Register Lindle then MAS via Identity-gated `POST /agents/connect`.
 
 **Connect AuthZ:** skill `agent.register` → scope `agent:register` (Service/Admin permission).  
-Use `gateway-service-key` (Service, scoped to `procurement`) or Admin — **not** Operator (`agent-a-demo-key`).  
+Use `gateway-service-key` (Service, scoped to `procurement`) or Admin — **not** Operator (`operator-demo-key`).  
 Assurance is proof-only (SharedSecret→Low); step-up to High for admin ops is P2 ([PLAN_AUTH_TRUST](./PLAN_AUTH_TRUST.md)).
 
 ```bash
@@ -39,7 +39,7 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
 Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.  
 MCP `auth_secret` may be empty (anonymous hosts). Default skills fill in when `id` is `mcp-lindle` or `pipeworx` and `skills` omitted.
 
-Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — permission gates skills; co-membership gates fleet.
+Auth for `/a2a` hops: `Authorization: Bearer gateway-service-key` (Service, fleet-scoped) or `operator-demo-key` (Operator — needs fleet membership or open fleets). Permission gates skills; co-membership / fleet scope gates fleet.
 
 ---
 

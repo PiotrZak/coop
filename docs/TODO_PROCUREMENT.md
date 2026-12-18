@@ -4,6 +4,7 @@
 Intent / session notes. Spine: [ARCHITECTURE.md](./ARCHITECTURE.md).  
 Broader cycle / pain points: [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md).  
 Pre-pilot intake (Temporal): [PLAN_PREPILOT.md](./PLAN_PREPILOT.md).  
+Orchestrator / journeys / MCP honesty (single source of truth): [PLAN_ORCHESTRATOR_TOOLS.md](./PLAN_ORCHESTRATOR_TOOLS.md).  
 No RFQ/INS payloads in Coop; Fleet is roster only; contract counterparties stay in Lindle.
 
 ## How it fits Coop
@@ -117,22 +118,23 @@ Enable: default on · disable `COOP_PROCUREMENT_ORCHESTRATOR=0`. See [ORCHESTRAT
 
 ### Fleet domain
 
-See [FLEET.md](./FLEET.md). Roles: **agent** (speaks) vs **system** (orchestrator / backends).  
+See [FLEET.md](./FLEET.md). Systems-only roster; principals AuthN separately.  
 Counterparties A/B exist only on **contracts** (Lindle), not in Fleet.
 
 | | |
 |-|-|
-| Default | `procurement` — agent-a + agent-b + orchestrator/Lindle/MAS (system) |
+| Default | `procurement` — orchestrator · agents-http · mas · mcp-lindle · pipeworx |
 | HTTP | `GET /fleets` · `GET /fleets/{id}` |
-| Config | `COOP_FLEETS_JSON` |
+| Config | `COOP_FLEETS_JSON` ignored — connect / members APIs |
 
 ```mermaid
 flowchart LR
-  a[agent-a] -->|A2A| H[Coop]
-  b[agent-b] -->|A2A| H
-  H --> orch[system orchestrator]
-  H --> L[system agents-http]
-  H --> M[system mas]
+  S[Service / Operator] -->|A2A| H[Coop]
+  H --> orch[procurement-orchestrator]
+  H --> L[agents-http]
+  H --> M[mas]
+  H --> ML[mcp-lindle]
+  H --> PW[pipeworx]
 ```
 
 ---
@@ -290,7 +292,7 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 
 | # | Task | Done when |
 |---|------|-----------|
-| 1.1 | Demo principals `agent-a` / `agent-b` with distinct `tenant_id` | Two API keys; scopes allow contract + negotiate |
+| 1.1 | Demo principal `operator` with distinct `tenant_id` | Two API keys; scopes allow contract + negotiate |
 | 1.2 | Scope matrix: A may `contract.request`; B may `contract.draft`; both may MAS negotiate/vote | Unauthorized side gets 403 |
 | 1.3 | Pilot orchestrator principal (Service/Operator) for capability journey | Can call both adapters |
 

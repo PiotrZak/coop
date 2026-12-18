@@ -11,7 +11,7 @@ struct Args {
     workflow_id: String,
     #[arg(long, default_value = "approve")]
     decision: String,
-    #[arg(long, default_value = "agent-a")]
+    #[arg(long, default_value = "operator")]
     actor: String,
     #[arg(long, default_value = "human.review_drafts")]
     gate_id: String,

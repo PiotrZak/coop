@@ -12,7 +12,7 @@ struct Args {
     #[arg(long, default_value = "http://127.0.0.1:7090")]
     peer_url: String,
 
-    #[arg(long, default_value = "agent-a-demo-key")]
+    #[arg(long, default_value = "gateway-service-key")]
     bearer: String,
 
     #[arg(long, default_value = "task.execute")]

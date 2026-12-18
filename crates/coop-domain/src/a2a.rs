@@ -15,10 +15,14 @@ pub struct Task {
 
 impl Task {
     pub fn completed(skill: &str, artifact: Artifact, echo: Message) -> Self {
+        Self::with_status(skill, TaskStatus::Completed, artifact, echo)
+    }
+
+    pub fn with_status(skill: &str, status: TaskStatus, artifact: Artifact, echo: Message) -> Self {
         Self {
             id: Uuid::new_v4(),
             skill: skill.into(),
-            status: TaskStatus::Completed,
+            status,
             messages: vec![echo],
             artifact: Some(artifact),
         }
@@ -73,4 +77,13 @@ pub struct Artifact {
 
 pub fn completed_task(skill: &str, artifact: Artifact, echo: Message) -> Task {
     Task::completed(skill, artifact, echo)
+}
+
+pub fn task_with_status(
+    skill: &str,
+    status: TaskStatus,
+    artifact: Artifact,
+    echo: Message,
+) -> Task {
+    Task::with_status(skill, status, artifact, echo)
 }

@@ -7,14 +7,18 @@ Coop’s MCP adapter is **Streamable HTTP only**. Connect servers that are hoste
 
 ## Roster (fleet `procurement`)
 
-| Backend id | Upstream | Path |
-|------------|----------|------|
-| `mcp-open-contracting` | [pipeworx-io/mcp-open-contracting](https://github.com/pipeworx-io/mcp-open-contracting) | Hosted `https://gateway.pipeworx.io/open-contracting` |
-| `mcp-enterprise-proc` | [kendrickjr/procurement-mcp-server](https://github.com/kendrickjr/procurement-mcp-server) | Stdio → HTTP bridge |
-| `mcp-zavora-proc` | [zavora-ai/mcp-procurement](https://github.com/zavora-ai/mcp-procurement) | Stdio → HTTP bridge |
-| `mcp-zavora-supplier` | [zavora-ai/mcp-supplier](https://github.com/zavora-ai/mcp-supplier) | Stdio → HTTP bridge |
+| Backend id | Role | Upstream | Path |
+|------------|------|----------|------|
+| `mcp-lindle` | **Source** — tenant Neo4j graph | Lindle `/mcp` | `{AGENTS_SERVICE_URL}/mcp` (+ `X-Tenant-ID`) |
+| `pipeworx` | **Sink** — live OCDS | [pipeworx-io/mcp-open-contracting](https://github.com/pipeworx-io/mcp-open-contracting) | Hosted `https://gateway.pipeworx.io/open-contracting` |
+| `mcp-open-contracting` | Alias of Pipeworx (same URL/skills) | same | same |
+| `mcp-enterprise-proc` | Sink — policy/RFQ/budget (Kendrickjr) | [kendrickjr/procurement-mcp-server](https://github.com/kendrickjr/procurement-mcp-server) | Stdio → HTTP bridge |
+| `mcp-zavora-proc` | Sink — S2P sandbox (37 tools) | [zavora-ai/mcp-procurement](https://github.com/zavora-ai/mcp-procurement) | Stdio → HTTP bridge |
+| `mcp-zavora-supplier` | Sink — SRM sandbox (34 tools) | [zavora-ai/mcp-supplier](https://github.com/zavora-ai/mcp-supplier) | Stdio → HTTP bridge |
 
-Never reuse bare id `mcp` when connecting more than one.
+Never reuse bare id `mcp` when connecting more than one. Recipe hops use `mcp-lindle` + `pipeworx`.
+
+**Tool / skill catalog (what each MCP does):** see [README — Procurement MCP tools / skills](../README.md#procurement-mcp-tools--skills). Defaults when `skills` omitted on connect: `default_mcp_skills` in [`connect.rs`](../crates/coop-a2a/src/connect.rs).
 
 ## Connect
 

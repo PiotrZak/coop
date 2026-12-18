@@ -78,8 +78,8 @@ mod tests {
     #[test]
     fn api_key_hash_stable() {
         assert_eq!(
-            hash_api_key("agent-a-demo-key"),
-            hash_api_key("agent-a-demo-key")
+            hash_api_key("operator-demo-key"),
+            hash_api_key("operator-demo-key")
         );
         assert_ne!(hash_api_key("a"), hash_api_key("b"));
     }

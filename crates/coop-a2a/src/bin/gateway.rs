@@ -176,7 +176,7 @@ mod tests {
     async fn identity_provision_requires_redis_and_admin() {
         std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
         let mut op = HeaderMap::new();
-        op.insert("x-api-key", HeaderValue::from_static("agent-a-demo-key"));
+        op.insert("x-api-key", HeaderValue::from_static("operator-demo-key"));
         let resp = create_principal(
             State(state()),
             op,
@@ -236,7 +236,7 @@ mod tests {
     async fn connect_rejects_operator_shared_secret() {
         // Operator lacks agent:register permission (assurance is independent of roles).
         let mut headers = HeaderMap::new();
-        headers.insert("x-api-key", HeaderValue::from_static("agent-a-demo-key"));
+        headers.insert("x-api-key", HeaderValue::from_static("operator-demo-key"));
         let body = ConnectRequest {
             id: None,
             base_url: "http://127.0.0.1:9".into(),
