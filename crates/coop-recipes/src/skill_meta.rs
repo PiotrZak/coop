@@ -66,6 +66,16 @@ fn allowed_keys(skill: &str) -> Option<&'static [&'static str]> {
         "scorecard" | "get_supplier" | "supplier_get" => &["supplier_id", "id"],
         "find_item_sources" => &["item_id", "required_qty", "sku", "query"],
         "list_suppliers" | "supplier_list" => &["limit", "offset"],
+        "supplier_create" => &[
+            "name",
+            "category",
+            "country",
+            "payment_terms",
+            "currency",
+            "contact_email",
+            "contact_phone",
+        ],
+        "create_supplier" => &["name", "category", "country", "lead_time_days", "actor"],
         _ => return None, // unknown → pass through filtered common keys only
     })
 }
@@ -76,6 +86,7 @@ fn required_keys(skill: &str) -> &'static [&'static str] {
         "contract-dependency-lookup" => &["contract_id"],
         "oc_process_history" => &["ocid"],
         "supplier-lookup" => &["supplier_id"],
+        "supplier_create" | "create_supplier" => &["name"],
         _ => &[],
     }
 }
@@ -103,6 +114,36 @@ pub fn build_tool_args(skill: &str, shared: &Value, item: Option<&Value>) -> Res
             for (k, v) in obj {
                 map.insert(k.clone(), v.clone());
             }
+        }
+    }
+    // Lindle graph rows → Zavora create args (particular prior-hop items only).
+    if matches!(skill, "supplier_create" | "create_supplier") {
+        if !map.contains_key("name") {
+            for alt in ["supplier_name", "vendor_name", "title"] {
+                if let Some(v) = map.get(alt).cloned() {
+                    map.insert("name".into(), v);
+                    break;
+                }
+            }
+        }
+        if !map.contains_key("category") {
+            if let Some(v) = map.get("industry").cloned() {
+                map.insert("category".into(), v);
+            } else {
+                map.insert("category".into(), Value::String("general".into()));
+            }
+        }
+        if !map.contains_key("country") {
+            map.insert("country".into(), Value::String("XX".into()));
+        }
+        if skill == "supplier_create" && !map.contains_key("payment_terms") {
+            map.insert("payment_terms".into(), Value::String("net30".into()));
+        }
+        if skill == "create_supplier" {
+            map.entry("lead_time_days".to_string())
+                .or_insert_with(|| Value::from(14));
+            map.entry("actor".to_string())
+                .or_insert_with(|| Value::String("lindle".into()));
         }
     }
     // Alias fills for required fields
@@ -203,5 +244,27 @@ mod tests {
         assert!(is_write_skill("rfq_create"));
         assert!(is_write_skill("generate_rfq"));
         assert!(!is_write_skill("list-all-suppliers"));
+    }
+
+    #[test]
+    fn zavora_create_maps_lindle_item() {
+        let item = json!({
+            "supplier_id": "acme_onboard_s1",
+            "supplier_name": "Rhein Metals KG",
+            "country": "UR",
+            "industry": "Manufacturing"
+        });
+        let proc = build_tool_args("supplier_create", &json!({}), Some(&item)).unwrap();
+        assert_eq!(proc["name"], "Rhein Metals KG");
+        assert_eq!(proc["category"], "Manufacturing");
+        assert_eq!(proc["country"], "UR");
+        assert_eq!(proc["payment_terms"], "net30");
+        assert!(proc.get("supplier_id").is_none());
+        assert!(proc.get("industry").is_none());
+
+        let srm = build_tool_args("create_supplier", &json!({}), Some(&item)).unwrap();
+        assert_eq!(srm["name"], "Rhein Metals KG");
+        assert_eq!(srm["actor"], "lindle");
+        assert_eq!(srm["lead_time_days"], 14);
     }
 }

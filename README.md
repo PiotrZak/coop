@@ -270,7 +270,7 @@ Live public procurement. Auth optional (anonymous OK; Bearer if rate-limited).
 
 #### `mcp-enterprise-proc` — Kendrickjr (bridged)
 
-Connect script registers a subset; upstream has more (policy RAG, tender gen, ERP).
+**Prod:** HTTP stub until Postgres is available (`DATABASE_URL` required; no Redis-only path). Connect script registers a subset; upstream has more (policy RAG, tender gen, ERP).
 
 | Skill | What it does |
 |-------|----------------|
@@ -282,7 +282,7 @@ Connect script registers a subset; upstream has more (policy RAG, tender gen, ER
 
 #### `mcp-zavora-proc` — S2P sandbox (bridged)
 
-In-memory until tools write (37 tools upstream).
+**Prod:** real `mcp-procurement` via [`Dockerfile.zavora-mcp`](Dockerfile.zavora-mcp) (`mcp-proxy`). In-memory process state (37 tools upstream).
 
 | Skill | What it does |
 |-------|----------------|
@@ -293,7 +293,7 @@ In-memory until tools write (37 tools upstream).
 
 #### `mcp-zavora-supplier` — SRM sandbox (bridged)
 
-34 tools upstream (certs, POs, audits, risk).
+**Prod:** real `mcp-supplier` (same image, `MCP_BACKEND=supplier`). 34 tools upstream (certs, POs, audits, risk).
 
 | Skill | What it does |
 |-------|----------------|

@@ -82,7 +82,15 @@ impl ProcurementOrchestrator {
         let items = extract_data_items(&payload);
         let max = spec.max.min(FOREACH_CAP);
         let mut out = Vec::new();
+        // item_field "*" → pass each prior item object (for multi-arg sinks e.g. Zavora create).
+        let pass_item = spec.item_field == "*" || spec.item_arg == "*";
         for item in items.into_iter().take(max) {
+            if pass_item {
+                if item.as_object().is_some() {
+                    out.push(item);
+                }
+                continue;
+            }
             let Some(val) = item_arg_value(&item, &spec.item_field) else {
                 continue;
             };

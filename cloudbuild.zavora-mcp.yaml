@@ -1,0 +1,16 @@
+# Cloud Build: real Zavora MCP bridge image
+#   gcloud builds submit --project=cognispace --config=cloudbuild.zavora-mcp.yaml .
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - europe-central2-docker.pkg.dev/cognispace/coop-a2a/mcp-zavora:latest
+      - -f
+      - Dockerfile.zavora-mcp
+      - .
+images:
+  - europe-central2-docker.pkg.dev/cognispace/coop-a2a/mcp-zavora:latest
+timeout: 3600s
+options:
+  machineType: E2_HIGHCPU_8

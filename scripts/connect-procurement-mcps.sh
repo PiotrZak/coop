@@ -75,7 +75,7 @@ fi
 
 if [[ -n "${MCP_ZAVORA_PROC_URL:-}" ]]; then
   connect_mcp "mcp-zavora-proc" "$MCP_ZAVORA_PROC_URL" "bearer" \
-    '["supplier_list","supplier_get","rfq_create","spend_analysis"]' \
+    '["supplier_list","supplier_get","supplier_create","rfq_create","spend_analysis"]' \
     "${MCP_ZAVORA_PROC_SECRET:-anonymous}"
   smoke_a2a "mcp-zavora-proc" "supplier_list"
 else
@@ -84,7 +84,7 @@ fi
 
 if [[ -n "${MCP_ZAVORA_SUPPLIER_URL:-}" ]]; then
   connect_mcp "mcp-zavora-supplier" "$MCP_ZAVORA_SUPPLIER_URL" "bearer" \
-    '["list_suppliers","get_supplier","find_item_sources","scorecard"]' \
+    '["list_suppliers","get_supplier","create_supplier","find_item_sources","scorecard"]' \
     "${MCP_ZAVORA_SUPPLIER_SECRET:-anonymous}"
   smoke_a2a "mcp-zavora-supplier" "list_suppliers"
 else

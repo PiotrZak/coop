@@ -10,9 +10,8 @@
 #   export MCP_ZAVORA_SUPPLIER_URL=http://mcp-zavora-supplier:8080
 #   ./scripts/connect-procurement-mcps.sh
 #
-# Default: Python Streamable-HTTP stand-ins (scripts/mock_mcp_http.py) so connect
-# + A2A smoke work without upstream stdio binaries. Swap image/command for a real
-# mcp-proxy wrapping kendrickjr / mcp-procurement / mcp-supplier when ready.
+# Enterprise: Python Streamable-HTTP stand-in (Kendrickjr needs Postgres).
+# Zavora: real mcp-procurement / mcp-supplier via Dockerfile.zavora-mcp + mcp-proxy.
 # CI does not need this file — gateway smoke_mcp* tests use an in-process mock.
 
 services:
@@ -32,29 +31,31 @@ services:
     ports:
       - "127.0.0.1:7801:8080"
 
+  # Real Zavora stdio binaries behind mcp-proxy (Streamable HTTP). No Postgres/Redis.
   mcp-zavora-proc:
     profiles: ["procurement-mcp"]
-    image: python:3.12-alpine
-    working_dir: /app
-    volumes:
-      - ./scripts/mock_mcp_http.py:/app/mock_mcp_http.py:ro
-    command: ["python", "/app/mock_mcp_http.py"]
+    build:
+      context: .
+      dockerfile: Dockerfile.zavora-mcp
+    image: coop-mcp-zavora:local
     environment:
       PORT: "8080"
-      MOCK_MCP_NAME: mcp-zavora-proc
+      MCP_BACKEND: procurement
+      ALLOWED_HOST: "localhost:7802"
+      MCP_REQUEST_STATE_KEY: ${MCP_REQUEST_STATE_KEY:-}
     ports:
       - "127.0.0.1:7802:8080"
 
   mcp-zavora-supplier:
     profiles: ["procurement-mcp"]
-    image: python:3.12-alpine
-    working_dir: /app
-    volumes:
-      - ./scripts/mock_mcp_http.py:/app/mock_mcp_http.py:ro
-    command: ["python", "/app/mock_mcp_http.py"]
+    build:
+      context: .
+      dockerfile: Dockerfile.zavora-mcp
+    image: coop-mcp-zavora:local
     environment:
       PORT: "8080"
-      MOCK_MCP_NAME: mcp-zavora-supplier
+      MCP_BACKEND: supplier
+      ALLOWED_HOST: "localhost:7803"
       MCP_REQUEST_STATE_KEY: ${MCP_REQUEST_STATE_KEY:-}
     ports:
       - "127.0.0.1:7803:8080"
