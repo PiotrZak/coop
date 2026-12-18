@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Basic capability journey for tenant acme:
-#   mcp-lindle: list-all-suppliers → renewal-impact-analysis →
-#               supplier-concentration-analysis → top-risk-suppliers
-#   pipeworx:   oc_coverage → oc_tender_search
+# Basic capability journey for tenant acme (Lindle → Pipeworx):
+#   mcp-lindle: top-risk-suppliers → renewal-impact-analysis
+#   pipeworx:   oc_coverage → foreach oc_tender_search (query = risk name)
 #
 # Prerequisites: coop-gateway up (COOP_PROCUREMENT_ORCHESTRATOR=1), fleet procurement,
 # mcp-lindle already connected (secret in Redis) or set LINDLE_MCP_URL + MCP_SERVER_SECRET.
-#   ./scripts/run-capability-journey-acme.sh
+#   COOP_URL=http://127.0.0.1:7099 ./scripts/run-capability-journey-acme.sh
 #
 # Env (.env):
 #   PIPEWORX_API_KEY                              optional Bearer
@@ -71,7 +70,7 @@ RESP=$(curl -sS -X POST "${COOP_URL}/a2a" "${AUTH[@]}" \
             data:{
               on:"capability.journey.basic",
               dry_run:false,
-              data:{ tenant_id:$tenant, query:"procurement", limit:3 }
+              data:{ tenant_id:$tenant, limit:3 }
             }
           }]
         }
@@ -81,7 +80,7 @@ echo "$RESP" | jq '{
   status: .result.status,
   on: .result.artifact.data.on,
   dry_run: .result.artifact.data.dry_run,
-  hops: [.result.artifact.data.hops[]? | {id, target_agent, skill, status}]
+  hops: [.result.artifact.data.hops[]? | {id, target_agent, skill, status, foreach:(.foreach // null)}]
 }'
 
 if [[ "${DRY_RUN_FULL:-0}" == "1" ]]; then

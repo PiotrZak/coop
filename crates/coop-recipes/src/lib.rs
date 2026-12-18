@@ -246,7 +246,7 @@ pub fn mcp_pull_push() -> Vec<SequenceHop> {
         "oc_tender_search",
         "1.signal.risk",
         "query",
-        "name",
+        "supplier_name",
     ));
     hops
 }
@@ -311,7 +311,7 @@ pub fn tenant_supplier_risk() -> Vec<SequenceHop> {
             "oc_tender_search",
             "2.top_risk",
             "query",
-            "name",
+            "supplier_name",
         ),
     ]
 }
@@ -333,7 +333,7 @@ pub fn tenant_concentration() -> Vec<SequenceHop> {
             "oc_tender_search",
             "3.risk",
             "query",
-            "name",
+            "supplier_name",
         ),
         SequenceHop::cmd("6.recent", "pipeworx", "oc_recent"),
         SequenceHop::cmd("7.spend_cat", "mcp-enterprise-proc", "spend_by_category"),
