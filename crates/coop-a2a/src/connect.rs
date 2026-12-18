@@ -6,7 +6,8 @@ use crate::card::McpBinding;
 use crate::registry_http::build_backend;
 use coop_domain::Fleet;
 use coop_registry::{
-    agents_http_config, mas_config, mcp_config, peer_config, AgentBackendConfig, AgentBackendKind,
+    agents_http_config, mas_config, mcp_config_with_auth, peer_config, AgentBackendConfig,
+    AgentBackendKind, AuthStyle,
 };
 use serde::Deserialize;
 use std::sync::Arc;
@@ -25,6 +26,9 @@ pub struct ConnectRequest {
     /// MCP only — advertise as supporting this agent on the Agent Card.
     #[serde(default)]
     pub for_agent: Option<String>,
+    /// MCP only — `bearer` (hosted Pipeworx) or `mcp_secret` (default, Lindle-style).
+    #[serde(default)]
+    pub auth_style: Option<String>,
 }
 
 pub struct Connected {
@@ -74,7 +78,16 @@ impl ConnectRequest {
                 secret,
                 skills,
             ),
-            "mcp" => mcp_config(id.unwrap_or_else(|| "mcp".into()), base_url, secret, skills),
+            "mcp" => {
+                let style = parse_mcp_auth_style(self.auth_style.as_deref())?;
+                mcp_config_with_auth(
+                    id.unwrap_or_else(|| "mcp".into()),
+                    base_url,
+                    secret,
+                    skills,
+                    style,
+                )
+            }
             other => {
                 return Err(format!(
                     "unsupported kind `{other}` (use agents_http, mas, a2a_peer, or mcp)"
@@ -82,6 +95,19 @@ impl ConnectRequest {
             }
         };
         Ok((cfg, fleet_id, for_agent))
+    }
+}
+
+fn parse_mcp_auth_style(raw: Option<&str>) -> Result<AuthStyle, String> {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(AuthStyle::McpSecret),
+        Some(s) if s.eq_ignore_ascii_case("bearer") => Ok(AuthStyle::Bearer),
+        Some(s) if s.eq_ignore_ascii_case("mcp_secret") || s.eq_ignore_ascii_case("mcp-secret") => {
+            Ok(AuthStyle::McpSecret)
+        }
+        Some(other) => Err(format!(
+            "unsupported auth_style `{other}` (use bearer or mcp_secret)"
+        )),
     }
 }
 

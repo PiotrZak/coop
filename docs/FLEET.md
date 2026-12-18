@@ -11,8 +11,11 @@ A **Fleet** is a named set of **agent ids** for a company / pilot **trust bounda
 
 ```text
 Fleet id "procurement"   name "ProcureIQ"
-  agents-http · mas · mcp · procurement-orchestrator · agent-a · agent-b
+  agents-http · mas · procurement-orchestrator · agent-a · agent-b
+  mcp-open-contracting · mcp-enterprise-proc · mcp-zavora-proc · mcp-zavora-supplier
 ```
+
+Procurement MCP connect + smokes: [PLAN_MCP_PROCUREMENT.md](./PLAN_MCP_PROCUREMENT.md).
 
 ## Composition rules
 

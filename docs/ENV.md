@@ -48,6 +48,8 @@ Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — pe
 | `COOP_DEV_OPEN_FLEETS` | off | `1` local only — allow A2A when no fleets loaded (otherwise fail closed) |
 | `COOP_ALLOW_IMPLICIT_FLEET_CREATE` | on | `0` require `POST /fleets` before connect-join; default allows deprecated create-on-connect |
 | `COOP_ALLOW_DIRECT_TEMPORAL` | off | `1` break-glass only — allow `coop-temporal-start` / `coop-temporal-signal` CLIs (otherwise use Hub) |
+| `PIPEWORX_API_KEY` | unset | Optional Bearer for Open Contracting MCP (`anonymous` if unset) — [PLAN_MCP_PROCUREMENT](./PLAN_MCP_PROCUREMENT.md) |
+| `MCP_ENTERPRISE_PROC_URL` / `MCP_ZAVORA_PROC_URL` / `MCP_ZAVORA_SUPPLIER_URL` | unset | Streamable-HTTP bridge bases for `scripts/connect-procurement-mcps.sh` |
 
 Empty Redis seeds **demo Identity principals only** — never agents/fleets from env.
 

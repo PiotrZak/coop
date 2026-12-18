@@ -1,0 +1,60 @@
+# Opt-in procurement MCP HTTP fronts (local bridges for Coop connect).
+# Not started by ./scripts/up.sh — merge + enable profile:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.procurement-mcp.yml \
+#     --profile procurement-mcp up -d
+#
+# Then:
+#   export MCP_ENTERPRISE_PROC_URL=http://127.0.0.1:7801
+#   export MCP_ZAVORA_PROC_URL=http://127.0.0.1:7802
+#   export MCP_ZAVORA_SUPPLIER_URL=http://127.0.0.1:7803
+#   ./scripts/connect-procurement-mcps.sh
+#
+# Default: Python Streamable-HTTP stand-ins (scripts/mock_mcp_http.py) so connect
+# + A2A smoke work without upstream stdio binaries. Swap image/command for a real
+# mcp-proxy wrapping kendrickjr / mcp-procurement / mcp-supplier when ready.
+# CI does not need this file — gateway smoke_mcp* tests use an in-process mock.
+
+services:
+  mcp-enterprise-proc:
+    profiles: ["procurement-mcp"]
+    image: python:3.12-alpine
+    working_dir: /app
+    volumes:
+      - ./scripts/mock_mcp_http.py:/app/mock_mcp_http.py:ro
+    command: ["python", "/app/mock_mcp_http.py"]
+    environment:
+      PORT: "8080"
+      MOCK_MCP_NAME: mcp-enterprise-proc
+      # Reserved for real Kendrickjr bridge (Postgres/Redis/API_KEY).
+      API_KEY: ${MCP_ENTERPRISE_PROC_SECRET:-dev-key}
+      EMBEDDING_PROVIDER: mock
+    ports:
+      - "127.0.0.1:7801:8080"
+
+  mcp-zavora-proc:
+    profiles: ["procurement-mcp"]
+    image: python:3.12-alpine
+    working_dir: /app
+    volumes:
+      - ./scripts/mock_mcp_http.py:/app/mock_mcp_http.py:ro
+    command: ["python", "/app/mock_mcp_http.py"]
+    environment:
+      PORT: "8080"
+      MOCK_MCP_NAME: mcp-zavora-proc
+    ports:
+      - "127.0.0.1:7802:8080"
+
+  mcp-zavora-supplier:
+    profiles: ["procurement-mcp"]
+    image: python:3.12-alpine
+    working_dir: /app
+    volumes:
+      - ./scripts/mock_mcp_http.py:/app/mock_mcp_http.py:ro
+    command: ["python", "/app/mock_mcp_http.py"]
+    environment:
+      PORT: "8080"
+      MOCK_MCP_NAME: mcp-zavora-supplier
+      MCP_REQUEST_STATE_KEY: ${MCP_REQUEST_STATE_KEY:-}
+    ports:
+      - "127.0.0.1:7803:8080"

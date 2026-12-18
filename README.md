@@ -2,7 +2,7 @@
 
 A2A **auth hub**: callers authenticate here; Coop routes one skill to a registered adapter (Lindle `agents-http`, MAS, MCP, peers, in-hub demo sequencer). Deal truth stays in Lindle; durable waits stay in Temporal. Four internal bounded contexts — **Identity · Registry · Routing · Process** — see [BOUNDED_CONTEXTS](docs/BOUNDED_CONTEXTS.md).
 
-**Deep docs:** [BOUNDED_CONTEXTS](docs/BOUNDED_CONTEXTS.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROCESS](docs/PROCESS.md) · [ENV](docs/ENV.md) · [STORE / Iris](docs/STORE.md) · [FLEET](docs/FLEET.md) · [ORCHESTRATOR](docs/ORCHESTRATOR.md) · [DEPLOY](docs/DEPLOY.md) · [COOP5_AGENTS](docs/COOP5_AGENTS.md)
+**Deep docs:** [BOUNDED_CONTEXTS](docs/BOUNDED_CONTEXTS.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROCESS](docs/PROCESS.md) · [ENV](docs/ENV.md) · [STORE / Iris](docs/STORE.md) · [FLEET](docs/FLEET.md) · [MCP procurement](docs/PLAN_MCP_PROCUREMENT.md) · [ORCHESTRATOR](docs/ORCHESTRATOR.md) · [DEPLOY](docs/DEPLOY.md) · [COOP5_AGENTS](docs/COOP5_AGENTS.md)
 
 ---
 
@@ -108,6 +108,49 @@ flowchart LR
 | **ContractPipeline** | Draft → negotiate → close with human gates | Draft+gate scaffold — [PLAN_TEMPORAL](docs/PLAN_TEMPORAL.md) |
 
 Fleet composition: **one fleet per company / pilot**, not per backend. Lindle is the primary system; add `mas` / `mcp` on the same roster when needed. Details: [FLEET.md](docs/FLEET.md).
+
+### Flows
+
+Every authenticated call shares the same Identity gate: **AuthN → Principal + proof → assurance → permission → (fleet membership when required)**. Deep dive: [A2A_AUTH_AND_FLOW](docs/A2A_AUTH_AND_FLOW.md) · [PLAN_AUTH_TRUST](docs/PLAN_AUTH_TRUST.md).
+
+```mermaid
+flowchart TB
+  subgraph shared [Shared gate]
+    Bearer[Authorization Bearer] --> AuthN[Identity AuthN]
+    AuthN --> Princ[Principal + AssuranceLevel]
+    Princ --> Perm[Scope permission ∧ min assurance]
+  end
+
+  subgraph surfaces [Hub surfaces]
+    Prov["Admin: /identity/principals*"]
+    Fleet["Fleet CRUD: /fleets*"]
+    Conn["Connect: POST /agents/connect"]
+    A2A["Invoke: POST /a2a"]
+    Runs["Runs: /fleets/{id}/runs*"]
+  end
+
+  Perm --> Prov & Fleet & Conn & A2A & Runs
+  Conn --> Iris[(Redis roster)]
+  Fleet --> Iris
+  Prov --> Iris
+  A2A --> Mem[Fleet co-membership]
+  Mem --> Adapt[Adapters → Lindle / MAS / MCP / peers]
+  Runs --> Temp[Temporal worker]
+  Temp -->|Service key /a2a| A2A
+```
+
+| Flow | Who | What happens |
+|------|-----|----------------|
+| **1. Provision** | Admin | Create/update principal → mint/revoke API key in Redis (`policy:write` + High assurance). [PLAN_IDENTITY_PROVISION](docs/PLAN_IDENTITY_PROVISION.md) |
+| **2. Fleet lifecycle** | Service/Admin | `POST /fleets` → add/remove members (`If-Match`) → roster in Redis. Fail-closed membership. [PLAN_FLEETS](docs/PLAN_FLEETS.md) |
+| **3. Connect** | Service/Admin | `POST /agents/connect` registers a backend URL on a fleet (`agent:register` + High). Runtime adapter; Iris persistence still evolving |
+| **4. A2A invoke** | Operator / Service / peer | `POST /a2a` `message/send` → skill→scope → fleet co-members → one adapter hop. Empty roster denies unless `COOP_DEV_OPEN_FLEETS=1` |
+| **5. Fleet runs** | Operator / Service | Start/signal/read Temporal workflows via `/fleets/{id}/runs*`; worker calls back hub with Service key |
+| **6. Whoami / card** | Any / public | `GET /whoami` (AuthN) · `GET /.well-known/agent.json` (advertise skills) |
+
+**Local demos:** SharedSecret keys are Low assurance. Compose sets `COOP_DEV_ASSURANCE_RELAX=1` so Service/Admin can still hit High-min routes without OIDC/mTLS. Leave both that and `COOP_DEV_OPEN_FLEETS` **off** in prod — [ENV](docs/ENV.md).
+
+Typical pilot path: provision keys → create fleet + members → connect systems → A2A / Temporal runs on that fleet.
 
 ---
 
