@@ -21,7 +21,7 @@ Caller / Temporal
 ┌──────────────── procurement fleet ────────────────┐
 │  procurement-orchestrator                         │
 │       │                                           │
-│       ├─1─ READ  → lindle-mcp   (X-Tenant-ID)     │
+│       ├─1─ READ  → mcp-lindle   (X-Tenant-ID)     │
 │       │         suppliers · contracts · invoices  │
 │       │         renewals · concentration · risk   │
 │       │                                           │
@@ -51,7 +51,7 @@ Do **not** add `McpPipeWorkflow` / third choreography. Demo path: in-hub `procur
 | Agent id | Kind | Role in pipe |
 |----------|------|----------------|
 | `procurement-orchestrator` | in-hub / Temporal | Runs sequence: read Lindle → push others |
-| `lindle-mcp` | MCP HTTP | **Source** — tenant Neo4j tools |
+| `mcp-lindle` | MCP HTTP | **Source** — tenant Neo4j tools |
 | `pipeworx` | MCP HTTP | **Sink** — live OCDS (~1.4M) |
 | `kendrickjr` | MCP via **HTTP bridge** | **Sink** — policy/RFQ/budget/risk (Postgres) |
 | `zavora` | MCP via **HTTP bridge** | **Sink** — in-memory PO/RFQ sandbox |
@@ -64,7 +64,7 @@ Speakers (`agent-a` / …) AuthN separately; membership gates dispatch.
 
 | Id | Transport | Data | Connect |
 |----|-----------|------|---------|
-| **lindle-mcp** | `{LINDLE}/mcp` | Tenant graph | Direct + `X-Tenant-ID` |
+| **mcp-lindle** | `{LINDLE}/mcp` | Tenant graph | Direct + `X-Tenant-ID` |
 | **pipeworx** | `https://gateway.pipeworx.io/open-contracting/mcp` | Live OCDS | Direct (anonymous OK; optional Bearer) |
 | **kendrickjr** | stdio → bridge | DB/RAG (demo unless loaded) | Bridge URL then connect |
 | **zavora** | stdio → bridge | Empty HashMap until tools write | Bridge URL then connect |
@@ -84,9 +84,9 @@ Default shape for `procurement.sequence` / Temporal hops:
 
 | Step | `target_agent` | Skill (examples) | `data` |
 |------|----------------|------------------|--------|
-| 1a | `lindle-mcp` | `list-all-suppliers` / `top-risk-suppliers` | `{ tenant_id }` |
-| 1b | `lindle-mcp` | `renewal-impact-analysis` | `{ tenant_id, days_ahead }` |
-| 1c | `lindle-mcp` | `supplier-concentration-analysis` | `{ tenant_id }` |
+| 1a | `mcp-lindle` | `list-all-suppliers` / `top-risk-suppliers` | `{ tenant_id }` |
+| 1b | `mcp-lindle` | `renewal-impact-analysis` | `{ tenant_id, days_ahead }` |
+| 1c | `mcp-lindle` | `supplier-concentration-analysis` | `{ tenant_id }` |
 | 2 | `pipeworx` | `oc_tender_search` / `oc_coverage` | briefing: supplier names, countries, categories from step 1 |
 | 3 | `kendrickjr` | policy / RFQ / spend tools | briefing + optional OCDS hits |
 | 4 | `zavora` | create/match supplier·PO·RFQ tools | briefing only (sandbox — **not** Lindle write-back) |
@@ -97,8 +97,8 @@ Inject via:
 {
   "on": "capability.journey",
   "sequence": [
-    {"id":"pull.suppliers","target_agent":"lindle-mcp","skill":"list-all-suppliers"},
-    {"id":"pull.renewals","target_agent":"lindle-mcp","skill":"renewal-impact-analysis"},
+    {"id":"pull.suppliers","target_agent":"mcp-lindle","skill":"list-all-suppliers"},
+    {"id":"pull.renewals","target_agent":"mcp-lindle","skill":"renewal-impact-analysis"},
     {"id":"push.ocds","target_agent":"pipeworx","skill":"oc_tender_search"},
     {"id":"push.policy","target_agent":"kendrickjr","skill":"<from tools/list>"},
     {"id":"push.sandbox","target_agent":"zavora","skill":"<from tools/list>"}
@@ -120,7 +120,7 @@ Until hop-result stitching exists in the sequencer, agent/operator may pass `ste
 
 ### B — Source: Lindle MCP
 
-- [ ] Connect `lindle-mcp` → Lindle `/mcp` with graph skills
+- [ ] Connect `mcp-lindle` → Lindle `/mcp` with graph skills
 - [ ] Smoke read with real `tenant_id` (`list-all-suppliers` or `renewal-impact-analysis`)
 - [ ] Confirm fail-closed without/wrong `X-Tenant-ID`
 
@@ -153,7 +153,7 @@ Bridge non-goals v0: no in-gateway stdio; no Coop-owned Postgres for these apps.
 
 ### F — Done when
 
-- [ ] Fleet `procurement` lists `lindle-mcp` + at least `pipeworx`
+- [ ] Fleet `procurement` lists `mcp-lindle` + at least `pipeworx`
 - [ ] One full **read → push** demo (Lindle → Pipeworx) via orchestrator or explicit sequence
 - [ ] Stdio sinks: connected behind bridge **or** deferred explicitly
 - [ ] Gaps → `docs/TODO_PROCUREMENT.md` / `TODO_PLATFORM.md` (esp. artifact→next-hop data)
@@ -170,7 +170,7 @@ Bridge non-goals v0: no in-gateway stdio; no Coop-owned Postgres for these apps.
 
 - [x] `capability.journey` prepends `0.pull.*` → `0.push.ocds` (`coop-recipes`)
 - [x] Sequencer forwards `prior_hops` (default on; `forward_prior: false` to disable)
-- [x] Connect: empty MCP `auth_secret` OK; default skills for `lindle-mcp` / `pipeworx`
+- [x] Connect: empty MCP `auth_secret` OK; default skills for `mcp-lindle` / `pipeworx`
 - [x] Docs: TODO_PROCUREMENT · ENV · FLEET · ORCHESTRATOR · PLAN_TEMPORAL
 - [ ] Live connect + smoke against real Lindle `/mcp` + Pipeworx (ops)
 - [ ] Stdio bridges for Kendrickjr / Zavora
