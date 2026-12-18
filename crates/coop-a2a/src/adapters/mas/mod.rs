@@ -5,6 +5,7 @@ use crate::http_base::HttpBackendBase;
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message,
 };
+use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{bail, Result};
 use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
@@ -60,22 +61,44 @@ impl AgentBackend for MasHttpClient {
                     self.base.cfg.id
                 );
             }
-            let data = self
-                .forward(skill, &message_from_params(&req.params))
-                .await?;
-            let task = completed_task(
-                skill,
-                Artifact {
-                    name: format!("{}_{skill}", self.base.cfg.id),
-                    mime_type: "application/json".into(),
-                    data,
-                },
-                Message {
-                    role: "agent".into(),
-                    parts: vec![],
-                },
-            );
-            Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+            let attrs = SpanAttrs {
+                metadata: json!({
+                    "backend.kind": "mas",
+                    "agent_id": self.base.cfg.id,
+                    "skill": skill,
+                }),
+                input: Some(json!({ "skill": skill })),
+                tags: vec!["mas".into()],
+                ..Default::default()
+            };
+            observe_child("mas.dispatch", attrs, |sink| async move {
+                match self
+                    .forward(skill, &message_from_params(&req.params))
+                    .await
+                {
+                    Ok(data) => {
+                        sink.set_output(json!({ "ok": true, "skill": skill }));
+                        let task = completed_task(
+                            skill,
+                            Artifact {
+                                name: format!("{}_{skill}", self.base.cfg.id),
+                                mime_type: "application/json".into(),
+                                data,
+                            },
+                            Message {
+                                role: "agent".into(),
+                                parts: vec![],
+                            },
+                        );
+                        Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+                    }
+                    Err(e) => {
+                        sink.set_error(e.to_string());
+                        Err(e)
+                    }
+                }
+            })
+            .await
         })
     }
 }

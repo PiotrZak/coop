@@ -5,6 +5,7 @@ use crate::http_base::HttpBackendBase;
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
+use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{bail, Result};
 use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
@@ -123,10 +124,32 @@ impl AgentBackend for AgentsHttpClient {
                     self.base.cfg.id
                 );
             }
-            let task = self
-                .forward(skill, &message_from_params(&req.params))
-                .await?;
-            Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+            let attrs = SpanAttrs {
+                metadata: json!({
+                    "backend.kind": "agents_http",
+                    "agent_id": self.base.cfg.id,
+                    "skill": skill,
+                }),
+                input: Some(json!({ "skill": skill })),
+                tags: vec!["agents_http".into()],
+                ..Default::default()
+            };
+            observe_child("agents_http.dispatch", attrs, |sink| async move {
+                match self
+                    .forward(skill, &message_from_params(&req.params))
+                    .await
+                {
+                    Ok(task) => {
+                        sink.set_output(json!({ "ok": true, "skill": skill }));
+                        Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+                    }
+                    Err(e) => {
+                        sink.set_error(e.to_string());
+                        Err(e)
+                    }
+                }
+            })
+            .await
         })
     }
 }

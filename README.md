@@ -164,7 +164,7 @@ Ideas we want to keep open — not committed designs. Challenge them; pick when 
 | **Connect → Iris persistence** | `POST /agents/connect` should mint durable `coop:agent:*` | API-key mint UX + rotation? |
 | **Exa / SO as MCP systems** | Web research without stuffing tools into Lindle | Auth style (`x-api-key`) + Discover hop or separate skill? |
 | **Result store** | Audit hop/stage artifacts across Temporal + `/a2a` | `coop:result:*` vs Iris vs hybrid? |
-| **Langfuse / traces** | Hub-level observability without owning LLM spans | Gateway spans only, or deep into adapters? |
+| **Langfuse / traces** | Hub-level OTEL spans (A2A / MCP / hops) | Dashboards with Lindle/YCA? — [TODO_LANGFUSE](docs/TODO_LANGFUSE.md) |
 | **CapabilityJourney** | First “signals” product path before contracts | After ContractPipeline draft, or parallel MVP? |
 | **Multi-tenant principals** | Default Lindle `tenantId` from `principal.tenant_id` | Required for pre-pilot fleets at scale |
 | **Redis Iris modules** | Intent router / context gateway as optional façades | Must not bypass hub RBAC — [REDIS_IRIS](docs/REDIS_IRIS.md) |

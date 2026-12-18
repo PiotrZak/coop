@@ -6,6 +6,7 @@ use crate::models::{
     message_from_params, task_with_status, Artifact, JsonRpcRequest, JsonRpcResponse, Message,
     TaskStatus,
 };
+use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{bail, Result};
 use coop_recipes::{
     build_tool_args, classify_payload, derive_run_state, extract_data_items, hop_is_error,
@@ -178,40 +179,73 @@ impl ProcurementOrchestrator {
         item: Option<&Value>,
         child_id: &str,
     ) -> Value {
-        let data = match Self::hop_data(payload, hop, prior, item) {
-            Ok(d) => d,
-            Err(e) => return Self::hop_fail(hop, child_id, e),
+        let attrs = SpanAttrs {
+            metadata: json!({
+                "backend.kind": "local_orchestrator",
+                "hop.id": hop.id,
+                "target_agent": hop.target_agent,
+                "skill": hop.skill,
+            }),
+            input: Some(json!({
+                "hop": hop.id,
+                "target_agent": hop.target_agent,
+                "skill": hop.skill,
+            })),
+            tags: vec!["procurement".into(), "hop".into()],
+            ..Default::default()
         };
-        let agent = match self.siblings.resolve(Some(&hop.target_agent), &hop.skill) {
-            Ok(a) => a,
-            Err(e) => return Self::hop_fail(hop, child_id, e),
-        };
-        let child = Self::child_request(req, hop, data);
-        match agent.dispatch_skill(&hop.skill, &child).await {
-            Ok(resp) => {
-                let result = resp.result.clone().unwrap_or(json!(null));
-                if let Some(err) = hop_is_error(&result) {
-                    let mut row = Self::hop_fail(hop, child_id, err);
-                    row.as_object_mut().unwrap().insert("result".into(), result);
-                    row
-                } else {
-                    let tool = result
-                        .pointer("/artifact/data")
-                        .cloned()
-                        .unwrap_or(result.clone());
-                    let quality = classify_payload(&hop.skill, &tool);
-                    json!({
-                        "id": child_id,
-                        "target_agent": hop.target_agent,
-                        "skill": hop.skill,
-                        "status": quality.to_hop_status().as_str(),
-                        "result": result,
-                        "quality": quality.as_str(),
-                    })
+        observe_child("procurement.hop", attrs, |sink| async move {
+            let data = match Self::hop_data(payload, hop, prior, item) {
+                Ok(d) => d,
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    return Self::hop_fail(hop, child_id, e);
+                }
+            };
+            let agent = match self.siblings.resolve(Some(&hop.target_agent), &hop.skill) {
+                Ok(a) => a,
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    return Self::hop_fail(hop, child_id, e);
+                }
+            };
+            let child = Self::child_request(req, hop, data);
+            match agent.dispatch_skill(&hop.skill, &child).await {
+                Ok(resp) => {
+                    let result = resp.result.clone().unwrap_or(json!(null));
+                    if let Some(err) = hop_is_error(&result) {
+                        sink.set_error(err.to_string());
+                        let mut row = Self::hop_fail(hop, child_id, err);
+                        row.as_object_mut().unwrap().insert("result".into(), result);
+                        row
+                    } else {
+                        let tool = result
+                            .pointer("/artifact/data")
+                            .cloned()
+                            .unwrap_or(result.clone());
+                        let quality = classify_payload(&hop.skill, &tool);
+                        sink.set_output(json!({
+                            "hop": hop.id,
+                            "status": quality.to_hop_status().as_str(),
+                            "quality": quality.as_str(),
+                        }));
+                        json!({
+                            "id": child_id,
+                            "target_agent": hop.target_agent,
+                            "skill": hop.skill,
+                            "status": quality.to_hop_status().as_str(),
+                            "result": result,
+                            "quality": quality.as_str(),
+                        })
+                    }
+                }
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    Self::hop_fail(hop, child_id, e)
                 }
             }
-            Err(e) => Self::hop_fail(hop, child_id, e),
-        }
+        })
+        .await
     }
 
     async fn run(&self, req: &JsonRpcRequest) -> Result<Value> {
@@ -448,26 +482,54 @@ impl AgentBackend for ProcurementOrchestrator {
             if skill != "procurement.sequence" || !self.cfg.supports(skill) {
                 bail!("agent `{}` does not support skill `{skill}`", self.cfg.id);
             }
-            let data = self.run(req).await?;
-            let state = data
-                .get("state")
-                .and_then(|v| v.as_str())
-                .and_then(RunState::parse)
-                .unwrap_or(RunState::Completed);
-            let task = task_with_status(
-                skill,
-                task_status_for_run_state(state),
-                Artifact {
-                    name: skill.into(),
-                    mime_type: "application/json".into(),
-                    data,
-                },
-                Message {
-                    role: "agent".into(),
-                    parts: vec![],
-                },
-            );
-            Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+            let attrs = SpanAttrs {
+                metadata: json!({
+                    "backend.kind": "local_orchestrator",
+                    "agent_id": self.cfg.id,
+                    "skill": skill,
+                }),
+                input: Some(json!({ "skill": skill })),
+                tags: vec!["procurement".into(), "sequence".into()],
+                ..Default::default()
+            };
+            observe_child("procurement.sequence", attrs, |sink| async move {
+                match self.run(req).await {
+                    Ok(data) => {
+                        let state = data
+                            .get("state")
+                            .and_then(|v| v.as_str())
+                            .and_then(RunState::parse)
+                            .unwrap_or(RunState::Completed);
+                        sink.set_output(json!({
+                            "state": state.as_str(),
+                            "ok": state.ok(),
+                            "hops": data.get("hops").and_then(|h| h.as_array()).map(|a| a.len()),
+                        }));
+                        if matches!(state, RunState::Failed | RunState::Partial) {
+                            sink.set_error(format!("sequence {}", state.as_str()));
+                        }
+                        let task = task_with_status(
+                            skill,
+                            task_status_for_run_state(state),
+                            Artifact {
+                                name: skill.into(),
+                                mime_type: "application/json".into(),
+                                data,
+                            },
+                            Message {
+                                role: "agent".into(),
+                                parts: vec![],
+                            },
+                        );
+                        Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+                    }
+                    Err(e) => {
+                        sink.set_error(e.to_string());
+                        Err(e)
+                    }
+                }
+            })
+            .await
         })
     }
 }

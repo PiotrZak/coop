@@ -39,8 +39,9 @@ flowchart TB
 
 ### Langfuse
 
-- [ ] Spans for `a2a.message_send` (trust band, skill, backend, tenant) — [TODO_LANGFUSE.md](./TODO_LANGFUSE.md)
-- [ ] Align with Lindle/YCA patterns; no secrets in attributes
+- [x] Spans for `a2a.message_send` (trust band, skill, backend, tenant) — [TODO_LANGFUSE.md](./TODO_LANGFUSE.md)
+- [x] MCP `tools/call` + procurement hop / adapter dispatch spans
+- [ ] Align dashboards with Lindle/YCA when shared project is ready
 
 ## Non-goals (v0)
 

@@ -5,6 +5,7 @@ use crate::http_base::HttpBackendBase;
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
+use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{anyhow, bail, Context, Result};
 use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
@@ -63,17 +64,46 @@ impl McpClient {
     }
 
     async fn tools_call(&self, name: &str, arguments: Value, tenant: &str) -> Result<Value> {
-        let body = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": { "name": name, "arguments": arguments }
-        });
-        let resp = self.post_mcp(&body, tenant).await?;
-        if let Some(err) = resp.get("error") {
-            return Err(anyhow!("MCP tools/call error: {err}"));
-        }
-        Ok(resp.get("result").cloned().unwrap_or(resp))
+        let attrs = SpanAttrs {
+            metadata: json!({
+                "backend.kind": "mcp",
+                "agent_id": self.base.cfg.id,
+                "skill": name,
+                "tenant_id": tenant,
+                "tool": name,
+            }),
+            input: Some(json!({
+                "tool": name,
+                "arguments": arguments,
+                "tenant_id": tenant,
+            })),
+            tags: vec!["mcp".into(), "tools/call".into()],
+            ..Default::default()
+        };
+        observe_child("mcp.tools_call", attrs, |sink| async move {
+            let body = json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": name, "arguments": arguments }
+            });
+            match self.post_mcp(&body, tenant).await {
+                Ok(resp) => {
+                    if let Some(err) = resp.get("error") {
+                        sink.set_error(err.to_string());
+                        return Err(anyhow!("MCP tools/call error: {err}"));
+                    }
+                    let result = resp.get("result").cloned().unwrap_or(resp);
+                    sink.set_output(json!({ "ok": true, "tool": name }));
+                    Ok(result)
+                }
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    Err(e)
+                }
+            }
+        })
+        .await
     }
 
     fn mcp_url(base: &str) -> String {
