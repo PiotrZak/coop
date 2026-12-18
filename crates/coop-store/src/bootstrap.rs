@@ -70,6 +70,16 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         .transpose()?;
     let store = Arc::new(CoopStore::new(conn, kek));
     store.seed_if_empty().await?;
+    match store.agents().migrate_skills_under_agents().await {
+        Ok(n) if n > 0 => {
+            tracing::info!(
+                migrated = n,
+                "moved agent skills_json → coop:agent:{{id}}:skills"
+            )
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "agent skills migrate skipped"),
+    }
 
     let auth_store = Arc::new(store.auth());
     let mtls = MtlsDirectory::mtls_proxy_headers_enabled()

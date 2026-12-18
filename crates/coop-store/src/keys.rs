@@ -41,6 +41,11 @@ pub fn agent_routes(id: &str) -> String {
     format!("coop:agent:{id}:routes")
 }
 
+/// SET of skill ids owned by this agent (skills live under the agent, not a global index).
+pub fn agent_skills(id: &str) -> String {
+    format!("coop:agent:{id}:skills")
+}
+
 pub fn agent_secret(id: &str) -> String {
     format!("coop:agent:{id}:secret")
 }
@@ -49,6 +54,8 @@ pub fn index_agents() -> &'static str {
     "coop:index:agents"
 }
 
+/// Legacy global skill→agent ZSET — no longer written; deleted on migrate/put.
+#[deprecated(note = "skills live under coop:agent:{id}:skills")]
 pub fn index_skill(skill: &str) -> String {
     format!("coop:index:skill:{skill}")
 }

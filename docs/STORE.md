@@ -77,9 +77,9 @@ SMEMBERS coop:auth:principal:agent-a:credentials
 ## Agents / fleets
 
 ```text
-coop:agent:{id} (+ :routes, :secret)
-coop:fleet:{id} (+ :members)          # as-built; target → member_ids + member:{agent} — PLAN_REDIS
-coop:index:fleets
+coop:agent:{id} (+ :skills SET, :routes, :secret)   # skills under agent — not coop:index:skill:*
+coop:fleet:{id} (+ :members)                        # as-built; target → member_ids + member:{agent} — PLAN_REDIS
+coop:index:agents / coop:index:fleets
 coop:meta:seeded
 ```
 
