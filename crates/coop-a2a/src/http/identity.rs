@@ -1,7 +1,7 @@
 //! Identity HTTP — whoami + admin principal / API-key provisioning.
 
+use super::scope_gate::require_scope;
 use super::AppState;
-use crate::auth_audit::audit_decision;
 use crate::models::auth_failure;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -77,53 +77,19 @@ fn require_store(
 async fn authorize_mutate(
     s: &AppState,
     headers: &HeaderMap,
-) -> Result<(Principal, coop_domain::AuthorizationDecision), (StatusCode, String)> {
-    let (principal, _evidence, decision) = s
-        .auth
-        .authorize_decision(headers, Scope::PolicyWrite)
+) -> Result<(Principal, coop_domain::AuthorizationDecision), axum::response::Response> {
+    require_scope(s, headers, Scope::PolicyWrite, "identity.mutate")
         .await
-        .map_err(|e| {
-            let msg = e.to_string();
-            let (status, _) = auth_failure(&msg);
-            (status, msg)
-        })?;
-    audit_decision("identity.mutate", &decision);
-    if !decision.allowed {
-        return Err((
-            StatusCode::FORBIDDEN,
-            decision
-                .reason
-                .map(|r| r.as_str().to_string())
-                .unwrap_or_else(|| "denied".into()),
-        ));
-    }
-    Ok((principal, decision))
+        .map(|(p, _ev, d)| (p, d))
 }
 
 async fn authorize_read(
     s: &AppState,
     headers: &HeaderMap,
-) -> Result<Principal, (StatusCode, String)> {
-    let (principal, _evidence, decision) = s
-        .auth
-        .authorize_decision(headers, Scope::AuditRead)
+) -> Result<Principal, axum::response::Response> {
+    require_scope(s, headers, Scope::AuditRead, "identity.read")
         .await
-        .map_err(|e| {
-            let msg = e.to_string();
-            let (status, _) = auth_failure(&msg);
-            (status, msg)
-        })?;
-    audit_decision("identity.read", &decision);
-    if !decision.allowed {
-        return Err((
-            StatusCode::FORBIDDEN,
-            decision
-                .reason
-                .map(|r| r.as_str().to_string())
-                .unwrap_or_else(|| "denied".into()),
-        ));
-    }
-    Ok(principal)
+        .map(|(p, _ev, _d)| p)
 }
 
 fn principal_json(p: &Principal) -> serde_json::Value {
@@ -156,8 +122,8 @@ pub async fn create_principal(
     headers: HeaderMap,
     Json(body): Json<CreatePrincipalBody>,
 ) -> impl IntoResponse {
-    if let Err((status, msg)) = authorize_mutate(&s, &headers).await {
-        return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+    if let Err(resp) = authorize_mutate(&s, &headers).await {
+        return resp;
     }
     let store = match require_store(&s) {
         Ok(st) => st,
@@ -213,8 +179,8 @@ pub async fn get_principal(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
-    if let Err((status, msg)) = authorize_read(&s, &headers).await {
-        return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+    if let Err(resp) = authorize_read(&s, &headers).await {
+        return resp;
     }
     let store = match require_store(&s) {
         Ok(st) => st,
@@ -249,8 +215,8 @@ pub async fn patch_principal(
     Path(id): Path<String>,
     Json(body): Json<PatchPrincipalBody>,
 ) -> impl IntoResponse {
-    if let Err((status, msg)) = authorize_mutate(&s, &headers).await {
-        return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+    if let Err(resp) = authorize_mutate(&s, &headers).await {
+        return resp;
     }
     let store = match require_store(&s) {
         Ok(st) => st,
@@ -312,8 +278,8 @@ pub async fn mint_api_credential(
     Path(id): Path<String>,
     Json(body): Json<MintApiKeyBody>,
 ) -> impl IntoResponse {
-    if let Err((status, msg)) = authorize_mutate(&s, &headers).await {
-        return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+    if let Err(resp) = authorize_mutate(&s, &headers).await {
+        return resp;
     }
     let store = match require_store(&s) {
         Ok(st) => st,
@@ -360,8 +326,8 @@ pub async fn revoke_api_credential(
     headers: HeaderMap,
     Path(hash): Path<String>,
 ) -> impl IntoResponse {
-    if let Err((status, msg)) = authorize_mutate(&s, &headers).await {
-        return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+    if let Err(resp) = authorize_mutate(&s, &headers).await {
+        return resp;
     }
     let store = match require_store(&s) {
         Ok(st) => st,

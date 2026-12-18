@@ -4,6 +4,7 @@ mod health;
 pub mod identity;
 mod registry;
 mod routing;
+mod scope_gate;
 
 pub use health::{health, ready, ReadyState};
 pub use identity::{
