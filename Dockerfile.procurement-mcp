@@ -1,0 +1,7 @@
+# Streamable-HTTP MCP stand-ins (enterprise / zavora) for Coop Cloud Run.
+FROM python:3.12-alpine
+WORKDIR /app
+COPY scripts/mock_mcp_http.py /app/mock_mcp_http.py
+ENV PORT=8080
+EXPOSE 8080
+CMD ["python", "/app/mock_mcp_http.py"]

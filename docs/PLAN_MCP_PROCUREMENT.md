@@ -1,6 +1,7 @@
 # Plan — Procurement MCPs on Coop
 
-**Status:** v0 connect + CI smokes  
+**Status:** v0 connect + CI smokes · prod Zavora real (no Postgres) · enterprise stub  
+
 **Spine:** [FLEET.md](./FLEET.md) · [ENV.md](./ENV.md) · [PLAN_EXA.md](./PLAN_EXA.md) (same HTTP MCP adapter)
 
 Coop’s MCP adapter is **Streamable HTTP only**. Connect servers that are hosted HTTP **as-is**, or stdio servers **behind an HTTP bridge**.
@@ -11,9 +12,9 @@ Coop’s MCP adapter is **Streamable HTTP only**. Connect servers that are hoste
 |------------|------|----------|------|
 | `mcp-lindle` | **Source** — tenant Neo4j graph | Lindle `/mcp` | `{AGENTS_SERVICE_URL}/mcp` (+ `X-Tenant-ID`) |
 | `pipeworx` | **Sink** — live OCDS | [pipeworx-io/mcp-open-contracting](https://github.com/pipeworx-io/mcp-open-contracting) | Hosted `https://gateway.pipeworx.io/open-contracting` |
-| `mcp-enterprise-proc` | Sink — policy/RFQ/budget (Kendrickjr) | [kendrickjr/procurement-mcp-server](https://github.com/kendrickjr/procurement-mcp-server) | Stdio → HTTP bridge |
-| `mcp-zavora-proc` | Sink — S2P sandbox (37 tools) | [zavora-ai/mcp-procurement](https://github.com/zavora-ai/mcp-procurement) | Stdio → HTTP bridge |
-| `mcp-zavora-supplier` | Sink — SRM sandbox (34 tools) | [zavora-ai/mcp-supplier](https://github.com/zavora-ai/mcp-supplier) | Stdio → HTTP bridge |
+| `mcp-enterprise-proc` | Sink — policy/RFQ/budget (Kendrickjr) | [kendrickjr/procurement-mcp-server](https://github.com/kendrickjr/procurement-mcp-server) | **Stub** until Postgres (`DATABASE_URL` required; no Redis-only path) |
+| `mcp-zavora-proc` | Sink — S2P sandbox (37 tools) | [zavora-ai/mcp-procurement](https://github.com/zavora-ai/mcp-procurement) | **Real** — stdio → [Dockerfile.zavora-mcp](../Dockerfile.zavora-mcp) (`mcp-proxy`) |
+| `mcp-zavora-supplier` | Sink — SRM sandbox (34 tools) | [zavora-ai/mcp-supplier](https://github.com/zavora-ai/mcp-supplier) | **Real** — same image, `MCP_BACKEND=supplier` |
 
 Never reuse bare id `mcp` when connecting more than one. Recipe hops use `mcp-lindle` + `pipeworx`.
 
@@ -57,7 +58,17 @@ cargo test -p coop-a2a --bin coop-gateway smoke_mcp
 
 ## Bridges (local)
 
-Compose overlay [`docker-compose.procurement-mcp.yml`](../docker-compose.procurement-mcp.yml) runs three Streamable-HTTP fronts on `:7801`–`:7803` (default: [`scripts/mock_mcp_http.py`](../scripts/mock_mcp_http.py) stand-ins). Replace with a real stdio→HTTP proxy when Kendrickjr / Zavora binaries are available.
+Compose overlay [`docker-compose.procurement-mcp.yml`](../docker-compose.procurement-mcp.yml) runs Streamable-HTTP fronts on `:7801`–`:7803`. Enterprise stays on [`scripts/mock_mcp_http.py`](../scripts/mock_mcp_http.py) (Kendrickjr needs Postgres). Zavora builds from [`Dockerfile.zavora-mcp`](../Dockerfile.zavora-mcp) (Rust crates + `mcp-proxy`). Prod image: `europe-central2-docker.pkg.dev/cognispace/coop-a2a/mcp-zavora:latest` via [`cloudbuild.zavora-mcp.yaml`](../cloudbuild.zavora-mcp.yaml).
+
+**Push one Lindle call → Zavora** (only that call’s `data[]` rows, not the whole tenant). Re-run after Zavora restart:
+
+```bash
+COOP_URL=https://coop-a2a-ukddwnxkhq-lm.a.run.app \
+  LINDLE_TENANT_ID=acme LINDLE_SKILL=top-risk-suppliers \
+  ./scripts/seed-zavora-from-lindle.sh
+```
+
+Orchestrator sequence: `mcp-lindle` skill → foreach `supplier_create` / `create_supplier` (`item_field:"*"`).
 
 **One-shot local flow** (stack + bridges + live Lindle for tenant `acme` + MCP connect/smokes):
 
@@ -89,3 +100,4 @@ Live Pipeworx (network): `cargo test -p coop-a2a --bin coop-gateway live_mcp_ope
 - Stdio inside `coop-gateway`
 - Temporal / journey hop wiring
 - Replacing Lindle as deal SoR
+- Real Kendrickjr without Postgres (not supported upstream)

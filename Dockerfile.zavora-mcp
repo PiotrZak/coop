@@ -1,0 +1,27 @@
+# Real Zavora MCP (stdio) behind mcp-proxy Streamable HTTP for Coop Cloud Run.
+# One image, select binary with MCP_BACKEND=procurement|supplier.
+#
+# Both crates require mcp-server.toml in CWD (adk-mcp-sdk ServerManifest::from_file).
+#
+#   gcloud builds submit --project=cognispace --config=cloudbuild.zavora-mcp.yaml .
+FROM rust:1.97-bookworm AS build
+WORKDIR /build
+RUN cargo install mcp-procurement mcp-supplier \
+  && mkdir -p /opt/zavora/procurement /opt/zavora/supplier \
+  && cp "$(find /usr/local/cargo/registry/src -type d -name 'mcp-procurement-*' | head -1)/mcp-server.toml" \
+       /opt/zavora/procurement/mcp-server.toml \
+  && cp "$(find /usr/local/cargo/registry/src -type d -name 'mcp-supplier-*' | head -1)/mcp-server.toml" \
+       /opt/zavora/supplier/mcp-server.toml
+
+FROM python:3.13-slim-bookworm
+RUN pip install --no-cache-dir 'mcp-proxy>=0.12'
+COPY --from=build /usr/local/cargo/bin/mcp-procurement /usr/local/bin/mcp-procurement
+COPY --from=build /usr/local/cargo/bin/mcp-supplier /usr/local/bin/mcp-supplier
+COPY --from=build /opt/zavora /opt/zavora
+COPY scripts/zavora_mcp_entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+ENV PORT=8080 \
+    MCP_BACKEND=procurement
+EXPOSE 8080
+ENTRYPOINT ["/entrypoint.sh"]
