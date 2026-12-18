@@ -217,7 +217,8 @@ impl HubService {
             }),
             input: Some(json!({
                 "skill": skill,
-                "target_agent": target_id,
+                "target_agent": &target_id,
+                "params": &req.params,
             })),
             tags: vec!["coop".into(), "a2a".into()],
             user_id: Some(auth.principal.agent_id.clone()),
@@ -233,17 +234,16 @@ impl HubService {
                 Ok(mut resp) => {
                     attach_trust(&mut resp, auth, &target_id, &req);
                     self.persist_result(auth, skill, &target_id, &fleet_decision, &resp);
-                    if resp.error.is_some() {
-                        sink.set_error(
-                            resp.error
-                                .as_ref()
-                                .map(|e| e.message.clone())
-                                .unwrap_or_else(|| "rpc error".into()),
-                        );
+                    if let Some(err) = &resp.error {
+                        sink.set_error(err.message.clone());
+                        sink.set_output(json!({
+                            "error": { "code": err.code, "message": err.message },
+                            "target_agent": target_id,
+                        }));
                     } else {
                         sink.set_output(json!({
-                            "ok": true,
                             "target_agent": target_id,
+                            "result": resp.result.clone().unwrap_or(json!(null)),
                         }));
                     }
                     Ok(resp)

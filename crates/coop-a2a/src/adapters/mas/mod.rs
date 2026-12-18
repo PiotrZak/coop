@@ -61,23 +61,28 @@ impl AgentBackend for MasHttpClient {
                     self.base.cfg.id
                 );
             }
+            let message = message_from_params(&req.params);
             let attrs = SpanAttrs {
                 metadata: json!({
                     "backend.kind": "mas",
                     "agent_id": self.base.cfg.id,
                     "skill": skill,
                 }),
-                input: Some(json!({ "skill": skill })),
+                input: Some(json!({
+                    "skill": skill,
+                    "data": message.data_value().unwrap_or(json!({})),
+                })),
                 tags: vec!["mas".into()],
                 ..Default::default()
             };
             observe_child("mas.dispatch", attrs, |sink| async move {
-                match self
-                    .forward(skill, &message_from_params(&req.params))
-                    .await
-                {
+                match self.forward(skill, &message).await {
                     Ok(data) => {
-                        sink.set_output(json!({ "ok": true, "skill": skill }));
+                        sink.set_output(json!({
+                            "skill": skill,
+                            "agent_id": self.base.cfg.id,
+                            "data": data.clone(),
+                        }));
                         let task = completed_task(
                             skill,
                             Artifact {

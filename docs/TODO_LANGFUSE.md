@@ -29,7 +29,8 @@ Root metadata: `trust.band`, `skill`, `backend.kind`, `agent_id`, `tenant_id`.
 | `LANGFUSE_PUBLIC_KEY` | alias for project id (compat) |
 | `LANGFUSE_BASE_URL` | default `https://cloud.langfuse.com` |
 
-Also sends `x-langfuse-ingestion-version: 4` for real-time UI. Secrets never appear in attributes. Export is fire-and-forget.
+Also sends `x-langfuse-ingestion-version: 4` for real-time UI.  
+Span **input/output** carry the full (secret-redacted) request/response JSON — A2A result, MCP `tools/call` result, hop rows, sequence artifact. Arrays capped at 500 items; strings at 100k chars. Export is fire-and-forget.
 
 ## Checklist
 

@@ -217,6 +217,7 @@ impl ProcurementOrchestrator {
                         sink.set_error(err.to_string());
                         let mut row = Self::hop_fail(hop, child_id, err);
                         row.as_object_mut().unwrap().insert("result".into(), result);
+                        sink.set_output(row.clone());
                         row
                     } else {
                         let tool = result
@@ -224,19 +225,16 @@ impl ProcurementOrchestrator {
                             .cloned()
                             .unwrap_or(result.clone());
                         let quality = classify_payload(&hop.skill, &tool);
-                        sink.set_output(json!({
-                            "hop": hop.id,
-                            "status": quality.to_hop_status().as_str(),
-                            "quality": quality.as_str(),
-                        }));
-                        json!({
+                        let row = json!({
                             "id": child_id,
                             "target_agent": hop.target_agent,
                             "skill": hop.skill,
                             "status": quality.to_hop_status().as_str(),
                             "result": result,
                             "quality": quality.as_str(),
-                        })
+                        });
+                        sink.set_output(row.clone());
+                        row
                     }
                 }
                 Err(e) => {
@@ -500,11 +498,7 @@ impl AgentBackend for ProcurementOrchestrator {
                             .and_then(|v| v.as_str())
                             .and_then(RunState::parse)
                             .unwrap_or(RunState::Completed);
-                        sink.set_output(json!({
-                            "state": state.as_str(),
-                            "ok": state.ok(),
-                            "hops": data.get("hops").and_then(|h| h.as_array()).map(|a| a.len()),
-                        }));
+                        sink.set_output(data.clone());
                         if matches!(state, RunState::Failed | RunState::Partial) {
                             sink.set_error(format!("sequence {}", state.as_str()));
                         }

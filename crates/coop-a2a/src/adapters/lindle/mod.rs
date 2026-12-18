@@ -124,23 +124,28 @@ impl AgentBackend for AgentsHttpClient {
                     self.base.cfg.id
                 );
             }
+            let message = message_from_params(&req.params);
             let attrs = SpanAttrs {
                 metadata: json!({
                     "backend.kind": "agents_http",
                     "agent_id": self.base.cfg.id,
                     "skill": skill,
                 }),
-                input: Some(json!({ "skill": skill })),
+                input: Some(json!({
+                    "skill": skill,
+                    "data": message.data_value().unwrap_or(json!({})),
+                })),
                 tags: vec!["agents_http".into()],
                 ..Default::default()
             };
             observe_child("agents_http.dispatch", attrs, |sink| async move {
-                match self
-                    .forward(skill, &message_from_params(&req.params))
-                    .await
-                {
+                match self.forward(skill, &message).await {
                     Ok(task) => {
-                        sink.set_output(json!({ "ok": true, "skill": skill }));
+                        sink.set_output(json!({
+                            "skill": skill,
+                            "agent_id": self.base.cfg.id,
+                            "task": task,
+                        }));
                         Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
                     }
                     Err(e) => {

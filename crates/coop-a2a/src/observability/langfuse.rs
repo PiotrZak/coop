@@ -183,6 +183,10 @@ fn new_span_id() -> String {
     format!("{:016x}", Uuid::new_v4().as_u128() as u64)
 }
 
+/// Keep nearly-full tool/hop payloads; only strip secrets and extreme size.
+const MAX_ARRAY: usize = 500;
+const MAX_STRING: usize = 100_000;
+
 fn redact_value(v: &Value) -> Value {
     const DENY: &[&str] = &[
         "authorization",
@@ -206,8 +210,16 @@ fn redact_value(v: &Value) -> Value {
             }
             Value::Object(out)
         }
-        Value::Array(arr) => Value::Array(arr.iter().take(32).map(redact_value).collect()),
-        Value::String(s) if s.len() > 2048 => Value::String(format!("{}…", &s[..2048])),
+        Value::Array(arr) => {
+            let mut items: Vec<Value> = arr.iter().take(MAX_ARRAY).map(redact_value).collect();
+            if arr.len() > MAX_ARRAY {
+                items.push(json!({ "_truncated": arr.len() - MAX_ARRAY }));
+            }
+            Value::Array(items)
+        }
+        Value::String(s) if s.len() > MAX_STRING => {
+            Value::String(format!("{}…[+{} chars]", &s[..MAX_STRING], s.len() - MAX_STRING))
+        }
         other => other.clone(),
     }
 }
