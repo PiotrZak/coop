@@ -14,8 +14,10 @@ use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
 use coop_a2a::temporal_fleet::{self, TemporalFleetState};
 use coop_store::bootstrap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use tower_http::cors::CorsLayer;
+use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
@@ -23,6 +25,24 @@ struct Args {
     /// Listen address. Cloud Run sets `PORT` — when unset, defaults to local `127.0.0.1:7090`.
     #[arg(long, default_value_t = default_listen_addr())]
     addr: SocketAddr,
+
+    /// Worldwide Agentic Web static publish root (manifest, network, browser runtime).
+    /// Defaults to `COOP_WAW_ROOT`, then `./static` next to the process cwd.
+    #[arg(long, env = "COOP_WAW_ROOT")]
+    waw_root: Option<PathBuf>,
+}
+
+fn resolve_waw_root(explicit: Option<PathBuf>) -> Option<PathBuf> {
+    let candidates = [
+        explicit,
+        std::env::var_os("COOP_WAW_ROOT").map(PathBuf::from),
+        Some(PathBuf::from("static")),
+        Some(PathBuf::from("crates/coop-a2a/static")),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|p| p.join("agent-manifest.json").is_file())
 }
 
 fn default_listen_addr() -> SocketAddr {
@@ -88,7 +108,7 @@ async fn main() -> Result<()> {
             temporal,
         });
 
-    let app = Router::new()
+    let api = Router::new()
         .route("/.well-known/agent.json", get(agent_card))
         .route("/health", get(health))
         .route("/whoami", get(whoami))
@@ -115,8 +135,21 @@ async fn main() -> Result<()> {
         .route("/a2a", post(a2a_rpc))
         .merge(ready_routes)
         .merge(temporal_routes)
-        .layer(CorsLayer::permissive())
         .with_state(state);
+
+    // WAW MVP: same origin serves portable network + browser runtime + hub API.
+    let app = if let Some(root) = resolve_waw_root(args.waw_root.clone()) {
+        tracing::info!(path = %root.display(), "serving WAW static publish");
+        let index = root.join("index.html");
+        api.route_service("/coop_hub", ServeFile::new(index.clone()))
+            .fallback_service(
+                ServeDir::new(root).append_index_html_on_directories(true),
+            )
+            .layer(CorsLayer::permissive())
+    } else {
+        tracing::warn!("WAW static root not found (set COOP_WAW_ROOT); API-only mode");
+        api.layer(CorsLayer::permissive())
+    };
 
     tracing::info!("coop auth hub on http://{}", args.addr);
     axum::serve(tokio::net::TcpListener::bind(args.addr).await?, app).await?;
