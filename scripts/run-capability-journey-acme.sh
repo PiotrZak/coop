@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Basic capability journey for tenant acme:
-#   agents-http tenant_profile.read → pipeworx oc_coverage → pipeworx oc_tender_search
+#   mcp-lindle: list-all-suppliers → renewal-impact-analysis →
+#               supplier-concentration-analysis → top-risk-suppliers
+#   pipeworx:   oc_coverage → oc_tender_search
 #
-# Prerequisites: coop-gateway up (COOP_PROCUREMENT_ORCHESTRATOR=1), fleet procurement.
-#   ./scripts/up-procurement-mcp.sh   # or compose + connect
+# Prerequisites: coop-gateway up (COOP_PROCUREMENT_ORCHESTRATOR=1), fleet procurement,
+# mcp-lindle already connected (secret in Redis) or set LINDLE_MCP_URL + MCP_SERVER_SECRET.
 #   ./scripts/run-capability-journey-acme.sh
 #
 # Env (.env):
-#   AGENTS_SERVICE_URL / AGENTS_INTERNAL_SECRET   Lindle agents-http
 #   PIPEWORX_API_KEY                              optional Bearer
 #   LINDLE_TENANT_ID=acme
+#   LINDLE_MCP_URL / MCP_SERVER_SECRET            only if reconnecting mcp-lindle
 # Optional full recipe dry-run: DRY_RUN_FULL=1
 set -euo pipefail
 
@@ -36,31 +38,21 @@ connect() {
   echo
 }
 
-echo "==> Ensure agents-http (Lindle) default_tenant_id=${TENANT}"
-if [[ -n "${AGENTS_SERVICE_URL:-}" && -n "${AGENTS_INTERNAL_SECRET:-}" ]]; then
-  connect agents-http "$(jq -n \
-    --arg url "$AGENTS_SERVICE_URL" \
-    --arg secret "$AGENTS_INTERNAL_SECRET" \
-    --arg tenant "$TENANT" \
-    '{kind:"agents_http",id:"agents-http",base_url:$url,auth_secret:$secret,fleet_id:"procurement",default_tenant_id:$tenant}')"
-else
-  echo "WARN: AGENTS_SERVICE_URL unset — skipping Lindle connect" >&2
-fi
-
-echo "==> Connect pipeworx (OCDS sink; recipe id)"
+echo "==> Connect pipeworx (OCDS sink)"
 connect pipeworx "$(jq -n \
   --arg url "${MCP_OPEN_CONTRACTING_URL:-https://gateway.pipeworx.io/open-contracting}" \
   --arg secret "${PIPEWORX_API_KEY:-anonymous}" \
   '{kind:"mcp",id:"pipeworx",base_url:$url,auth_secret:$secret,auth_style:"bearer",fleet_id:"procurement",for_agent:"agents-http"}')"
 
 if [[ -n "${LINDLE_MCP_URL:-}" && -n "${MCP_SERVER_SECRET:-}" ]]; then
-  echo "==> Connect mcp-lindle (optional graph source)"
+  echo "==> Reconnect mcp-lindle (graph source)"
   connect mcp-lindle "$(jq -n \
     --arg url "$LINDLE_MCP_URL" \
     --arg secret "$MCP_SERVER_SECRET" \
-    '{kind:"mcp",id:"mcp-lindle",base_url:$url,auth_secret:$secret,auth_style:"mcp_secret",fleet_id:"procurement",for_agent:"agents-http"}')"
+    --arg tenant "$TENANT" \
+    '{kind:"mcp",id:"mcp-lindle",base_url:$url,auth_secret:$secret,auth_style:"mcp_secret",fleet_id:"procurement",for_agent:"agents-http",default_tenant_id:$tenant}')"
 else
-  echo "skip mcp-lindle (set LINDLE_MCP_URL + MCP_SERVER_SECRET for full capability.journey pull)"
+  echo "using existing mcp-lindle connection (set LINDLE_MCP_URL + MCP_SERVER_SECRET to reconnect)"
 fi
 
 echo "==> Run capability.journey.basic for tenant=${TENANT}"

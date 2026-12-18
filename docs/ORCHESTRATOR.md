@@ -27,7 +27,7 @@ Registered as `target_agent=procurement-orchestrator`. **One skill:** `procureme
 | `data` / `steps.{id\|skill}` | Shared or per-hop payload |
 
 ```text
-capability.journey.basic        → Lindle profile (acme) → Pipeworx OCDS
+capability.journey.basic        → mcp-lindle graph pull → Pipeworx OCDS
 capability.journey              → MCP pull (mcp-lindle) → push (pipeworx)
                                 → Discover → Analyze → Decide → Negotiate → Act → Audit
 contract.pipeline.draft         → request → draft → dpa → «review_drafts»

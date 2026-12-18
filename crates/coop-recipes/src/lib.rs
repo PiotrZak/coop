@@ -144,11 +144,18 @@ pub fn mcp_pull_push() -> Vec<SequenceHop> {
     ]
 }
 
-/// Basic live demo for tenant `acme`: Lindle AgentsHttp profile → Pipeworx OCDS.
-/// Needs `agents-http` + `pipeworx` on fleet `procurement` (no MAS / mcp-lindle).
+/// Basic live demo for tenant `acme`: mcp-lindle graph pull → Pipeworx OCDS.
+/// Needs `mcp-lindle` + `pipeworx` on fleet `procurement` (no MAS).
 pub fn capability_journey_basic() -> Vec<SequenceHop> {
     vec![
-        SequenceHop::cmd("0.profile", "agents-http", "tenant_profile.read"),
+        SequenceHop::cmd("0.pull.suppliers", "mcp-lindle", "list-all-suppliers"),
+        SequenceHop::cmd("0.pull.renewals", "mcp-lindle", "renewal-impact-analysis"),
+        SequenceHop::cmd(
+            "0.pull.concentration",
+            "mcp-lindle",
+            "supplier-concentration-analysis",
+        ),
+        SequenceHop::cmd("0.pull.risk", "mcp-lindle", "top-risk-suppliers"),
         SequenceHop::cmd("0.push.coverage", "pipeworx", "oc_coverage"),
         SequenceHop::cmd("0.push.ocds", "pipeworx", "oc_tender_search"),
     ]
@@ -282,11 +289,12 @@ mod tests {
     #[test]
     fn capability_basic_acme_hops() {
         let h = stage_for(events::CAPABILITY_JOURNEY_BASIC).unwrap();
-        assert_eq!(h.len(), 3);
-        assert_eq!(h[0].target_agent, "agents-http");
-        assert_eq!(h[0].skill, "tenant_profile.read");
-        assert_eq!(h[1].target_agent, "pipeworx");
-        assert_eq!(h[2].skill, "oc_tender_search");
+        assert_eq!(h.len(), 6);
+        assert_eq!(h[0].target_agent, "mcp-lindle");
+        assert_eq!(h[0].skill, "list-all-suppliers");
+        assert_eq!(h[3].skill, "top-risk-suppliers");
+        assert_eq!(h[4].target_agent, "pipeworx");
+        assert_eq!(h[5].skill, "oc_tender_search");
     }
 
     #[test]
