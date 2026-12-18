@@ -153,11 +153,14 @@ Building blocks via `procurement.sequence` + `on: capability.journey` (or Tempor
 
 ```mermaid
 flowchart TB
-  D[1 Discover<br/>MAS clutch / linkedin] --> AN[2 Analyze<br/>MAS finance/data<br/>+ Lindle investigate / correlate / portfolio]
+  P[0 MCP pipe<br/>lindle-mcp pull → pipeworx push] --> D[1 Discover<br/>MAS clutch / linkedin]
+  D --> AN[2 Analyze<br/>MAS finance/data<br/>+ Lindle investigate / correlate / portfolio]
   AN --> DE[3 Decide<br/>MAS vote / group_chat]
   DE --> N[4 Negotiate<br/>MAS negotiate.execute<br/>and/or Lindle lindle.negotiate]
   N --> ACT[5 Act<br/>Lindle contract.* / feedback / investigate]
   ACT --> AU[6 Audit<br/>Coop trust + runs.read]
+  P --> LM[(lindle-mcp)]
+  P --> PW[(pipeworx)]
   D --> M1[(mas)]
   AN --> M1
   AN --> L1[(agents-http)]
@@ -168,19 +171,24 @@ flowchart TB
   AU --> L1
 ```
 
-| Stage | Lindle (`agents-http`) | MAS (`mas`) |
-|-------|------------------------|-------------|
-| 1. Discover | — | `clutch.read` / `linkedin.search` |
-| 2. Analyze | `investigate.execute`, `correlate.execute`, `portfolio.optimize`, `tenant_profile.read` | `finance.read`, `data.read` |
-| 3. Decide | — | `vote`, `group_chat.execute` |
-| 4. Negotiate | `lindle.negotiate` (tenant briefing) | `negotiate.execute` (sim / debate) |
-| 5. Act | `contract.request` / `contract.draft`, `feedback.execute` | — |
-| 6. Audit | `runs.read`, `investigate.read`, `contract.read` | — |
+| Stage | Backends |
+|-------|----------|
+| 0. MCP pipe | **lindle-mcp** pull (tenant graph) → **pipeworx** push (OCDS); prior hop results forwarded as `prior_hops` |
+| 1. Discover | MAS `clutch.read` / `linkedin.search` |
+| 2. Analyze | agents-http investigate/correlate/portfolio · MAS finance/data |
+| 3. Decide | MAS `vote` / `group_chat.execute` |
+| 4. Negotiate | agents-http `lindle.negotiate` · MAS `negotiate.execute` |
+| 5. Act | agents-http `contract.*` / `feedback.execute` |
+| 6. Audit | agents-http `runs.read` / … |
 
 **Hop table** (also in [`journey.rs`](../crates/coop-recipes/src/lib.rs)):
 
 | Hop id | `target_agent` | Skill |
 |--------|----------------|-------|
+| `0.pull.suppliers` | `lindle-mcp` | `list-all-suppliers` |
+| `0.pull.renewals` | `lindle-mcp` | `renewal-impact-analysis` |
+| `0.pull.concentration` | `lindle-mcp` | `supplier-concentration-analysis` |
+| `0.push.ocds` | `pipeworx` | `oc_tender_search` |
 | `1.discover` | `mas` | `clutch.read` |
 | `2.analyze.investigate` | `agents-http` | `investigate.execute` |
 | `2.analyze.correlate` | `agents-http` | `correlate.execute` |
@@ -192,8 +200,10 @@ flowchart TB
 | `6.audit.runs` | `agents-http` | `runs.read` |
 
 ```json
-{ "on": "capability.journey", "dry_run": true, "data": {} }
+{ "on": "capability.journey", "dry_run": true, "data": { "tenant_id": "acme" } }
 ```
+
+Connect MCP systems on the same fleet first (`id=lindle-mcp` · `id=pipeworx`). Stdio sinks (Kendrickjr / Zavora) need an HTTP bridge before connect — not a third Temporal workflow.
 
 ---
 

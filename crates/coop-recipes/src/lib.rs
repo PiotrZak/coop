@@ -101,9 +101,13 @@ fn normalize(s: &str) -> String {
 
 // --- Capability journey (TODO hop table) ------------------------------------
 
-/// Exact hop table from TODO_PROCUREMENT “How Coop talks to each agent”.
+/// Capability journey: Lindle MCP pull → Pipeworx push, then MAS/Orleans hops.
+///
+/// MCP agents must be connected on fleet `procurement` (`lindle-mcp`, `pipeworx`).
+/// Sequencer forwards prior hop results into later `data.prior_hops` (see coop-a2a).
 fn capability_journey() -> Vec<SequenceHop> {
-    vec![
+    let mut hops = mcp_pull_push();
+    hops.extend([
         SequenceHop::cmd("1.discover", "mas", "clutch.read"),
         SequenceHop::cmd(
             "2.analyze.investigate",
@@ -117,6 +121,21 @@ fn capability_journey() -> Vec<SequenceHop> {
         SequenceHop::cmd("4.negotiate.lindle", "agents-http", "lindle.negotiate"),
         SequenceHop::cmd("5.act.contract_request", "agents-http", "contract.request"),
         SequenceHop::cmd("6.audit.runs", "agents-http", "runs.read"),
+    ]);
+    hops
+}
+
+/// Tenant graph pull (Lindle MCP) then OCDS push (Pipeworx).
+pub fn mcp_pull_push() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("0.pull.suppliers", "lindle-mcp", "list-all-suppliers"),
+        SequenceHop::cmd("0.pull.renewals", "lindle-mcp", "renewal-impact-analysis"),
+        SequenceHop::cmd(
+            "0.pull.concentration",
+            "lindle-mcp",
+            "supplier-concentration-analysis",
+        ),
+        SequenceHop::cmd("0.push.ocds", "pipeworx", "oc_tender_search"),
     ]
 }
 
@@ -229,9 +248,20 @@ mod tests {
     #[test]
     fn capability_matches_todo_hop_table() {
         let h = stage_for(events::CAPABILITY_JOURNEY).unwrap();
-        assert_eq!(h[0].id, "1.discover");
-        assert_eq!(h[0].skill, "clutch.read");
+        assert_eq!(h[0].id, "0.pull.suppliers");
+        assert_eq!(h[0].target_agent, "lindle-mcp");
+        assert_eq!(h[3].id, "0.push.ocds");
+        assert_eq!(h[3].target_agent, "pipeworx");
+        assert_eq!(h[4].id, "1.discover");
+        assert_eq!(h[4].skill, "clutch.read");
         assert_eq!(h.last().unwrap().id, "6.audit.runs");
+    }
+
+    #[test]
+    fn mcp_pull_push_four_hops() {
+        let h = mcp_pull_push();
+        assert_eq!(h.len(), 4);
+        assert!(h.iter().all(|x| !x.human_gate));
     }
 
     #[test]

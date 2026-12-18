@@ -43,6 +43,30 @@ fn opt(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+fn default_mcp_skills(id: &str) -> Vec<String> {
+    match id {
+        "lindle-mcp" => vec![
+            "list-all-suppliers".into(),
+            "list-all-contracts".into(),
+            "list-all-invoices".into(),
+            "renewal-impact-analysis".into(),
+            "supplier-concentration-analysis".into(),
+            "top-risk-suppliers".into(),
+            "supplier-lookup".into(),
+            "vendor-risk-analysis".into(),
+            "obligation-status-check".into(),
+            "contract-dependency-lookup".into(),
+        ],
+        "pipeworx" => vec![
+            "oc_coverage".into(),
+            "oc_tender_search".into(),
+            "oc_recent".into(),
+            "oc_process_history".into(),
+        ],
+        _ => vec![],
+    }
+}
+
 impl ConnectRequest {
     fn into_config(self) -> Result<(AgentBackendConfig, Option<String>, Option<String>), String> {
         let base_url = self.base_url.trim().trim_end_matches('/').to_string();
@@ -50,15 +74,16 @@ impl ConnectRequest {
             return Err("base_url required".into());
         }
         let secret = self.auth_secret.trim();
-        if secret.is_empty() {
-            return Err("auth_secret required".into());
-        }
         let kind = self
             .kind
             .as_deref()
             .unwrap_or("agents_http")
             .trim()
             .to_ascii_lowercase();
+        // MCP may be anonymous (e.g. Pipeworx OCDS); other kinds need a secret.
+        if secret.is_empty() && kind != "mcp" {
+            return Err("auth_secret required".into());
+        }
         let id = opt(self.id);
         let skills = self.skills.unwrap_or_default();
         let fleet_id = opt(self.fleet_id);
@@ -74,7 +99,15 @@ impl ConnectRequest {
                 secret,
                 skills,
             ),
-            "mcp" => mcp_config(id.unwrap_or_else(|| "mcp".into()), base_url, secret, skills),
+            "mcp" => {
+                let id = id.unwrap_or_else(|| "mcp".into());
+                let skills = if skills.is_empty() {
+                    default_mcp_skills(&id)
+                } else {
+                    skills
+                };
+                mcp_config(id, base_url, secret, skills)
+            }
             other => {
                 return Err(format!(
                     "unsupported kind `{other}` (use agents_http, mas, a2a_peer, or mcp)"

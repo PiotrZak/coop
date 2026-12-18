@@ -211,6 +211,7 @@ Same hop table as TODO / `capability.journey`:
 
 | Hop id | `target_agent` | Skill |
 |--------|----------------|-------|
+| `0.pull.*` / `0.push.ocds` | `lindle-mcp` / `pipeworx` | MCP pull→push (same recipe; not a third workflow) |
 | `1.discover` | `mas` | `clutch.read` |
 | `2.analyze.investigate` | `agents-http` | `investigate.execute` |
 | `2.analyze.correlate` | `agents-http` | `correlate.execute` |

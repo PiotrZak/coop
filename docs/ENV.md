@@ -23,14 +23,21 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Content-Type: application/json" \
   -d '{"kind":"mas","base_url":"https://mas.example","auth_secret":"…","fleet_id":"procurement"}'
 
-# MCP (optional)
+# 3) Lindle MCP — tenant graph (source for capability.journey 0.pull.*)
 curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
-  -d '{"kind":"mcp","base_url":"https://mcp.example/mcp","auth_secret":"…","fleet_id":"procurement","for_agent":"agents-http"}'
+  -d '{"kind":"mcp","id":"lindle-mcp","base_url":"'"$LINDLE_API"'/mcp","auth_secret":"'"$MCP_SERVER_SECRET"'","fleet_id":"procurement"}'
+
+# 4) Pipeworx Open Contracting — OCDS sink (0.push.ocds); anonymous OK
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer gateway-service-key" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"mcp","id":"pipeworx","base_url":"https://gateway.pipeworx.io/open-contracting/mcp","auth_secret":"","fleet_id":"procurement"}'
 ```
 
-Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.
+Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.  
+MCP `auth_secret` may be empty (anonymous hosts). Default skills fill in when `id` is `lindle-mcp` or `pipeworx` and `skills` omitted.
 
 Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — permission gates skills; co-membership gates fleet.
 
