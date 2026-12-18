@@ -17,7 +17,7 @@ Coop’s MCP adapter is **Streamable HTTP only**. Connect servers that are hoste
 
 Never reuse bare id `mcp` when connecting more than one. Recipe hops use `mcp-lindle` + `pipeworx`.
 
-**Tool / skill catalog (what each MCP does):** see [README — Procurement MCP tools / skills](../README.md#procurement-mcp-tools--skills). Defaults when `skills` omitted on connect: `default_mcp_skills` in [`connect.rs`](../crates/coop-a2a/src/connect.rs).
+**Tool / skill catalog (what each MCP does):** see [README — Procurement MCP tools / skills](../README.md#procurement-mcp-tools--skills). Pass `skills` on `POST /agents/connect` — they are persisted to Redis (`coop:agent:{id}:skills`). No hardcoded catalog in the gateway.
 
 ## Connect
 
@@ -30,7 +30,8 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
     "kind":"mcp","id":"pipeworx",
     "base_url":"https://gateway.pipeworx.io/open-contracting",
     "auth_secret":"'"${PIPEWORX_API_KEY:-anonymous}"'",
-    "auth_style":"bearer","fleet_id":"procurement"
+    "auth_style":"bearer","fleet_id":"procurement",
+    "skills":["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]
   }'
 ```
 

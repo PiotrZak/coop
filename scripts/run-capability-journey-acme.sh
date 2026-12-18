@@ -42,7 +42,7 @@ echo "==> Connect pipeworx (OCDS sink)"
 connect pipeworx "$(jq -n \
   --arg url "${MCP_OPEN_CONTRACTING_URL:-https://gateway.pipeworx.io/open-contracting}" \
   --arg secret "${PIPEWORX_API_KEY:-anonymous}" \
-  '{kind:"mcp",id:"pipeworx",base_url:$url,auth_secret:$secret,auth_style:"bearer",fleet_id:"procurement",for_agent:"agents-http"}')"
+  '{kind:"mcp",id:"pipeworx",base_url:$url,auth_secret:$secret,auth_style:"bearer",fleet_id:"procurement",for_agent:"agents-http",skills:["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]}')"
 
 if [[ -n "${LINDLE_MCP_URL:-}" && -n "${MCP_SERVER_SECRET:-}" ]]; then
   echo "==> Reconnect mcp-lindle (graph source)"
@@ -50,7 +50,7 @@ if [[ -n "${LINDLE_MCP_URL:-}" && -n "${MCP_SERVER_SECRET:-}" ]]; then
     --arg url "$LINDLE_MCP_URL" \
     --arg secret "$MCP_SERVER_SECRET" \
     --arg tenant "$TENANT" \
-    '{kind:"mcp",id:"mcp-lindle",base_url:$url,auth_secret:$secret,auth_style:"mcp_secret",fleet_id:"procurement",for_agent:"agents-http",default_tenant_id:$tenant}')"
+    '{kind:"mcp",id:"mcp-lindle",base_url:$url,auth_secret:$secret,auth_style:"mcp_secret",fleet_id:"procurement",for_agent:"agents-http",default_tenant_id:$tenant,skills:["list-all-suppliers","list-all-contracts","list-all-invoices","renewal-impact-analysis","supplier-concentration-analysis","top-risk-suppliers","supplier-lookup","vendor-risk-analysis","obligation-status-check","contract-dependency-lookup"]}')"
 else
   echo "using existing mcp-lindle connection (set LINDLE_MCP_URL + MCP_SERVER_SECRET to reconnect)"
 fi

@@ -27,17 +27,17 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
 curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
-  -d '{"kind":"mcp","id":"mcp-lindle","base_url":"'"$LINDLE_API"'/mcp","auth_secret":"'"$MCP_SERVER_SECRET"'","fleet_id":"procurement"}'
+  -d '{"kind":"mcp","id":"mcp-lindle","base_url":"'"$LINDLE_API"'/mcp","auth_secret":"'"$MCP_SERVER_SECRET"'","fleet_id":"procurement","skills":["list-all-suppliers","renewal-impact-analysis","top-risk-suppliers"]}'
 
 # 4) Pipeworx Open Contracting — OCDS sink (0.push.ocds); anonymous OK
 curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
-  -d '{"kind":"mcp","id":"pipeworx","base_url":"https://gateway.pipeworx.io/open-contracting/mcp","auth_secret":"","fleet_id":"procurement"}'
+  -d '{"kind":"mcp","id":"pipeworx","base_url":"https://gateway.pipeworx.io/open-contracting/mcp","auth_secret":"","fleet_id":"procurement","skills":["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]}'
 ```
 
 Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.  
-MCP `auth_secret` may be empty (anonymous hosts). Default skills fill in when `id` is `mcp-lindle` or `pipeworx` and `skills` omitted.
+MCP `auth_secret` may be empty (anonymous hosts). MCP `skills` are required and persisted to Redis.
 
 Auth for `/a2a` hops: `Authorization: Bearer gateway-service-key` (Service, fleet-scoped) or `operator-demo-key` (Operator — needs fleet membership or open fleets). Permission gates skills; co-membership / fleet scope gates fleet.
 

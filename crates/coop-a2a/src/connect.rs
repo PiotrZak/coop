@@ -50,30 +50,6 @@ fn opt(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-fn default_mcp_skills(id: &str) -> Vec<String> {
-    match id {
-        "mcp-lindle" => vec![
-            "list-all-suppliers".into(),
-            "list-all-contracts".into(),
-            "list-all-invoices".into(),
-            "renewal-impact-analysis".into(),
-            "supplier-concentration-analysis".into(),
-            "top-risk-suppliers".into(),
-            "supplier-lookup".into(),
-            "vendor-risk-analysis".into(),
-            "obligation-status-check".into(),
-            "contract-dependency-lookup".into(),
-        ],
-        "pipeworx" => vec![
-            "oc_coverage".into(),
-            "oc_tender_search".into(),
-            "oc_recent".into(),
-            "oc_process_history".into(),
-        ],
-        _ => vec![],
-    }
-}
-
 impl ConnectRequest {
     fn into_config(self) -> Result<(AgentBackendConfig, Option<String>, Option<String>), String> {
         let base_url = self.base_url.trim().trim_end_matches('/').to_string();
@@ -109,11 +85,12 @@ impl ConnectRequest {
             ),
             "mcp" => {
                 let id = id.unwrap_or_else(|| "mcp".into());
-                let skills = if skills.is_empty() {
-                    default_mcp_skills(&id)
-                } else {
-                    skills
-                };
+                if skills.is_empty() {
+                    return Err(
+                        "skills required for mcp connect (persisted to Redis; no hardcoded catalog)"
+                            .into(),
+                    );
+                }
                 let style = parse_mcp_auth_style(self.auth_style.as_deref())?;
                 mcp_config_with_auth(id, base_url, secret, skills, style)
             }
