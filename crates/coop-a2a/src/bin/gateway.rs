@@ -1,13 +1,13 @@
 //! Coop auth hub — thin HTTP router over Identity / Registry / Routing handlers.
 
 use anyhow::Result;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 use clap::Parser;
 use coop_a2a::http::{
-    a2a_rpc, agent_card, connect_agent, create_principal, get_fleet, get_principal, health,
-    list_fleets, mint_api_credential, patch_principal, ready, revoke_api_credential, whoami,
-    AppState, ReadyState,
+    a2a_rpc, agent_card, connect_agent, create_fleet, create_principal, delete_fleet_member,
+    get_fleet, get_principal, health, list_fleets, mint_api_credential, patch_fleet,
+    patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState, ReadyState,
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
@@ -105,8 +105,12 @@ async fn main() -> Result<()> {
             "/identity/credentials/api/{hash}/revoke",
             post(revoke_api_credential),
         )
-        .route("/fleets", get(list_fleets))
-        .route("/fleets/{id}", get(get_fleet))
+        .route("/fleets", get(list_fleets).post(create_fleet))
+        .route("/fleets/{id}", get(get_fleet).patch(patch_fleet))
+        .route(
+            "/fleets/{id}/members/{agent}",
+            put(put_fleet_member).delete(delete_fleet_member),
+        )
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
         .merge(ready_routes)

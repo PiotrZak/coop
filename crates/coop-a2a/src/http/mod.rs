@@ -10,7 +10,10 @@ pub use identity::{
     create_principal, get_principal, mint_api_credential, patch_principal, revoke_api_credential,
     whoami, CreatePrincipalBody, MintApiKeyBody, PatchPrincipalBody,
 };
-pub use registry::{agent_card, connect_agent, get_fleet, list_fleets};
+pub use registry::{
+    agent_card, connect_agent, create_fleet, delete_fleet_member, get_fleet, list_fleets,
+    patch_fleet, put_fleet_member, CreateFleetBody, PatchFleetBody, UpsertMemberBody,
+};
 pub use routing::a2a_rpc;
 
 use crate::card::McpBinding;

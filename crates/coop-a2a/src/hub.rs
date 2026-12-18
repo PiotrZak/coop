@@ -198,7 +198,7 @@ impl HubService {
         );
 
         let mut resp = self
-            .dispatch_with_fallback(primary, target.is_some(), skill, &req)
+            .dispatch_with_fallback(auth, primary, target.is_some(), skill, &req)
             .await?;
         attach_trust(&mut resp, auth, &target_id);
         Ok(resp)
@@ -227,6 +227,14 @@ impl HubService {
                 }
             })?;
         audit_decision("a2a.scope", &decision);
+        if !decision.allowed {
+            let reason = decision.reason.map(|r| r.as_str()).unwrap_or("denied");
+            return Err(HubError::Auth {
+                status: StatusCode::FORBIDDEN,
+                code: -32003,
+                message: format!("403 Forbidden: {reason}"),
+            });
+        }
         Ok(AuthContext {
             principal,
             trust: evidence.assurance,
@@ -518,6 +526,7 @@ impl HubService {
 
     async fn dispatch_with_fallback(
         &self,
+        auth: &AuthContext,
         primary: Arc<dyn AgentBackend>,
         explicit_target: bool,
         skill: &str,
@@ -527,9 +536,13 @@ impl HubService {
             Ok(r) => Ok(r),
             Err(e) if !explicit_target => {
                 if let Some(fb) = self.agents.fallback_for_skill(skill, primary.id()) {
+                    let fb_id = fb.id().to_string();
+                    let fleet_decision =
+                        self.ensure_fleet_membership(&auth.principal, &fb_id, auth.trust)?;
+                    audit_decision("a2a.fleet.fallback", &fleet_decision);
                     tracing::warn!(
                         primary = %primary.id(),
-                        fallback = %fb.id(),
+                        fallback = %fb_id,
                         error = %e,
                         "fallback"
                     );
@@ -544,6 +557,7 @@ impl HubService {
 }
 
 fn membership_err(d: &AuthorizationDecision) -> HubError {
+    audit_decision("fleet.membership", d);
     let reason = d.reason.map(|r| r.as_str()).unwrap_or("denied");
     HubError::Auth {
         status: StatusCode::FORBIDDEN,
@@ -619,6 +633,7 @@ mod tests {
     fn membership_allows_co_members() {
         let hub = test_hub(vec![Fleet {
             id: "ProcureIQ".into(),
+            name: None,
             status: FleetStatus::Active,
             revision: 1,
             agents: vec![
@@ -646,6 +661,7 @@ mod tests {
     fn scoped_service_allows_target_in_granted_fleet() {
         let hub = test_hub(vec![Fleet {
             id: "procurement".into(),
+            name: None,
             status: FleetStatus::Active,
             revision: 2,
             agents: vec![FleetAgent::system("agents-http")],
@@ -668,6 +684,7 @@ mod tests {
     fn unbound_admin_with_fleet_scope_allowed() {
         let hub = test_hub(vec![Fleet {
             id: "procurement".into(),
+            name: None,
             status: FleetStatus::Active,
             revision: 1,
             agents: vec![FleetAgent::system("agents-http")],
@@ -690,6 +707,7 @@ mod tests {
     fn service_without_fleet_scope_denied() {
         let hub = test_hub(vec![Fleet {
             id: "procurement".into(),
+            name: None,
             status: FleetStatus::Active,
             revision: 1,
             agents: vec![FleetAgent::system("agents-http")],
@@ -711,6 +729,7 @@ mod tests {
     fn service_scope_does_not_cover_other_fleet() {
         let hub = test_hub(vec![Fleet {
             id: "other".into(),
+            name: None,
             status: FleetStatus::Active,
             revision: 1,
             agents: vec![FleetAgent::system("agents-http")],
@@ -754,6 +773,7 @@ mod tests {
         agents[0].status = MemberStatus::Suspended;
         let hub = test_hub(vec![Fleet {
             id: "procurement".into(),
+            name: None,
             status: FleetStatus::Active,
             revision: 1,
             agents,
@@ -775,6 +795,7 @@ mod tests {
     fn suspended_fleet_denied() {
         let hub = test_hub(vec![Fleet {
             id: "procurement".into(),
+            name: None,
             status: FleetStatus::Suspended,
             revision: 3,
             agents: vec![

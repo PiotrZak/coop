@@ -475,11 +475,11 @@ Atomic with mutation (or outbox). Application logs are not the audit trail.
 
 ### Lifecycle API
 
-- [ ] `POST /fleets` create (validated id, optional seed members, audit)
-- [ ] Reject connect to unknown `fleet_id` (after flag migration off implicit create)
-- [ ] `PATCH /fleets`; `PUT/DELETE …/members/{agent}`; connect-join kept
-- [ ] `If-Match` on all mutations
-- [ ] AuthN on `GET /fleets*`
+- [x] `POST /fleets` create (validated id, optional seed members, audit)
+- [x] Reject connect to unknown `fleet_id` when `COOP_ALLOW_IMPLICIT_FLEET_CREATE=0` (default still allows migrate)
+- [x] `PATCH /fleets`; `PUT/DELETE …/members/{agent}`; connect-join kept
+- [x] `If-Match` on all mutations
+- [x] AuthN on `GET /fleets*` (from PLAN_AUTH_TRUST)
 
 ### Docs / BC
 

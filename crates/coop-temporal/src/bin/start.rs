@@ -47,6 +47,7 @@ Set COOP_ALLOW_DIRECT_TEMPORAL=1 only for break-glass lab use."
         tenant_id: Some(args.tenant),
         package: DraftPackage::for_company(&args.company),
         data: json!({}),
+        coop_security: None,
     };
     let workflow_id = input.workflow_id();
     let client = connect().await?;

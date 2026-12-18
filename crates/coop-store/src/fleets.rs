@@ -28,18 +28,26 @@ impl FleetStore {
         let mut conn = self.manager();
         let key = keys::fleet(&fleet.id);
         let members_key = keys::fleet_members(&fleet.id);
-        let created = std::time::SystemTime::now()
+        let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis().to_string())
             .unwrap_or_default();
-
-        redis::pipe()
-            .hset(&key, "id", &fleet.id)
+        let existing_created: Option<String> = conn.hget(&key, "created_at").await.ok().flatten();
+        let mut pipe = redis::pipe();
+        pipe.hset(&key, "id", &fleet.id)
             .hset(&key, "status", fleet.status.as_str())
             .hset(&key, "revision", fleet.revision.to_string())
-            .hset(&key, "created_at", &created)
-            .sadd(keys::index_fleets(), &fleet.id)
-            .query_async::<()>(&mut conn)
+            .hset(&key, "updated_at", &now)
+            .hset(
+                &key,
+                "created_at",
+                existing_created.as_deref().unwrap_or(&now),
+            )
+            .sadd(keys::index_fleets(), &fleet.id);
+        if let Some(name) = &fleet.name {
+            pipe.hset(&key, "name", name);
+        }
+        pipe.query_async::<()>(&mut conn)
             .await
             .context("put fleet")?;
 
@@ -99,8 +107,13 @@ impl FleetStore {
             .get("revision")
             .and_then(|r| r.parse().ok())
             .unwrap_or(1);
+        let name = map
+            .get("name")
+            .cloned()
+            .filter(|n| !n.trim().is_empty());
         Ok(Some(Fleet {
             id: fleet_id,
+            name,
             status,
             revision,
             agents,

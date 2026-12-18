@@ -172,6 +172,7 @@ pub async fn fleet_start(
                 question_sets: body.question_sets.clone().unwrap_or_default(),
                 answer_pack: body.answer_pack.unwrap_or(Value::Null),
                 auto_approve: body.auto_approve.unwrap_or(false),
+                coop_security: Some(security.clone()),
             };
             let workflow_id = input.workflow_id();
             client
@@ -193,6 +194,7 @@ pub async fn fleet_start(
                 seed_tier: body.seed_tier.unwrap_or_else(|| "lite".into()),
                 answer_pack: body.answer_pack.unwrap_or_else(|| json!({})),
                 auto_approve: body.auto_approve.unwrap_or(false),
+                coop_security: Some(security.clone()),
             };
             let workflow_id = input.workflow_id();
             client
@@ -214,6 +216,7 @@ pub async fn fleet_start(
                 tenant_id: body.tenant_id.clone(),
                 package: DraftPackage::for_company(&body.company),
                 data: body.data.unwrap_or(json!({})),
+                coop_security: Some(security.clone()),
             };
             let workflow_id = input.workflow_id();
             client
@@ -266,7 +269,14 @@ pub async fn fleet_signal(
             Ok(v) => v,
             Err(resp) => return *resp,
         };
-    let actor = match bind_signal_actor(&principal, &body.actor) {
+    if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(json!({ "error": msg })),
+        )
+            .into_response();
+    }
+    let actor = match bind_signal_actor(&principal, &fleet_id, &body.actor) {
         Ok(a) => a,
         Err(msg) => {
             return (
@@ -404,6 +414,13 @@ pub async fn fleet_status(
     {
         return *resp;
     }
+    if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(json!({ "error": msg })),
+        )
+            .into_response();
+    }
     let client = match s.client().await {
         Ok(c) => c,
         Err(e) => {
@@ -471,20 +488,31 @@ async fn require_fleet_op(
     (coop_domain::Principal, coop_domain::AuthorizationDecision),
     Box<axum::response::Response>,
 > {
-    let (principal, assurance, _proof) =
-        match s.auth.authenticate_and_authorize(headers, scope).await {
-            Ok(v) => v,
-            Err(e) => {
-                let msg = e.to_string();
-                let (status, _) = crate::models::auth_failure(&msg);
-                return Err(Box::new(
-                    (status, Json(json!({ "error": msg }))).into_response(),
-                ));
-            }
-        };
+    let (principal, evidence, decision) = match s.auth.authorize_decision(headers, scope).await {
+        Ok(v) => v,
+        Err(e) => {
+            let msg = e.to_string();
+            let (status, _) = crate::models::auth_failure(&msg);
+            return Err(Box::new(
+                (status, Json(json!({ "error": msg }))).into_response(),
+            ));
+        }
+    };
+    audit_decision("fleet.run.scope", &decision);
+    if !decision.allowed {
+        return Err(Box::new(
+            (
+                axum::http::StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": decision.reason.map(|r| r.as_str()).unwrap_or("denied")
+                })),
+            )
+                .into_response(),
+        ));
+    }
     match s
         .hub
-        .check_fleet_member(&principal, fleet_id, assurance)
+        .check_fleet_member(&principal, fleet_id, evidence.assurance)
         .await
     {
         Ok(decision) => {
@@ -501,12 +529,25 @@ async fn require_fleet_op(
     }
 }
 
-/// Signal actor must equal caller agent_id, unless scoped Service/Admin (delegation).
+/// Workflow ids are `proc:{fleet_id}:…` — path fleet must match binding.
+fn ensure_workflow_in_fleet(workflow_id: &str, fleet_id: &str) -> Result<(), String> {
+    let prefix = format!("proc:{fleet_id}:");
+    if workflow_id.starts_with(&prefix) {
+        Ok(())
+    } else {
+        Err(format!(
+            "workflow_fleet_mismatch: `{workflow_id}` is not bound to fleet `{fleet_id}`"
+        ))
+    }
+}
+
+/// Signal actor must equal caller agent_id, unless Service/Admin with grant for **this** fleet.
 fn bind_signal_actor(
     principal: &coop_domain::Principal,
+    fleet_id: &str,
     body_actor: &str,
 ) -> Result<String, String> {
-    if principal.is_service_or_admin() && !principal.fleet_ids.is_empty() {
+    if principal.has_fleet_scope(fleet_id) {
         return Ok(body_actor.to_string());
     }
     let caller = principal

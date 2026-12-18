@@ -27,6 +27,14 @@ for i in $(seq 1 60); do
   sleep 2
 done
 
+echo "==> Creating fleet procurement (idempotent if already present)"
+# Service key → High + fleet:create. Explicit create before connect (PLAN_FLEETS).
+curl -sS -X POST "http://127.0.0.1:7090/fleets" \
+  -H "Authorization: Bearer gateway-service-key" \
+  -H "Content-Type: application/json" \
+  -d '{"id":"procurement","name":"ProcureIQ"}' \
+  >/dev/null || true
+
 echo "==> Connecting agents-stub as agents-http (Identity-gated)"
 # Service key → High trust + agent:register. Stub is in-compose; replace for live Lindle.
 curl -fsS -X POST "http://127.0.0.1:7090/agents/connect" \
