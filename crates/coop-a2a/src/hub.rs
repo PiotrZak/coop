@@ -319,6 +319,20 @@ impl HubService {
             };
             return Err(membership_err(&d));
         }
+        // Scoped Service/Admin may seed an empty fleet (POST /fleets → connect).
+        if principal.has_fleet_scope(&fleet.id) {
+            return Ok(AuthorizationDecision {
+                allowed: true,
+                reason: None,
+                principal_id: principal.agent_id.clone(),
+                agent_id: principal.mapped_agent_id().map(str::to_string),
+                fleet_id: Some(fleet.id.clone()),
+                fleet_revision: Some(fleet.revision),
+                identity_revision: Some(principal.identity_revision),
+                assurance,
+                permissions_checked: vec!["fleet:membership".into()],
+            });
+        }
         if fleet.is_empty_roster() {
             let d = AuthorizationDecision {
                 allowed: false,
@@ -332,19 +346,6 @@ impl HubService {
                 permissions_checked: vec!["fleet:membership".into()],
             };
             return Err(membership_err(&d));
-        }
-        if principal.has_fleet_scope(&fleet.id) {
-            return Ok(AuthorizationDecision {
-                allowed: true,
-                reason: None,
-                principal_id: principal.agent_id.clone(),
-                agent_id: principal.mapped_agent_id().map(str::to_string),
-                fleet_id: Some(fleet.id.clone()),
-                fleet_revision: Some(fleet.revision),
-                identity_revision: Some(principal.identity_revision),
-                assurance,
-                permissions_checked: vec!["fleet:membership".into()],
-            });
         }
         let Some(caller) = principal.mapped_agent_id() else {
             let d = AuthorizationDecision {

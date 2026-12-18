@@ -1,13 +1,13 @@
 # Opt-in procurement MCP HTTP fronts (local bridges for Coop connect).
-# Not started by ./scripts/up.sh — merge + enable profile:
+# Preferred: ./scripts/up-procurement-mcp.sh (compose + Lindle acme + connect).
 #
+# Manual:
 #   docker compose -f docker-compose.yml -f docker-compose.procurement-mcp.yml \
 #     --profile procurement-mcp up -d
-#
-# Then:
-#   export MCP_ENTERPRISE_PROC_URL=http://127.0.0.1:7801
-#   export MCP_ZAVORA_PROC_URL=http://127.0.0.1:7802
-#   export MCP_ZAVORA_SUPPLIER_URL=http://127.0.0.1:7803
+#   # From host→gateway in Docker, use compose DNS in connect script:
+#   export MCP_ENTERPRISE_PROC_URL=http://mcp-enterprise-proc:8080
+#   export MCP_ZAVORA_PROC_URL=http://mcp-zavora-proc:8080
+#   export MCP_ZAVORA_SUPPLIER_URL=http://mcp-zavora-supplier:8080
 #   ./scripts/connect-procurement-mcps.sh
 #
 # Default: Python Streamable-HTTP stand-ins (scripts/mock_mcp_http.py) so connect

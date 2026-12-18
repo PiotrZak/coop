@@ -224,6 +224,7 @@ mod tests {
             fleet_id: None,
             for_agent: None,
             auth_style: None,
+            default_tenant_id: None,
         };
         let res = connect_agent(State(state()), headers, Json(body))
             .await
@@ -245,6 +246,7 @@ mod tests {
             fleet_id: None,
             for_agent: None,
             auth_style: None,
+            default_tenant_id: None,
         };
         let res = connect_agent(State(state()), headers, Json(body))
             .await
@@ -282,6 +284,7 @@ mod tests {
                 fleet_id: Some("procurement".into()),
                 for_agent: None,
                 auth_style: None,
+                default_tenant_id: None,
             }),
         )
         .await
@@ -531,6 +534,7 @@ mod tests {
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: auth_style.map(str::to_string),
+                    default_tenant_id: None,
                 }),
             )
             .await
@@ -626,6 +630,7 @@ mod tests {
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: Some("bearer".into()),
+                    default_tenant_id: None,
                 }),
             )
             .await
@@ -689,6 +694,7 @@ mod tests {
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: Some("bearer".into()),
+                    default_tenant_id: None,
                 }),
             )
             .await

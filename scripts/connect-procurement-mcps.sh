@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Connect procurement MCPs to local Coop (fleet procurement).
+# Connect procurement MCPs (+ optional Lindle smoke) to local Coop.
 # Requires: coop-gateway up, COOP_DEV_ASSURANCE_RELAX=1 for SharedSecret Service.
 #
 # Always connects Pipeworx Open Contracting (hosted HTTP).
@@ -15,32 +15,44 @@
 #   ./scripts/connect-procurement-mcps.sh
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ -f "${ROOT}/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "${ROOT}/.env"
+  set +a
+fi
+
 COOP_URL="${COOP_URL:-http://127.0.0.1:7090}"
 KEY="${COOP_API_KEY:-gateway-service-key}"
+FOR_AGENT="${MCP_FOR_AGENT:-agents-http}"
+TENANT="${LINDLE_TENANT_ID:-acme}"
 AUTH=( -H "Authorization: Bearer ${KEY}" -H "Content-Type: application/json" )
 
 connect_mcp() {
   local id="$1" url="$2" style="$3" skills_json="$4" secret="${5:-anonymous}"
-  echo "→ connect ${id} @ ${url} (auth_style=${style})"
+  echo "→ connect ${id} @ ${url} (auth_style=${style}, for_agent=${FOR_AGENT})"
   curl -sS -X POST "${COOP_URL}/agents/connect" "${AUTH[@]}" \
     -d "$(jq -n \
       --arg id "$id" \
       --arg url "$url" \
       --arg style "$style" \
       --arg secret "$secret" \
+      --arg for_agent "$FOR_AGENT" \
       --argjson skills "$skills_json" \
-      '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",skills:$skills}')"
+      '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",for_agent:$for_agent,skills:$skills}')"
   echo
 }
 
 smoke_a2a() {
-  local id="$1" skill="$2"
+  local id="$1" skill="$2" data_json="${3:-"{}"}"
   echo "→ a2a ${id} / ${skill}"
   curl -sS -X POST "${COOP_URL}/a2a" "${AUTH[@]}" \
     -d "$(jq -n \
       --arg id "$id" \
       --arg skill "$skill" \
-      '{jsonrpc:"2.0",id:"smoke",method:"message/send",params:{skill:$skill,target_agent:$id,message:{role:"user",parts:[{kind:"data",data:{}}]}}}')"
+      --argjson data "$data_json" \
+      '{jsonrpc:"2.0",id:"smoke",method:"message/send",params:{skill:$skill,target_agent:$id,message:{role:"user",parts:[{kind:"data",data:$data}]}}}')"
   echo
 }
 
@@ -78,6 +90,14 @@ if [[ -n "${MCP_ZAVORA_SUPPLIER_URL:-}" ]]; then
   smoke_a2a "mcp-zavora-supplier" "list_suppliers"
 else
   echo "skip mcp-zavora-supplier (set MCP_ZAVORA_SUPPLIER_URL)"
+fi
+
+if curl -fsS "${COOP_URL}/fleets/procurement" -H "Authorization: Bearer ${KEY}" \
+  | jq -e '.agents[]? | select(.id=="agents-http")' >/dev/null 2>&1; then
+  echo "→ Lindle read tenant_profile.read for tenant=${TENANT}"
+  smoke_a2a "agents-http" "tenant_profile.read" "$(jq -n --arg t "$TENANT" '{tenantId:$t}')"
+else
+  echo "skip Lindle smoke (agents-http not on fleet)"
 fi
 
 echo "done — GET ${COOP_URL}/fleets/procurement"

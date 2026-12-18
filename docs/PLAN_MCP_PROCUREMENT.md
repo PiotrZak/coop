@@ -56,6 +56,15 @@ cargo test -p coop-a2a --bin coop-gateway smoke_mcp
 
 Compose overlay [`docker-compose.procurement-mcp.yml`](../docker-compose.procurement-mcp.yml) runs three Streamable-HTTP fronts on `:7801`–`:7803` (default: [`scripts/mock_mcp_http.py`](../scripts/mock_mcp_http.py) stand-ins). Replace with a real stdio→HTTP proxy when Kendrickjr / Zavora binaries are available.
 
+**One-shot local flow** (stack + bridges + live Lindle for tenant `acme` + MCP connect/smokes):
+
+```bash
+# .env: AGENTS_SERVICE_URL, AGENTS_INTERNAL_SECRET, PIPEWORX_API_KEY, LINDLE_TENANT_ID=acme
+./scripts/up-procurement-mcp.sh
+```
+
+Manual:
+
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.procurement-mcp.yml \
   --profile procurement-mcp up -d

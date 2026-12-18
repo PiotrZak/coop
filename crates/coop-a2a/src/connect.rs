@@ -29,6 +29,9 @@ pub struct ConnectRequest {
     /// MCP only — `bearer` (hosted Pipeworx) or `mcp_secret` (default, Lindle-style).
     #[serde(default)]
     pub auth_style: Option<String>,
+    /// Override adapter default tenant (Lindle path `{tenantId}` fallback).
+    #[serde(default)]
+    pub default_tenant_id: Option<String>,
 }
 
 pub struct Connected {
@@ -92,7 +95,8 @@ impl ConnectRequest {
         let skills = self.skills.unwrap_or_default();
         let fleet_id = opt(self.fleet_id);
         let for_agent = opt(self.for_agent);
-        let cfg = match kind.as_str() {
+        let default_tenant_id = opt(self.default_tenant_id);
+        let mut cfg = match kind.as_str() {
             "agents_http" | "agents-http" => {
                 agents_http_config(id.unwrap_or_else(|| "agents-http".into()), base_url, secret)
             }
@@ -119,6 +123,9 @@ impl ConnectRequest {
                 ))
             }
         };
+        if let Some(tenant) = default_tenant_id {
+            cfg.default_tenant_id = tenant;
+        }
         Ok((cfg, fleet_id, for_agent))
     }
 }
