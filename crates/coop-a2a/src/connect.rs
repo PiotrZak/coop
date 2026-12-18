@@ -52,7 +52,7 @@ fn opt(s: Option<String>) -> Option<String> {
 
 fn default_mcp_skills(id: &str) -> Vec<String> {
     match id {
-        "lindle-mcp" => vec![
+        "mcp-lindle" => vec![
             "list-all-suppliers".into(),
             "list-all-contracts".into(),
             "list-all-invoices".into(),

@@ -108,7 +108,7 @@ fn normalize(s: &str) -> String {
 
 /// Capability journey: Lindle MCP pull → Pipeworx push, then MAS/Orleans hops.
 ///
-/// MCP agents must be connected on fleet `procurement` (`lindle-mcp`, `pipeworx`).
+/// MCP agents must be connected on fleet `procurement` (`mcp-lindle`, `pipeworx`).
 /// Sequencer forwards prior hop results into later `data.prior_hops` (see coop-a2a).
 fn capability_journey() -> Vec<SequenceHop> {
     let mut hops = mcp_pull_push();
@@ -133,11 +133,11 @@ fn capability_journey() -> Vec<SequenceHop> {
 /// Tenant graph pull (Lindle MCP) then OCDS push (Pipeworx).
 pub fn mcp_pull_push() -> Vec<SequenceHop> {
     vec![
-        SequenceHop::cmd("0.pull.suppliers", "lindle-mcp", "list-all-suppliers"),
-        SequenceHop::cmd("0.pull.renewals", "lindle-mcp", "renewal-impact-analysis"),
+        SequenceHop::cmd("0.pull.suppliers", "mcp-lindle", "list-all-suppliers"),
+        SequenceHop::cmd("0.pull.renewals", "mcp-lindle", "renewal-impact-analysis"),
         SequenceHop::cmd(
             "0.pull.concentration",
-            "lindle-mcp",
+            "mcp-lindle",
             "supplier-concentration-analysis",
         ),
         SequenceHop::cmd("0.push.ocds", "pipeworx", "oc_tender_search"),
@@ -145,7 +145,7 @@ pub fn mcp_pull_push() -> Vec<SequenceHop> {
 }
 
 /// Basic live demo for tenant `acme`: Lindle AgentsHttp profile → Pipeworx OCDS.
-/// Needs `agents-http` + `pipeworx` on fleet `procurement` (no MAS / lindle-mcp).
+/// Needs `agents-http` + `pipeworx` on fleet `procurement` (no MAS / mcp-lindle).
 pub fn capability_journey_basic() -> Vec<SequenceHop> {
     vec![
         SequenceHop::cmd("0.profile", "agents-http", "tenant_profile.read"),
@@ -264,7 +264,7 @@ mod tests {
     fn capability_matches_todo_hop_table() {
         let h = stage_for(events::CAPABILITY_JOURNEY).unwrap();
         assert_eq!(h[0].id, "0.pull.suppliers");
-        assert_eq!(h[0].target_agent, "lindle-mcp");
+        assert_eq!(h[0].target_agent, "mcp-lindle");
         assert_eq!(h[3].id, "0.push.ocds");
         assert_eq!(h[3].target_agent, "pipeworx");
         assert_eq!(h[4].id, "1.discover");

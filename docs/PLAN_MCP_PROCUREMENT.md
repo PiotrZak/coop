@@ -65,7 +65,7 @@ Compose overlay [`docker-compose.procurement-mcp.yml`](../docker-compose.procure
 ./scripts/run-capability-journey-acme.sh
 ```
 
-Event `capability.journey.basic` (no MAS). Full `capability.journey` needs `lindle-mcp` + `mas` (`DRY_RUN_FULL=1` plans hops).
+Event `capability.journey.basic` (no MAS). Full `capability.journey` needs `mcp-lindle` + `mas` (`DRY_RUN_FULL=1` plans hops).
 
 Manual:
 

@@ -153,13 +153,13 @@ Building blocks via `procurement.sequence` + `on: capability.journey` (or Tempor
 
 ```mermaid
 flowchart TB
-  P[0 MCP pipe<br/>lindle-mcp pull → pipeworx push] --> D[1 Discover<br/>MAS clutch / linkedin]
+  P[0 MCP pipe<br/>mcp-lindle pull → pipeworx push] --> D[1 Discover<br/>MAS clutch / linkedin]
   D --> AN[2 Analyze<br/>MAS finance/data<br/>+ Lindle investigate / correlate / portfolio]
   AN --> DE[3 Decide<br/>MAS vote / group_chat]
   DE --> N[4 Negotiate<br/>MAS negotiate.execute<br/>and/or Lindle lindle.negotiate]
   N --> ACT[5 Act<br/>Lindle contract.* / feedback / investigate]
   ACT --> AU[6 Audit<br/>Coop trust + runs.read]
-  P --> LM[(lindle-mcp)]
+  P --> LM[(mcp-lindle)]
   P --> PW[(pipeworx)]
   D --> M1[(mas)]
   AN --> M1
@@ -173,7 +173,7 @@ flowchart TB
 
 | Stage | Backends |
 |-------|----------|
-| 0. MCP pipe | **lindle-mcp** pull (tenant graph) → **pipeworx** push (OCDS); prior hop results forwarded as `prior_hops` |
+| 0. MCP pipe | **mcp-lindle** pull (tenant graph) → **pipeworx** push (OCDS); prior hop results forwarded as `prior_hops` |
 | 1. Discover | MAS `clutch.read` / `linkedin.search` |
 | 2. Analyze | agents-http investigate/correlate/portfolio · MAS finance/data |
 | 3. Decide | MAS `vote` / `group_chat.execute` |
@@ -185,9 +185,9 @@ flowchart TB
 
 | Hop id | `target_agent` | Skill |
 |--------|----------------|-------|
-| `0.pull.suppliers` | `lindle-mcp` | `list-all-suppliers` |
-| `0.pull.renewals` | `lindle-mcp` | `renewal-impact-analysis` |
-| `0.pull.concentration` | `lindle-mcp` | `supplier-concentration-analysis` |
+| `0.pull.suppliers` | `mcp-lindle` | `list-all-suppliers` |
+| `0.pull.renewals` | `mcp-lindle` | `renewal-impact-analysis` |
+| `0.pull.concentration` | `mcp-lindle` | `supplier-concentration-analysis` |
 | `0.push.ocds` | `pipeworx` | `oc_tender_search` |
 | `1.discover` | `mas` | `clutch.read` |
 | `2.analyze.investigate` | `agents-http` | `investigate.execute` |
@@ -203,7 +203,7 @@ flowchart TB
 { "on": "capability.journey", "dry_run": true, "data": { "tenant_id": "acme" } }
 ```
 
-Connect MCP systems on the same fleet first (`id=lindle-mcp` · `id=pipeworx`). Stdio sinks (Kendrickjr / Zavora) need an HTTP bridge before connect — not a third Temporal workflow.
+Connect MCP systems on the same fleet first (`id=mcp-lindle` · `id=pipeworx`). Stdio sinks (Kendrickjr / Zavora) need an HTTP bridge before connect — not a third Temporal workflow.
 
 ---
 

@@ -428,7 +428,7 @@ mod tests {
         let captured = pipe.last_data.clone();
         let siblings = AgentRegistry::new(vec![
             Arc::new(NoopBackend {
-                cfg: stub_cfg("lindle-mcp", &["list-all-suppliers"]),
+                cfg: stub_cfg("mcp-lindle", &["list-all-suppliers"]),
             }),
             pipe,
         ]);
@@ -441,7 +441,7 @@ mod tests {
                 "message": {"role":"user","parts":[{"kind":"data","data":{
                     "data": {"tenant_id": "acme"},
                     "sequence": [
-                        {"id":"0.pull.suppliers","target_agent":"lindle-mcp","skill":"list-all-suppliers"},
+                        {"id":"0.pull.suppliers","target_agent":"mcp-lindle","skill":"list-all-suppliers"},
                         {"id":"0.push.ocds","target_agent":"pipeworx","skill":"oc_tender_search"}
                     ]
                 }}]}

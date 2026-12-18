@@ -27,7 +27,7 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
 curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
-  -d '{"kind":"mcp","id":"lindle-mcp","base_url":"'"$LINDLE_API"'/mcp","auth_secret":"'"$MCP_SERVER_SECRET"'","fleet_id":"procurement"}'
+  -d '{"kind":"mcp","id":"mcp-lindle","base_url":"'"$LINDLE_API"'/mcp","auth_secret":"'"$MCP_SERVER_SECRET"'","fleet_id":"procurement"}'
 
 # 4) Pipeworx Open Contracting — OCDS sink (0.push.ocds); anonymous OK
 curl -sS -X POST "$COOP_URL/agents/connect" \
@@ -37,7 +37,7 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
 ```
 
 Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.  
-MCP `auth_secret` may be empty (anonymous hosts). Default skills fill in when `id` is `lindle-mcp` or `pipeworx` and `skills` omitted.
+MCP `auth_secret` may be empty (anonymous hosts). Default skills fill in when `id` is `mcp-lindle` or `pipeworx` and `skills` omitted.
 
 Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — permission gates skills; co-membership gates fleet.
 

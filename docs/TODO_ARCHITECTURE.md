@@ -57,7 +57,7 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 - [x] Identity admin provision — [PLAN_IDENTITY_PROVISION.md](./PLAN_IDENTITY_PROVISION.md) (create principal + mint/revoke API keys; Inc 4)
 - [ ] Mint/return API key on connect (optional, later)
 - [ ] Default Lindle outbound `tenantId` from `principal.tenant_id`
-- [x] Capability journey MCP pipe: `lindle-mcp` pull → `pipeworx` push (+ connect defaults; anonymous MCP secret OK)
+- [x] Capability journey MCP pipe: `mcp-lindle` pull → `pipeworx` push (+ connect defaults; anonymous MCP secret OK)
 - [ ] Include stdio MCP bridges (Kendrickjr / Zavora) when HTTP façade exists
 - [ ] Align or drop unrouted hops (`clutch.read`, Exa Discover) → [TODO_PLATFORM.md](./TODO_PLATFORM.md)
 

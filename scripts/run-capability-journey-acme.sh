@@ -54,13 +54,13 @@ connect pipeworx "$(jq -n \
   '{kind:"mcp",id:"pipeworx",base_url:$url,auth_secret:$secret,auth_style:"bearer",fleet_id:"procurement",for_agent:"agents-http"}')"
 
 if [[ -n "${LINDLE_MCP_URL:-}" && -n "${MCP_SERVER_SECRET:-}" ]]; then
-  echo "==> Connect lindle-mcp (optional graph source)"
-  connect lindle-mcp "$(jq -n \
+  echo "==> Connect mcp-lindle (optional graph source)"
+  connect mcp-lindle "$(jq -n \
     --arg url "$LINDLE_MCP_URL" \
     --arg secret "$MCP_SERVER_SECRET" \
-    '{kind:"mcp",id:"lindle-mcp",base_url:$url,auth_secret:$secret,auth_style:"mcp_secret",fleet_id:"procurement",for_agent:"agents-http"}')"
+    '{kind:"mcp",id:"mcp-lindle",base_url:$url,auth_secret:$secret,auth_style:"mcp_secret",fleet_id:"procurement",for_agent:"agents-http"}')"
 else
-  echo "skip lindle-mcp (set LINDLE_MCP_URL + MCP_SERVER_SECRET for full capability.journey pull)"
+  echo "skip mcp-lindle (set LINDLE_MCP_URL + MCP_SERVER_SECRET for full capability.journey pull)"
 fi
 
 echo "==> Run capability.journey.basic for tenant=${TENANT}"
