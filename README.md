@@ -2,7 +2,7 @@
 
 A2A **auth hub**: callers authenticate here; Coop routes one skill to a registered adapter (Lindle `agents-http`, MAS, MCP, peers, in-hub demo sequencer). Deal truth stays in Lindle; durable waits stay in Temporal. Four internal bounded contexts — **Identity · Registry · Routing · Process** — see [BOUNDED_CONTEXTS](docs/BOUNDED_CONTEXTS.md).
 
-**Deep docs:** [BOUNDED_CONTEXTS](docs/BOUNDED_CONTEXTS.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROCESS](docs/PROCESS.md) · [ENV](docs/ENV.md) · [STORE / Iris](docs/STORE.md) · [FLEET](docs/FLEET.md) · [ORCHESTRATOR](docs/ORCHESTRATOR.md) · [DEPLOY](docs/DEPLOY.md) · [COOP5_AGENTS](docs/COOP5_AGENTS.md)
+**Deep docs:** [BOUNDED_CONTEXTS](docs/BOUNDED_CONTEXTS.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [PROCESS](docs/PROCESS.md) · [ENV](docs/ENV.md) · [STORE / Iris](docs/STORE.md) · [FLEET](docs/FLEET.md) · [MCP procurement connect](docs/PLAN_MCP_PROCUREMENT.md) · [ORCHESTRATOR](docs/ORCHESTRATOR.md) · [DEPLOY](docs/DEPLOY.md) · [COOP5_AGENTS](docs/COOP5_AGENTS.md)
 
 ---
 
@@ -13,7 +13,7 @@ A2A **auth hub**: callers authenticate here; Coop routes one skill to a register
 ```mermaid
 flowchart LR
   subgraph callers [Who calls]
-    A[agent-a / agent-b]
+    A[Operator / Service]
     S[Service / Temporal]
     UI[Operator / UI]
   end
@@ -109,6 +109,49 @@ flowchart LR
 
 Fleet composition: **one fleet per company / pilot**, not per backend. Lindle is the primary system; add `mas` / `mcp` on the same roster when needed. Details: [FLEET.md](docs/FLEET.md).
 
+### Flows
+
+Every authenticated call shares the same Identity gate: **AuthN → Principal + proof → assurance → permission → (fleet membership when required)**. Deep dive: [A2A_AUTH_AND_FLOW](docs/A2A_AUTH_AND_FLOW.md) · [PLAN_AUTH_TRUST](docs/PLAN_AUTH_TRUST.md).
+
+```mermaid
+flowchart TB
+  subgraph shared [Shared gate]
+    Bearer[Authorization Bearer] --> AuthN[Identity AuthN]
+    AuthN --> Princ[Principal + AssuranceLevel]
+    Princ --> Perm[Scope permission ∧ min assurance]
+  end
+
+  subgraph surfaces [Hub surfaces]
+    Prov["Admin: /identity/principals*"]
+    Fleet["Fleet CRUD: /fleets*"]
+    Conn["Connect: POST /agents/connect"]
+    A2A["Invoke: POST /a2a"]
+    Runs["Runs: /fleets/{id}/runs*"]
+  end
+
+  Perm --> Prov & Fleet & Conn & A2A & Runs
+  Conn --> Iris[(Redis roster)]
+  Fleet --> Iris
+  Prov --> Iris
+  A2A --> Mem[Fleet co-membership]
+  Mem --> Adapt[Adapters → Lindle / MAS / MCP / peers]
+  Runs --> Temp[Temporal worker]
+  Temp -->|Service key /a2a| A2A
+```
+
+| Flow | Who | What happens |
+|------|-----|----------------|
+| **1. Provision** | Admin | Create/update principal → mint/revoke API key in Redis (`policy:write` + High assurance). [PLAN_IDENTITY_PROVISION](docs/PLAN_IDENTITY_PROVISION.md) |
+| **2. Fleet lifecycle** | Service/Admin | `POST /fleets` → add/remove members (`If-Match`) → roster in Redis. Fail-closed membership. [PLAN_FLEETS](docs/PLAN_FLEETS.md) |
+| **3. Connect** | Service/Admin | `POST /agents/connect` registers a backend URL on a fleet (`agent:register` + High). Runtime adapter; Iris persistence still evolving |
+| **4. A2A invoke** | Operator / Service / peer | `POST /a2a` `message/send` → skill→scope → fleet co-members → one adapter hop. Empty roster denies unless `COOP_DEV_OPEN_FLEETS=1` |
+| **5. Fleet runs** | Operator / Service | Start/signal/read Temporal workflows via `/fleets/{id}/runs*`; worker calls back hub with Service key |
+| **6. Whoami / card** | Any / public | `GET /whoami` (AuthN) · `GET /.well-known/agent.json` (advertise skills) |
+
+**Local demos:** SharedSecret keys are Low assurance. Compose sets `COOP_DEV_ASSURANCE_RELAX=1` so Service/Admin can still hit High-min routes without OIDC/mTLS. Leave both that and `COOP_DEV_OPEN_FLEETS` **off** in prod — [ENV](docs/ENV.md).
+
+Typical pilot path: provision keys → create fleet + members → connect systems → A2A / Temporal runs on that fleet.
+
 ---
 
 ## Opportunities (open)
@@ -148,7 +191,7 @@ Canonical checklists live in the TODO docs (six workstreams, two per person). Th
 
 - [ ] Prod Iris: `COOP_REQUIRE_REDIS=1`; env only seeds empty Redis once  
 - [ ] Persist `/agents/connect` into Iris (`coop:agent:*` + key mint)  
-- [ ] Collapse fleet `role: agent` → systems-only membership gates  
+- [x] Collapse fleet `role: agent` → systems-only; drop demo `agent-a` / `agent-b`  
 - [ ] Mark in-hub `procurement.sequence` demo-only; Temporal = prod waits  
 - [ ] ContractPipeline: live Lindle draft hops; then negotiate + close  
 - [ ] CapabilityJourney workflow #2  
@@ -189,15 +232,128 @@ cargo run -p coop-a2a --bin coop-gateway   # :7090
 
 ```bash
 curl -sS -X POST http://127.0.0.1:7090/agents/connect \
-  -H 'Authorization: Bearer agent-a-demo-key' -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer gateway-service-key' -H 'Content-Type: application/json' \
   -d '{"base_url":"http://127.0.0.1:8080","auth_secret":"…","fleet_id":"procurement"}'
 ```
+
+### Procurement MCP tools / skills
+
+Fleet `procurement` connects MCP backends. Skill name on `/a2a` = MCP tool name (`tools/call`). Connect/smoke runbook: [PLAN_MCP_PROCUREMENT](docs/PLAN_MCP_PROCUREMENT.md). Local: `./scripts/up-procurement-mcp.sh` then `./scripts/run-capability-journey-acme.sh`.
+
+#### `mcp-lindle` — tenant graph (source)
+
+Requires real Lindle tenant (`tenant_id` / `X-Tenant-ID`).
+
+| Skill | What it does |
+|-------|----------------|
+| `list-all-suppliers` | Enumerate suppliers on the tenant graph |
+| `list-all-contracts` | Enumerate contracts for the tenant |
+| `list-all-invoices` | Enumerate invoices for the tenant |
+| `supplier-lookup` | Look up one supplier by id/name |
+| `vendor-risk-analysis` | Risk profile for a vendor/supplier |
+| `top-risk-suppliers` | Ranked high-risk suppliers |
+| `renewal-impact-analysis` | Contracts renewing in a window (`days_ahead`) and impact |
+| `supplier-concentration-analysis` | Spend/volume concentration across suppliers |
+| `obligation-status-check` | Status of contractual obligations |
+| `contract-dependency-lookup` | Dependencies between contracts / related entities |
+
+#### `pipeworx` — Open Contracting (OCDS)
+
+Live public procurement. Auth optional (anonymous OK; Bearer if rate-limited).
+
+| Skill | What it does |
+|-------|----------------|
+| `oc_coverage` | Per-country publisher, release/process counts, freshness — call first |
+| `oc_tender_search` | Free-text search (title/buyer/description) + `query` / `country` / `status` / `category` / `min_value` / `days` / `limit` |
+| `oc_recent` | Newest releases first |
+| `oc_process_history` | Full release history for one OCID (tender → award → contract) |
+
+#### `mcp-enterprise-proc` — Kendrickjr (bridged)
+
+Connect script registers a subset; upstream has more (policy RAG, tender gen, ERP).
+
+| Skill | What it does |
+|-------|----------------|
+| `search_policy` | RAG search over procurement policies / regulations |
+| `assess_supplier_risk` | Supplier risk assessment |
+| `check_budget_availability` | Budget check for an amount / code |
+| `generate_rfq` | Generate an RFQ document |
+| `spend_by_category` | Spend analytics by category |
+
+#### `mcp-zavora-proc` — S2P sandbox (bridged)
+
+In-memory until tools write (37 tools upstream).
+
+| Skill | What it does |
+|-------|----------------|
+| `supplier_list` | List sandbox suppliers |
+| `supplier_get` | Supplier details |
+| `rfq_create` | Create RFQ to multiple suppliers |
+| `spend_analysis` | Spend by supplier/category |
+
+#### `mcp-zavora-supplier` — SRM sandbox (bridged)
+
+34 tools upstream (certs, POs, audits, risk).
+
+| Skill | What it does |
+|-------|----------------|
+| `list_suppliers` | List suppliers |
+| `get_supplier` | Supplier details |
+| `find_item_sources` | Rank supplier offers for an item |
+| `scorecard` | Performance scorecard (delivery, quality, audit → A–D) |
+
+#### Orchestrator
+
+| Skill | Agent | What it does |
+|-------|-------|----------------|
+| `procurement.sequence` | `procurement-orchestrator` | Runs recipe hops (`on` + optional `sequence[]`); each hop → one MCP skill above |
+
+Redis `coop:result:{task_id}` stores `artifact_json` + **`hops_json`** (`id` / `target_agent` / `skill` / `status`).
+
+### Lindle tenant scenarios (multi-MCP)
+
+Pull **from** `mcp-lindle` (tenant SoT), then **push** briefing into sinks: `pipeworx` (OCDS), `mcp-enterprise-proc` (policy/budget/RFQ), `mcp-zavora-proc` / `mcp-zavora-supplier` (sandbox S2P/SRM). Pass `data.tenant_id` (e.g. `acme`). Recipes: [`coop-recipes`](crates/coop-recipes/src/lib.rs).
+
+| `on` | Business question | MCP path |
+|------|-------------------|----------|
+| **`tenant.renewal_watch`** | Renewals → alternatives → RFQ? | Lindle renewals/contracts/obligations → Pipeworx coverage/tenders → enterprise policy/budget/`generate_rfq` → Zavora `rfq_create` |
+| **`tenant.supplier_risk`** | Who is risky + market/SRM view? | Lindle suppliers/risk → enterprise `assess_supplier_risk`/`search_policy` → Zavora SRM `scorecard`/`find_item_sources` → Pipeworx `oc_tender_search` |
+| **`tenant.concentration`** | Single-source + spend elsewhere? | Lindle concentration/risk → Pipeworx coverage/tenders/recent → enterprise `spend_by_category` → Zavora `spend_analysis` + `find_item_sources` |
+| **`tenant.obligation_audit`** | Contracts/invoices vs policy/spend? | Lindle contracts/invoices/obligations/deps → enterprise `search_policy` → Zavora supplier list + spend + SRM list |
+| `capability.journey.basic` | Pilot pull → OCDS only | Lindle ×4 → Pipeworx coverage + tender search |
+
+```bash
+# Example: renewal watch for tenant acme (Lindle → Pipeworx → enterprise → Zavora)
+curl -sS -X POST http://127.0.0.1:7090/a2a \
+  -H 'Authorization: Bearer gateway-service-key' \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":"renewal","method":"message/send","params":{
+    "skill":"procurement.sequence",
+    "target_agent":"procurement-orchestrator",
+    "message":{"role":"user","parts":[{"kind":"data","data":{
+      "on":"tenant.renewal_watch",
+      "data":{"tenant_id":"acme","tenantId":"acme","days_ahead":90,"query":"procurement","limit":5}
+    }}]}
+  }}'
+# Hop → MCP map: docker compose exec -T redis redis-cli HGET coop:result:renewal hops_json
+```
+
+Same shape for the other `tenant.*` events. Connect sinks first: `./scripts/connect-procurement-mcps.sh`.
+
+**Orchestrator guards (P0)** — full truth + backlog + issue links: [PLAN_ORCHESTRATOR_TOOLS](docs/PLAN_ORCHESTRATOR_TOOLS.md) · GitHub [#46](https://github.com/PiotrZak/coop/issues/46)–[#61](https://github.com/PiotrZak/coop/issues/61).
+
+Sequence honesty: hop `status` may be `ok` | `stubbed` | `error` | `awaiting_human` | `skipped` | `partial`; run includes `state` + `quality.summary`. Pass `"allow_stubs": false` to fail stub hops; writes without `allow_writes` stop at `awaiting_human` (Task `input_required`).
+- MCP `isError` → hop `status: error`; run `ok: false` / `partial: true` + `failed_hops`
+- Per-skill arg allowlists (e.g. Pipeworx `days_ahead` → `days`); missing required args fail before call
+- `foreach` fan-out for `vendor-risk-analysis` / `contract-dependency-lookup` (cap 10)
+- Write skills (`generate_rfq`, `rfq_create`, …) need `dry_run: true` or `allow_writes: true`
+- Response includes `quality` summary; `coop_trust.tenant_id` prefers message tenant when principal is `shared`
 
 ### Contract pipeline (dry run)
 
 ```bash
 curl -s -X POST http://127.0.0.1:7090/a2a \
-  -H 'Authorization: Bearer agent-a-demo-key' \
+  -H 'Authorization: Bearer gateway-service-key' \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":"1","method":"message/send","params":{
     "skill":"procurement.sequence",
@@ -215,7 +371,7 @@ Recipes: [`coop-recipes`](crates/coop-recipes/src/lib.rs).
 ### RBAC
 
 [`rbac.rs`](crates/coop-domain/src/rbac.rs) — `resource:verb` scopes; role presets (**Admin ≠ Act**).  
-Demo keys: `agent-a-demo-key` / `agent-b-demo-key` (Operator), `reader-demo-key` (Reader), `gateway-service-key` (Service).
+Demo keys: `operator-demo-key` (Operator), `reader-demo-key` (Reader), `gateway-service-key` (Service), `admin-demo-key` (Admin).
 
 ---
 

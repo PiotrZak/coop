@@ -117,6 +117,7 @@ async fn fleet_edges_grants_results_runs_schema() {
             identity_revision: Some(got.identity_revision),
             fleet_revision: Some(loaded.revision),
             artifact_json: r#"{"ok":true}"#.into(),
+            hops_json: None,
             created_at: 1,
         })
         .await

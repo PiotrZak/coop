@@ -4,6 +4,7 @@
 Intent / session notes. Spine: [ARCHITECTURE.md](./ARCHITECTURE.md).  
 Broader cycle / pain points: [PROCUREMENT_PROCESS.md](./PROCUREMENT_PROCESS.md).  
 Pre-pilot intake (Temporal): [PLAN_PREPILOT.md](./PLAN_PREPILOT.md).  
+Orchestrator / journeys / MCP honesty (single source of truth): [PLAN_ORCHESTRATOR_TOOLS.md](./PLAN_ORCHESTRATOR_TOOLS.md).  
 No RFQ/INS payloads in Coop; Fleet is roster only; contract counterparties stay in Lindle.
 
 ## How it fits Coop
@@ -117,22 +118,23 @@ Enable: default on · disable `COOP_PROCUREMENT_ORCHESTRATOR=0`. See [ORCHESTRAT
 
 ### Fleet domain
 
-See [FLEET.md](./FLEET.md). Roles: **agent** (speaks) vs **system** (orchestrator / backends).  
+See [FLEET.md](./FLEET.md). Systems-only roster; principals AuthN separately.  
 Counterparties A/B exist only on **contracts** (Lindle), not in Fleet.
 
 | | |
 |-|-|
-| Default | `procurement` — agent-a + agent-b + orchestrator/Lindle/MAS (system) |
+| Default | `procurement` — orchestrator · agents-http · mas · mcp-lindle · pipeworx |
 | HTTP | `GET /fleets` · `GET /fleets/{id}` |
-| Config | `COOP_FLEETS_JSON` |
+| Config | `COOP_FLEETS_JSON` ignored — connect / members APIs |
 
 ```mermaid
 flowchart LR
-  a[agent-a] -->|A2A| H[Coop]
-  b[agent-b] -->|A2A| H
-  H --> orch[system orchestrator]
-  H --> L[system agents-http]
-  H --> M[system mas]
+  S[Service / Operator] -->|A2A| H[Coop]
+  H --> orch[procurement-orchestrator]
+  H --> L[agents-http]
+  H --> M[mas]
+  H --> ML[mcp-lindle]
+  H --> PW[pipeworx]
 ```
 
 ---
@@ -153,11 +155,14 @@ Building blocks via `procurement.sequence` + `on: capability.journey` (or Tempor
 
 ```mermaid
 flowchart TB
-  D[1 Discover<br/>MAS clutch / linkedin] --> AN[2 Analyze<br/>MAS finance/data<br/>+ Lindle investigate / correlate / portfolio]
+  P[0 MCP pipe<br/>mcp-lindle pull → pipeworx push] --> D[1 Discover<br/>MAS clutch / linkedin]
+  D --> AN[2 Analyze<br/>MAS finance/data<br/>+ Lindle investigate / correlate / portfolio]
   AN --> DE[3 Decide<br/>MAS vote / group_chat]
   DE --> N[4 Negotiate<br/>MAS negotiate.execute<br/>and/or Lindle lindle.negotiate]
   N --> ACT[5 Act<br/>Lindle contract.* / feedback / investigate]
   ACT --> AU[6 Audit<br/>Coop trust + runs.read]
+  P --> LM[(mcp-lindle)]
+  P --> PW[(pipeworx)]
   D --> M1[(mas)]
   AN --> M1
   AN --> L1[(agents-http)]
@@ -168,19 +173,24 @@ flowchart TB
   AU --> L1
 ```
 
-| Stage | Lindle (`agents-http`) | MAS (`mas`) |
-|-------|------------------------|-------------|
-| 1. Discover | — | `clutch.read` / `linkedin.search` |
-| 2. Analyze | `investigate.execute`, `correlate.execute`, `portfolio.optimize`, `tenant_profile.read` | `finance.read`, `data.read` |
-| 3. Decide | — | `vote`, `group_chat.execute` |
-| 4. Negotiate | `lindle.negotiate` (tenant briefing) | `negotiate.execute` (sim / debate) |
-| 5. Act | `contract.request` / `contract.draft`, `feedback.execute` | — |
-| 6. Audit | `runs.read`, `investigate.read`, `contract.read` | — |
+| Stage | Backends |
+|-------|----------|
+| 0. MCP pipe | **mcp-lindle** pull (tenant graph) → **pipeworx** push (OCDS); prior hop results forwarded as `prior_hops` |
+| 1. Discover | MAS `clutch.read` / `linkedin.search` |
+| 2. Analyze | agents-http investigate/correlate/portfolio · MAS finance/data |
+| 3. Decide | MAS `vote` / `group_chat.execute` |
+| 4. Negotiate | agents-http `lindle.negotiate` · MAS `negotiate.execute` |
+| 5. Act | agents-http `contract.*` / `feedback.execute` |
+| 6. Audit | agents-http `runs.read` / … |
 
 **Hop table** (also in [`journey.rs`](../crates/coop-recipes/src/lib.rs)):
 
 | Hop id | `target_agent` | Skill |
 |--------|----------------|-------|
+| `0.pull.suppliers` | `mcp-lindle` | `list-all-suppliers` |
+| `0.pull.renewals` | `mcp-lindle` | `renewal-impact-analysis` |
+| `0.pull.concentration` | `mcp-lindle` | `supplier-concentration-analysis` |
+| `0.push.ocds` | `pipeworx` | `oc_tender_search` |
 | `1.discover` | `mas` | `clutch.read` |
 | `2.analyze.investigate` | `agents-http` | `investigate.execute` |
 | `2.analyze.correlate` | `agents-http` | `correlate.execute` |
@@ -192,8 +202,10 @@ flowchart TB
 | `6.audit.runs` | `agents-http` | `runs.read` |
 
 ```json
-{ "on": "capability.journey", "dry_run": true, "data": {} }
+{ "on": "capability.journey", "dry_run": true, "data": { "tenant_id": "acme" } }
 ```
+
+Connect MCP systems on the same fleet first (`id=mcp-lindle` · `id=pipeworx`). Stdio sinks (Kendrickjr / Zavora) need an HTTP bridge before connect — not a third Temporal workflow.
 
 ---
 
@@ -280,7 +292,7 @@ Temporal = *when*; LangGraph = *how*; Coop = auth + route. Neither ships inside 
 
 | # | Task | Done when |
 |---|------|-----------|
-| 1.1 | Demo principals `agent-a` / `agent-b` with distinct `tenant_id` | Two API keys; scopes allow contract + negotiate |
+| 1.1 | Demo principal `operator` with distinct `tenant_id` | Two API keys; scopes allow contract + negotiate |
 | 1.2 | Scope matrix: A may `contract.request`; B may `contract.draft`; both may MAS negotiate/vote | Unauthorized side gets 403 |
 | 1.3 | Pilot orchestrator principal (Service/Operator) for capability journey | Can call both adapters |
 

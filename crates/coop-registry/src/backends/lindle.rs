@@ -66,11 +66,25 @@ pub fn agents_http_config(
 }
 
 /// Build an MCP adapter config for `POST /agents/connect`.
+///
+/// Use [`AuthStyle::Bearer`] for hosted gateways (e.g. Pipeworx); [`AuthStyle::McpSecret`]
+/// when the upstream also expects `X-MCP-Secret` (Lindle-style).
 pub fn mcp_config(
     id: impl Into<String>,
     base_url: impl Into<String>,
     auth_secret: impl Into<String>,
     skills: Vec<String>,
+) -> AgentBackendConfig {
+    mcp_config_with_auth(id, base_url, auth_secret, skills, AuthStyle::McpSecret)
+}
+
+/// MCP config with explicit upstream auth style.
+pub fn mcp_config_with_auth(
+    id: impl Into<String>,
+    base_url: impl Into<String>,
+    auth_secret: impl Into<String>,
+    skills: Vec<String>,
+    auth_style: AuthStyle,
 ) -> AgentBackendConfig {
     let base_url = base_url.into().trim_end_matches('/').to_string();
     AgentBackendConfig {
@@ -78,7 +92,7 @@ pub fn mcp_config(
         kind: AgentBackendKind::Mcp,
         base_url,
         auth_secret: auth_secret.into(),
-        auth_style: AuthStyle::McpSecret,
+        auth_style,
         health_path: "/mcp/".into(),
         default_tenant_id: "demo-tenant".into(),
         skills: if skills.is_empty() {

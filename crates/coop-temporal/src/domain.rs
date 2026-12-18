@@ -389,12 +389,12 @@ mod tests {
     fn fleet_membership() {
         let body = json!({
             "agents":[
-                {"id":"agent-a","role":"agent"},
+                {"id":"operator","role":"system"},
                 {"id":"lindle","role":"system"}
             ]
         });
         let f = Fleet::from_json("ProcureIQ", &body).unwrap();
-        assert!(f.allows_member("agent-a"));
+        assert!(f.allows_member("operator"));
         assert!(!f.allows_member("nobody"));
         assert!(f.systems.iter().any(|s| s == "lindle"));
     }

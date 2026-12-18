@@ -24,6 +24,10 @@ impl HttpBackendBase {
     }
 
     pub fn authed(&self, req: RequestBuilder) -> RequestBuilder {
+        // Anonymous MCP (empty secret) — no auth headers (e.g. Pipeworx rate-limited public).
+        if self.cfg.auth_secret.is_empty() {
+            return req;
+        }
         let req = req.header("Authorization", format!("Bearer {}", self.cfg.auth_secret));
         match self.cfg.auth_style {
             AuthStyle::Bearer => req,

@@ -7,7 +7,7 @@
 Gateway boots with **empty** backends (optional in-hub sequencer only). Register Lindle then MAS via Identity-gated `POST /agents/connect`.
 
 **Connect AuthZ:** skill `agent.register` → scope `agent:register` (Service/Admin permission).  
-Use `gateway-service-key` (Service, scoped to `procurement`) or Admin — **not** Operator (`agent-a-demo-key`).  
+Use `gateway-service-key` (Service, scoped to `procurement`) or Admin — **not** Operator (`operator-demo-key`).  
 Assurance is proof-only (SharedSecret→Low); step-up to High for admin ops is P2 ([PLAN_AUTH_TRUST](./PLAN_AUTH_TRUST.md)).
 
 ```bash
@@ -23,16 +23,23 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Content-Type: application/json" \
   -d '{"kind":"mas","base_url":"https://mas.example","auth_secret":"…","fleet_id":"procurement"}'
 
-# MCP (optional)
+# 3) Lindle MCP — tenant graph (source for capability.journey 0.pull.*)
 curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
-  -d '{"kind":"mcp","base_url":"https://mcp.example/mcp","auth_secret":"…","fleet_id":"procurement","for_agent":"agents-http"}'
+  -d '{"kind":"mcp","id":"mcp-lindle","base_url":"'"$LINDLE_API"'/mcp","auth_secret":"'"$MCP_SERVER_SECRET"'","fleet_id":"procurement","skills":["list-all-suppliers","renewal-impact-analysis","top-risk-suppliers"]}'
+
+# 4) Pipeworx Open Contracting — OCDS sink (0.push.ocds); anonymous OK
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer gateway-service-key" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"mcp","id":"pipeworx","base_url":"https://gateway.pipeworx.io/open-contracting/mcp","auth_secret":"","fleet_id":"procurement","skills":["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]}'
 ```
 
-Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.
+Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.  
+MCP `auth_secret` may be empty (anonymous hosts). MCP `skills` are required and persisted to Redis.
 
-Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — permission gates skills; co-membership gates fleet.
+Auth for `/a2a` hops: `Authorization: Bearer gateway-service-key` (Service, fleet-scoped) or `operator-demo-key` (Operator — needs fleet membership or open fleets). Permission gates skills; co-membership / fleet scope gates fleet.
 
 ---
 
@@ -49,6 +56,8 @@ Auth for `/a2a` hops: `Authorization: Bearer agent-a-demo-key` (Operator) — pe
 | `COOP_DEV_OPEN_FLEETS` | off | `1` local only — allow A2A when no fleets loaded (otherwise fail closed) |
 | `COOP_ALLOW_IMPLICIT_FLEET_CREATE` | on | `0` require `POST /fleets` before connect-join; default allows deprecated create-on-connect |
 | `COOP_ALLOW_DIRECT_TEMPORAL` | off | `1` break-glass only — allow `coop-temporal-start` / `coop-temporal-signal` CLIs (otherwise use Hub) |
+| `PIPEWORX_API_KEY` | unset | Optional Bearer for Open Contracting MCP (`anonymous` if unset) — [PLAN_MCP_PROCUREMENT](./PLAN_MCP_PROCUREMENT.md) |
+| `MCP_ENTERPRISE_PROC_URL` / `MCP_ZAVORA_PROC_URL` / `MCP_ZAVORA_SUPPLIER_URL` | unset | Streamable-HTTP bridge bases for `scripts/connect-procurement-mcps.sh` |
 
 Empty Redis seeds **demo Identity principals only** — never agents/fleets from env.
 

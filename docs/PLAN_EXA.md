@@ -56,7 +56,7 @@ Reuse [`McpClient`](../crates/coop-a2a/src/adapters/mcp/mod.rs): skill name = MC
 
 ```bash
 curl -s -X POST http://127.0.0.1:7090/a2a \
-  -H 'Authorization: Bearer agent-a-demo-key' \
+  -H 'Authorization: Bearer gateway-service-key' \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":"1","method":"message/send","params":{
     "skill":"web_search_exa",

@@ -6,7 +6,8 @@ use crate::card::McpBinding;
 use crate::registry_http::build_backend;
 use coop_domain::Fleet;
 use coop_registry::{
-    agents_http_config, mas_config, mcp_config, peer_config, AgentBackendConfig, AgentBackendKind,
+    agents_http_config, mas_config, mcp_config_with_auth, peer_config, AgentBackendConfig,
+    AgentBackendKind, AuthStyle,
 };
 use serde::Deserialize;
 use std::sync::Arc;
@@ -25,6 +26,12 @@ pub struct ConnectRequest {
     /// MCP only — advertise as supporting this agent on the Agent Card.
     #[serde(default)]
     pub for_agent: Option<String>,
+    /// MCP only — `bearer` (hosted Pipeworx) or `mcp_secret` (default, Lindle-style).
+    #[serde(default)]
+    pub auth_style: Option<String>,
+    /// Override adapter default tenant (Lindle path `{tenantId}` fallback).
+    #[serde(default)]
+    pub default_tenant_id: Option<String>,
 }
 
 pub struct Connected {
@@ -50,20 +57,22 @@ impl ConnectRequest {
             return Err("base_url required".into());
         }
         let secret = self.auth_secret.trim();
-        if secret.is_empty() {
-            return Err("auth_secret required".into());
-        }
         let kind = self
             .kind
             .as_deref()
             .unwrap_or("agents_http")
             .trim()
             .to_ascii_lowercase();
+        // MCP may be anonymous (e.g. Pipeworx OCDS); other kinds need a secret.
+        if secret.is_empty() && kind != "mcp" {
+            return Err("auth_secret required".into());
+        }
         let id = opt(self.id);
         let skills = self.skills.unwrap_or_default();
         let fleet_id = opt(self.fleet_id);
         let for_agent = opt(self.for_agent);
-        let cfg = match kind.as_str() {
+        let default_tenant_id = opt(self.default_tenant_id);
+        let mut cfg = match kind.as_str() {
             "agents_http" | "agents-http" => {
                 agents_http_config(id.unwrap_or_else(|| "agents-http".into()), base_url, secret)
             }
@@ -74,14 +83,40 @@ impl ConnectRequest {
                 secret,
                 skills,
             ),
-            "mcp" => mcp_config(id.unwrap_or_else(|| "mcp".into()), base_url, secret, skills),
+            "mcp" => {
+                let id = id.unwrap_or_else(|| "mcp".into());
+                if skills.is_empty() {
+                    return Err(
+                        "skills required for mcp connect (persisted to Redis; no hardcoded catalog)"
+                            .into(),
+                    );
+                }
+                let style = parse_mcp_auth_style(self.auth_style.as_deref())?;
+                mcp_config_with_auth(id, base_url, secret, skills, style)
+            }
             other => {
                 return Err(format!(
                     "unsupported kind `{other}` (use agents_http, mas, a2a_peer, or mcp)"
                 ))
             }
         };
+        if let Some(tenant) = default_tenant_id {
+            cfg.default_tenant_id = tenant;
+        }
         Ok((cfg, fleet_id, for_agent))
+    }
+}
+
+fn parse_mcp_auth_style(raw: Option<&str>) -> Result<AuthStyle, String> {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(AuthStyle::McpSecret),
+        Some(s) if s.eq_ignore_ascii_case("bearer") => Ok(AuthStyle::Bearer),
+        Some(s) if s.eq_ignore_ascii_case("mcp_secret") || s.eq_ignore_ascii_case("mcp-secret") => {
+            Ok(AuthStyle::McpSecret)
+        }
+        Some(other) => Err(format!(
+            "unsupported auth_style `{other}` (use bearer or mcp_secret)"
+        )),
     }
 }
 

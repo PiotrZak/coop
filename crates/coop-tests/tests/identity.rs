@@ -15,10 +15,10 @@ fn bearer(key: &str) -> HeaderMap {
 #[tokio::test]
 async fn operator_ok_reader_denied_admin_not_act() {
     let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
-    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), Scope::TaskExecute)
+    auth.authenticate_and_authorize(&bearer("operator-demo-key"), Scope::TaskExecute)
         .await
         .unwrap();
-    auth.authenticate_and_authorize(&bearer("agent-a-demo-key"), Scope::TaskRead)
+    auth.authenticate_and_authorize(&bearer("operator-demo-key"), Scope::TaskRead)
         .await
         .unwrap();
 
@@ -89,7 +89,7 @@ fn assurance_independent_of_roles() {
 #[test]
 fn whoami_introspection_payload() {
     let dir = ApiKeyDirectory::demo();
-    let p = dir.authenticate(&bearer("agent-a-demo-key")).unwrap();
+    let p = dir.authenticate(&bearer("operator-demo-key")).unwrap();
     let proof = IdentityProof::SharedSecret;
     let assurance = p.assurance(proof);
     let body = serde_json::json!({
@@ -101,8 +101,8 @@ fn whoami_introspection_payload() {
         "trust": assurance.as_str(),
         "proof": proof,
     });
-    assert_eq!(body["agent_id"], "agent-a");
-    assert_eq!(body["tenant_id"], "tenant-a");
+    assert_eq!(body["agent_id"], "operator");
+    assert_eq!(body["tenant_id"], "shared");
     assert_eq!(body["roles"], serde_json::json!(["operator"]));
     assert_eq!(body["assurance"], "low");
     assert_eq!(body["trust"], "low");
@@ -157,10 +157,10 @@ fn permissions_stable_across_proof() {
 #[tokio::test]
 async fn revoked_credential_rejected() {
     let mut dir = ApiKeyDirectory::demo();
-    dir.revoke_key("agent-a-demo-key");
+    dir.revoke_key("operator-demo-key");
     let auth = IdentityAuth::new(dir, None, None);
     let err = auth
-        .authenticate(&bearer("agent-a-demo-key"))
+        .authenticate(&bearer("operator-demo-key"))
         .await
         .unwrap_err()
         .to_string();
@@ -170,10 +170,10 @@ async fn revoked_credential_rejected() {
 #[tokio::test]
 async fn disabled_principal_rejected() {
     let mut dir = ApiKeyDirectory::demo();
-    dir.disable_principal("agent-a");
+    dir.disable_principal("operator");
     let auth = IdentityAuth::new(dir, None, None);
     let err = auth
-        .authenticate(&bearer("agent-a-demo-key"))
+        .authenticate(&bearer("operator-demo-key"))
         .await
         .unwrap_err()
         .to_string();
@@ -183,7 +183,7 @@ async fn disabled_principal_rejected() {
 #[tokio::test]
 async fn forged_mtls_headers_rejected_when_mtls_disabled() {
     let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
-    let mut h = bearer("agent-a-demo-key");
+    let mut h = bearer("operator-demo-key");
     h.insert("x-ssl-client-verify", HeaderValue::from_static("SUCCESS"));
     h.insert(
         "x-ssl-client-s-dn",
@@ -198,10 +198,10 @@ async fn body_agent_id_not_used_for_authn() {
     // AuthN identity comes from the credential directory, never from a body field.
     let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
     let (p, _) = auth
-        .authenticate(&bearer("agent-a-demo-key"))
+        .authenticate(&bearer("operator-demo-key"))
         .await
         .unwrap();
-    assert_eq!(p.agent_id, "agent-a");
+    assert_eq!(p.agent_id, "operator");
     assert_ne!(p.agent_id, "forged-from-body");
 }
 
@@ -213,7 +213,7 @@ async fn conflicting_mtls_and_api_key_rejected() {
     h.insert("x-ssl-client-verify", HeaderValue::from_static("SUCCESS"));
     h.insert(
         "x-ssl-client-s-dn",
-        HeaderValue::from_static("CN=agent-a.agents.local"), // agent-a
+        HeaderValue::from_static("CN=operator.agents.local"), // operator
     );
     let err = auth.authenticate(&h).await.unwrap_err().to_string();
     assert!(err.contains("conflicting"), "err={err}");
@@ -235,9 +235,9 @@ async fn jwt_maps_via_directory_not_token_roles() {
     }
 
     let jwt = JwtAuth::hs256("https://issuer.test", "coop-gateway", b"secret");
-    // Token claims Admin — directory says Operator for agent-a.
+    // Token claims Admin — directory says Operator for operator.
     let claims = Claims {
-        sub: "agent-a".into(),
+        sub: "operator".into(),
         iss: "https://issuer.test".into(),
         aud: "coop-gateway".into(),
         exp: usize::MAX / 2,
@@ -256,7 +256,7 @@ async fn jwt_maps_via_directory_not_token_roles() {
         HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
     );
     let (p, proof) = auth.authenticate(&h).await.unwrap();
-    assert_eq!(p.agent_id, "agent-a");
+    assert_eq!(p.agent_id, "operator");
     assert!(p.roles.iter().any(|r| matches!(r, Role::Operator)));
     assert!(!p.roles.iter().any(|r| matches!(r, Role::Admin)));
     assert!(matches!(
@@ -310,7 +310,7 @@ async fn conflicting_jwt_and_api_key_rejected() {
 
     let jwt = JwtAuth::hs256("https://issuer.test", "coop-gateway", b"secret");
     let claims = Claims {
-        sub: "agent-a".into(),
+        sub: "operator".into(),
         iss: "https://issuer.test".into(),
         aud: "coop-gateway".into(),
         exp: usize::MAX / 2,
@@ -344,7 +344,7 @@ async fn operator_and_service_denied_identity_provision() {
     std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
     let auth = IdentityAuth::new(ApiKeyDirectory::demo(), None, None);
     let (_, _, op) = auth
-        .authorize_decision(&bearer("agent-a-demo-key"), Scope::PolicyWrite)
+        .authorize_decision(&bearer("operator-demo-key"), Scope::PolicyWrite)
         .await
         .unwrap();
     assert!(!op.allowed, "operator must not policy:write");

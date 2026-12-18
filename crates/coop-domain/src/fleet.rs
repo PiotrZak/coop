@@ -297,18 +297,19 @@ mod tests {
             status: FleetStatus::Active,
             revision: 1,
             agents: vec![
-                FleetAgent::agent("agent-a", "tenant-a"),
-                FleetAgent::agent("agent-b", "tenant-b"),
                 FleetAgent::system("procurement-orchestrator"),
                 FleetAgent::system("agents-http"),
+                FleetAgent::system("mcp-lindle"),
+                FleetAgent::system("pipeworx"),
             ],
         };
         assert_eq!(f.members().count(), 4);
         assert_eq!(f.speakers().count(), 4);
         assert_eq!(f.systems().count(), 4);
-        assert_eq!(f.get("agent-a").unwrap().role, FleetRole::System);
-        assert!(f.contains("agent-a"));
+        assert_eq!(f.get("agents-http").unwrap().role, FleetRole::System);
+        assert!(f.contains("mcp-lindle"));
         assert!(!f.contains("nobody"));
+        assert!(!f.contains("agent-a"));
     }
 
     #[test]

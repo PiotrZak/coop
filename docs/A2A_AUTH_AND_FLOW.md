@@ -16,4 +16,4 @@ agent --A2A message/send--> coop-gateway
                               +--> adapters (AgentsHttp / MAS / MCP / peers / sequencer)
 ```
 
-Demo: `coop-demo` with `agent-a-demo-key`, skill `task.execute` (or `procurement.sequence` with a hop list).
+Demo: `coop-demo` with `gateway-service-key`, skill `task.execute` (or `procurement.sequence` with a hop list).

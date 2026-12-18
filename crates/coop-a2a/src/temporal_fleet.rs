@@ -94,7 +94,7 @@ pub struct FleetSignalBody {
 }
 
 fn default_actor() -> String {
-    "agent-a".into()
+    "operator".into()
 }
 fn default_approve() -> String {
     "approve".into()

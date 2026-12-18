@@ -21,23 +21,25 @@ Registered as `target_agent=procurement-orchestrator`. **One skill:** `procureme
 
 | Field | Role |
 |-------|------|
-| `on` | `capability.journey` · `contract.pipeline.draft` · `contract.pipeline.negotiate` · `contract.pipeline.close` |
+| `on` | `capability.journey` · `capability.journey.basic` · `contract.pipeline.draft` · `contract.pipeline.negotiate` · `contract.pipeline.close` |
 | `sequence[]` | Inject hops after a stage, or full custom if `on` omitted |
 | `dry_run` | Plan only |
 | `data` / `steps.{id\|skill}` | Shared or per-hop payload |
 
 ```text
-capability.journey              → Discover → Analyze → Decide → Negotiate → Act → Audit
+capability.journey.basic        → mcp-lindle graph pull → Pipeworx OCDS
+capability.journey              → MCP pull (mcp-lindle) → push (pipeworx)
+                                → Discover → Analyze → Decide → Negotiate → Act → Audit
 contract.pipeline.draft         → request → draft → dpa → «review_drafts»
         └─ next ──────────────► contract.pipeline.negotiate → … → «approve_terms»
         └─ next ──────────────► contract.pipeline.close → votes → «legal» → «signature»
 ```
 
-Hop tables match the TODO doc (including `clutch.read` on discover). Human gate → response `next`; continue with that `on`.
+Hop tables match the TODO doc. Prior hop results are forwarded as `prior_hops` on later hops (`forward_prior: false` to disable). Human gate → response `next`; continue with that `on`.
 
 ```bash
 curl -s -X POST http://127.0.0.1:7090/a2a \
-  -H 'Authorization: Bearer agent-a-demo-key' \
+  -H 'Authorization: Bearer gateway-service-key' \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":"1","method":"message/send","params":{
     "skill":"procurement.sequence",
@@ -78,7 +80,7 @@ Path `{params}` come from message data (`tenantId` falls back to adapter default
 
 ```bash
 curl -s -X POST http://127.0.0.1:7090/a2a \
-  -H 'Authorization: Bearer agent-a-demo-key' \
+  -H 'Authorization: Bearer gateway-service-key' \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":"1","method":"message/send","params":{
     "skill":"vote","target_agent":"mas",

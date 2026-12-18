@@ -306,7 +306,7 @@ mod tests {
         let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
         let registry = AgentRegistry::default();
         let mut cfg = mcp_config(
-            "mcp-open-contracting",
+            "pipeworx",
             format!("http://{addr}"),
             "anonymous",
             vec!["oc_coverage".into()],
@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(report["dependencies"]["connectors"]["connected"], 1);
         assert_eq!(
             report["dependencies"]["connectors"]["items"][0]["id"],
-            "mcp-open-contracting"
+            "pipeworx"
         );
         assert_eq!(
             report["dependencies"]["connectors"]["items"][0]["kind"],

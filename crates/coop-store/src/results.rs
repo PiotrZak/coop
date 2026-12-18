@@ -20,6 +20,8 @@ pub struct StoredResult {
     pub identity_revision: Option<u64>,
     pub fleet_revision: Option<u64>,
     pub artifact_json: String,
+    /// Compact hop table for `procurement.sequence` (id / target_agent / skill / status).
+    pub hops_json: Option<String>,
     pub created_at: u64,
 }
 
@@ -51,6 +53,9 @@ impl ResultStore {
             .hset(&key, "status", &result.status)
             .hset(&key, "artifact_json", &result.artifact_json)
             .hset(&key, "created_at", result.created_at.to_string());
+        if let Some(v) = &result.hops_json {
+            pipe.hset(&key, "hops_json", v);
+        }
         if let Some(v) = &result.fleet_id {
             pipe.hset(&key, "fleet_id", v);
         }
@@ -121,6 +126,7 @@ impl ResultStore {
                 .get("artifact_json")
                 .cloned()
                 .unwrap_or_else(|| "{}".into()),
+            hops_json: map.get("hops_json").cloned(),
             created_at: map
                 .get("created_at")
                 .and_then(|t| t.parse().ok())

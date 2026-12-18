@@ -27,21 +27,10 @@ impl ApiKeyDirectory {
     pub fn demo_entries() -> Vec<(String, Principal)> {
         vec![
             (
-                "agent-a-demo-key".into(),
+                "operator-demo-key".into(),
                 Principal {
-                    agent_id: "agent-a".into(),
-                    tenant_id: "tenant-a".into(),
-                    roles: vec![Role::Operator],
-                    fleet_ids: vec![],
-                    status: Default::default(),
-                    identity_revision: 0,
-                },
-            ),
-            (
-                "agent-b-demo-key".into(),
-                Principal {
-                    agent_id: "agent-b".into(),
-                    tenant_id: "tenant-b".into(),
+                    agent_id: "operator".into(),
+                    tenant_id: "shared".into(),
                     roles: vec![Role::Operator],
                     fleet_ids: vec![],
                     status: Default::default(),

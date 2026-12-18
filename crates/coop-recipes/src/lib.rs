@@ -10,6 +10,11 @@
 //!
 //! ```text
 //! on capability.journey          → full capability hop table
+//! on capability.journey.basic    → acme profile + Pipeworx OCDS (no MAS)
+//! on tenant.renewal_watch        → Lindle renewals → OCDS + policy RFQ + Zavora RFQ
+//! on tenant.supplier_risk        → Lindle risk → enterprise + SRM scorecard + OCDS
+//! on tenant.concentration        → Lindle concentration → OCDS + spend sinks
+//! on tenant.obligation_audit     → Lindle audit → policy + Zavora spend check
 //! on contract.pipeline.draft     → request → draft → dpa → «review_drafts»
 //! on contract.pipeline.negotiate → negotiate → «approve_terms»
 //! on contract.pipeline.close     → votes → «legal» → «signature»
@@ -17,14 +22,39 @@
 //!
 //! `{ "on": "contract.pipeline.draft", "data": {…} }`
 //! inject: `{ "on": "…", "sequence": [ … ] }`
+//! Tenant scenarios need `data.tenant_id` (Lindle) on every hop.
 
 use anyhow::{bail, Result};
 use serde_json::Value;
+
+pub mod mcp_payload;
+pub mod sequence_outcome;
+pub mod skill_meta;
+
+pub use mcp_payload::{
+    classify_payload, extract_data_items, hop_is_error, item_arg_value, mcp_tool_payload,
+    tenant_from_data, FOREACH_CAP,
+};
+pub use sequence_outcome::{
+    derive_run_state, hops_summary_json, quality_report, summarize_hops, HopQuality, HopStatus,
+    RunState,
+};
+pub use skill_meta::{build_tool_args, is_write_skill};
 
 /// Domain events that open a documented journey stage.
 pub mod events {
     /// Capability journey (first signals / pilot hops).
     pub const CAPABILITY_JOURNEY: &str = "capability.journey";
+    /// Minimal live path: Lindle tenant profile → Pipeworx OCDS (tenant `acme` demos).
+    pub const CAPABILITY_JOURNEY_BASIC: &str = "capability.journey.basic";
+    /// Renewals → market alternatives → policy RFQ / budget → sandbox RFQ.
+    pub const TENANT_RENEWAL_WATCH: &str = "tenant.renewal_watch";
+    /// Tenant risk → enterprise risk/policy → SRM scorecard → OCDS tenders.
+    pub const TENANT_SUPPLIER_RISK: &str = "tenant.supplier_risk";
+    /// Concentration → OCDS coverage/search → enterprise + Zavora spend.
+    pub const TENANT_CONCENTRATION: &str = "tenant.concentration";
+    /// Contract/invoice/obligation audit → policy search → Zavora spend.
+    pub const TENANT_OBLIGATION_AUDIT: &str = "tenant.obligation_audit";
     /// Contract pipeline — MSA/DPA drafts + human review.
     pub const CONTRACT_PIPELINE_DRAFT: &str = "contract.pipeline.draft";
     /// Contract pipeline — negotiate after drafts approved.
@@ -35,11 +65,29 @@ pub mod events {
     pub fn all() -> &'static [&'static str] {
         &[
             CAPABILITY_JOURNEY,
+            CAPABILITY_JOURNEY_BASIC,
+            TENANT_RENEWAL_WATCH,
+            TENANT_SUPPLIER_RISK,
+            TENANT_CONCENTRATION,
+            TENANT_OBLIGATION_AUDIT,
             CONTRACT_PIPELINE_DRAFT,
             CONTRACT_PIPELINE_NEGOTIATE,
             CONTRACT_PIPELINE_CLOSE,
         ]
     }
+}
+
+/// Fan-out: run once per item from a prior hop's `data[]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeachSpec {
+    /// Prior hop id (e.g. `1.contracts`).
+    pub prior_hop: String,
+    /// Arg name to set on each call (e.g. `contract_id`, `vendor_name`).
+    pub item_arg: String,
+    /// Field on each item (default: `id`, or same as `item_arg` semantics via [`item_arg_value`]).
+    pub item_field: String,
+    /// Max items (capped by [`FOREACH_CAP`]).
+    pub max: usize,
 }
 
 /// Opaque command dispatched to a sibling adapter (or human gate).
@@ -49,6 +97,10 @@ pub struct SequenceHop {
     pub target_agent: String,
     pub skill: String,
     pub human_gate: bool,
+    /// When set, expand into up to `max` child calls.
+    pub foreach: Option<ForeachSpec>,
+    /// Registry write tag (also inferred via [`is_write_skill`]).
+    pub write: bool,
 }
 
 impl SequenceHop {
@@ -58,6 +110,31 @@ impl SequenceHop {
             target_agent: target_agent.into(),
             skill: skill.into(),
             human_gate: false,
+            foreach: None,
+            write: is_write_skill(skill),
+        }
+    }
+
+    fn foreach(
+        id: &str,
+        target_agent: &str,
+        skill: &str,
+        prior_hop: &str,
+        item_arg: &str,
+        item_field: &str,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            target_agent: target_agent.into(),
+            skill: skill.into(),
+            human_gate: false,
+            foreach: Some(ForeachSpec {
+                prior_hop: prior_hop.into(),
+                item_arg: item_arg.into(),
+                item_field: item_field.into(),
+                max: FOREACH_CAP,
+            }),
+            write: is_write_skill(skill),
         }
     }
 
@@ -67,6 +144,8 @@ impl SequenceHop {
             target_agent: "human".into(),
             skill: skill.into(),
             human_gate: true,
+            foreach: None,
+            write: false,
         }
     }
 }
@@ -75,6 +154,11 @@ impl SequenceHop {
 pub fn stage_for(event: &str) -> Option<Vec<SequenceHop>> {
     match normalize(event).as_str() {
         e if e == events::CAPABILITY_JOURNEY => Some(capability_journey()),
+        e if e == events::CAPABILITY_JOURNEY_BASIC => Some(capability_journey_basic()),
+        e if e == events::TENANT_RENEWAL_WATCH => Some(tenant_renewal_watch()),
+        e if e == events::TENANT_SUPPLIER_RISK => Some(tenant_supplier_risk()),
+        e if e == events::TENANT_CONCENTRATION => Some(tenant_concentration()),
+        e if e == events::TENANT_OBLIGATION_AUDIT => Some(tenant_obligation_audit()),
         e if e == events::CONTRACT_PIPELINE_DRAFT => Some(contract_pipeline_draft()),
         e if e == events::CONTRACT_PIPELINE_NEGOTIATE => Some(contract_pipeline_negotiate()),
         e if e == events::CONTRACT_PIPELINE_CLOSE => Some(contract_pipeline_close()),
@@ -101,9 +185,13 @@ fn normalize(s: &str) -> String {
 
 // --- Capability journey (TODO hop table) ------------------------------------
 
-/// Exact hop table from TODO_PROCUREMENT “How Coop talks to each agent”.
+/// Capability journey: Lindle MCP pull → Pipeworx push, then MAS/Orleans hops.
+///
+/// MCP agents must be connected on fleet `procurement` (`mcp-lindle`, `pipeworx`).
+/// Sequencer forwards prior hop results into later `data.prior_hops` (see coop-a2a).
 fn capability_journey() -> Vec<SequenceHop> {
-    vec![
+    let mut hops = mcp_pull_push();
+    hops.extend([
         SequenceHop::cmd("1.discover", "mas", "clutch.read"),
         SequenceHop::cmd(
             "2.analyze.investigate",
@@ -117,6 +205,138 @@ fn capability_journey() -> Vec<SequenceHop> {
         SequenceHop::cmd("4.negotiate.lindle", "agents-http", "lindle.negotiate"),
         SequenceHop::cmd("5.act.contract_request", "agents-http", "contract.request"),
         SequenceHop::cmd("6.audit.runs", "agents-http", "runs.read"),
+    ]);
+    hops
+}
+
+/// Shared Lindle pull fragment (suppliers / renewals / concentration).
+pub fn mcp_lindle_pull_core() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("0.pull.suppliers", "mcp-lindle", "list-all-suppliers"),
+        SequenceHop::cmd("0.pull.renewals", "mcp-lindle", "renewal-impact-analysis"),
+        SequenceHop::cmd(
+            "0.pull.concentration",
+            "mcp-lindle",
+            "supplier-concentration-analysis",
+        ),
+    ]
+}
+
+/// Tenant graph pull (Lindle MCP) then OCDS push (Pipeworx).
+pub fn mcp_pull_push() -> Vec<SequenceHop> {
+    let mut hops = mcp_lindle_pull_core();
+    hops.push(SequenceHop::cmd(
+        "0.push.ocds",
+        "pipeworx",
+        "oc_tender_search",
+    ));
+    hops
+}
+
+/// Basic live demo for tenant `acme`: mcp-lindle graph pull → Pipeworx OCDS.
+/// Needs `mcp-lindle` + `pipeworx` on fleet `procurement` (no MAS).
+pub fn capability_journey_basic() -> Vec<SequenceHop> {
+    let mut hops = mcp_lindle_pull_core();
+    hops.push(SequenceHop::cmd(
+        "0.pull.risk",
+        "mcp-lindle",
+        "top-risk-suppliers",
+    ));
+    hops.push(SequenceHop::cmd(
+        "0.push.coverage",
+        "pipeworx",
+        "oc_coverage",
+    ));
+    hops.push(SequenceHop::cmd(
+        "0.push.ocds",
+        "pipeworx",
+        "oc_tender_search",
+    ));
+    hops
+}
+
+// --- Lindle tenant scenarios: pull mcp-lindle → push sinks --------------------
+// Needs connected: mcp-lindle, pipeworx, mcp-enterprise-proc, mcp-zavora-proc,
+// mcp-zavora-supplier (see scripts/connect-procurement-mcps.sh).
+
+/// Renewals on Lindle → OCDS alternatives → enterprise RFQ/budget → Zavora RFQ sandbox.
+/// Write hops (`generate_rfq`, `rfq_create`) require `dry_run` or `allow_writes: true`.
+pub fn tenant_renewal_watch() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("1.renewals", "mcp-lindle", "renewal-impact-analysis"),
+        SequenceHop::cmd("2.contracts", "mcp-lindle", "list-all-contracts"),
+        SequenceHop::cmd("3.obligations", "mcp-lindle", "obligation-status-check"),
+        SequenceHop::cmd("4.coverage", "pipeworx", "oc_coverage"),
+        SequenceHop::cmd("5.tenders", "pipeworx", "oc_tender_search"),
+        SequenceHop::cmd("6.policy", "mcp-enterprise-proc", "search_policy"),
+        SequenceHop::cmd(
+            "7.budget",
+            "mcp-enterprise-proc",
+            "check_budget_availability",
+        ),
+        SequenceHop::cmd("8.rfq_doc", "mcp-enterprise-proc", "generate_rfq"),
+        SequenceHop::cmd("9.rfq_sandbox", "mcp-zavora-proc", "rfq_create"),
+    ]
+}
+
+/// Risky suppliers on Lindle → fan-out vendor risk → enterprise/SRM → OCDS.
+pub fn tenant_supplier_risk() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("1.suppliers", "mcp-lindle", "list-all-suppliers"),
+        SequenceHop::cmd("2.top_risk", "mcp-lindle", "top-risk-suppliers"),
+        SequenceHop::foreach(
+            "3.vendor_risk",
+            "mcp-lindle",
+            "vendor-risk-analysis",
+            "2.top_risk",
+            "vendor_name",
+            "supplier_name",
+        ),
+        SequenceHop::cmd("4.assess", "mcp-enterprise-proc", "assess_supplier_risk"),
+        SequenceHop::cmd("5.policy", "mcp-enterprise-proc", "search_policy"),
+        SequenceHop::cmd("6.scorecard", "mcp-zavora-supplier", "scorecard"),
+        SequenceHop::cmd("7.sources", "mcp-zavora-supplier", "find_item_sources"),
+        SequenceHop::cmd("8.tenders", "pipeworx", "oc_tender_search"),
+    ]
+}
+
+/// Concentration on Lindle → OCDS market → enterprise + Zavora spend views.
+pub fn tenant_concentration() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("1.suppliers", "mcp-lindle", "list-all-suppliers"),
+        SequenceHop::cmd(
+            "2.concentration",
+            "mcp-lindle",
+            "supplier-concentration-analysis",
+        ),
+        SequenceHop::cmd("3.risk", "mcp-lindle", "top-risk-suppliers"),
+        SequenceHop::cmd("4.coverage", "pipeworx", "oc_coverage"),
+        SequenceHop::cmd("5.tenders", "pipeworx", "oc_tender_search"),
+        SequenceHop::cmd("6.recent", "pipeworx", "oc_recent"),
+        SequenceHop::cmd("7.spend_cat", "mcp-enterprise-proc", "spend_by_category"),
+        SequenceHop::cmd("8.spend_z", "mcp-zavora-proc", "spend_analysis"),
+        SequenceHop::cmd("9.sources", "mcp-zavora-supplier", "find_item_sources"),
+    ]
+}
+
+/// Contract/invoice/obligation spine → fan-out deps → policy → Zavora spend.
+pub fn tenant_obligation_audit() -> Vec<SequenceHop> {
+    vec![
+        SequenceHop::cmd("1.contracts", "mcp-lindle", "list-all-contracts"),
+        SequenceHop::cmd("2.invoices", "mcp-lindle", "list-all-invoices"),
+        SequenceHop::cmd("3.obligations", "mcp-lindle", "obligation-status-check"),
+        SequenceHop::foreach(
+            "4.deps",
+            "mcp-lindle",
+            "contract-dependency-lookup",
+            "1.contracts",
+            "contract_id",
+            "id",
+        ),
+        SequenceHop::cmd("5.policy", "mcp-enterprise-proc", "search_policy"),
+        SequenceHop::cmd("6.suppliers_z", "mcp-zavora-proc", "supplier_list"),
+        SequenceHop::cmd("7.spend_z", "mcp-zavora-proc", "spend_analysis"),
+        SequenceHop::cmd("8.srm", "mcp-zavora-supplier", "list_suppliers"),
     ]
 }
 
@@ -211,11 +431,42 @@ fn parse_injected(arr: &[Value]) -> Result<Vec<SequenceHop>> {
             .get("human_gate")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
+        let write = row
+            .get("write")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_else(|| is_write_skill(&skill));
+        let foreach = row.get("foreach").and_then(|f| {
+            let prior = f.get("prior_hop")?.as_str()?.to_string();
+            let item_arg = f
+                .get("item_arg")
+                .and_then(|v| v.as_str())
+                .unwrap_or("id")
+                .to_string();
+            let item_field = f
+                .get("item_field")
+                .and_then(|v| v.as_str())
+                .unwrap_or(item_arg.as_str())
+                .to_string();
+            let max = f
+                .get("max")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as usize)
+                .unwrap_or(FOREACH_CAP)
+                .min(FOREACH_CAP);
+            Some(ForeachSpec {
+                prior_hop: prior,
+                item_arg,
+                item_field,
+                max,
+            })
+        });
         out.push(SequenceHop {
             id,
             target_agent: target,
             skill,
             human_gate,
+            foreach,
+            write,
         });
     }
     Ok(out)
@@ -229,9 +480,60 @@ mod tests {
     #[test]
     fn capability_matches_todo_hop_table() {
         let h = stage_for(events::CAPABILITY_JOURNEY).unwrap();
-        assert_eq!(h[0].id, "1.discover");
-        assert_eq!(h[0].skill, "clutch.read");
+        assert_eq!(h[0].id, "0.pull.suppliers");
+        assert_eq!(h[0].target_agent, "mcp-lindle");
+        assert_eq!(h[3].id, "0.push.ocds");
+        assert_eq!(h[3].target_agent, "pipeworx");
+        assert_eq!(h[4].id, "1.discover");
+        assert_eq!(h[4].skill, "clutch.read");
         assert_eq!(h.last().unwrap().id, "6.audit.runs");
+    }
+
+    #[test]
+    fn mcp_pull_push_four_hops() {
+        let h = mcp_pull_push();
+        assert_eq!(h.len(), 4);
+        assert!(h.iter().all(|x| !x.human_gate));
+    }
+
+    #[test]
+    fn capability_basic_acme_hops() {
+        let h = stage_for(events::CAPABILITY_JOURNEY_BASIC).unwrap();
+        assert_eq!(h.len(), 6);
+        assert_eq!(h[0].target_agent, "mcp-lindle");
+        assert_eq!(h[0].skill, "list-all-suppliers");
+        assert_eq!(h[3].skill, "top-risk-suppliers");
+        assert_eq!(h[4].target_agent, "pipeworx");
+        assert_eq!(h[5].skill, "oc_tender_search");
+    }
+
+    #[test]
+    fn tenant_scenarios_span_multiple_mcps() {
+        let r = stage_for(events::TENANT_RENEWAL_WATCH).unwrap();
+        assert_eq!(r[0].target_agent, "mcp-lindle");
+        assert_eq!(r[4].target_agent, "pipeworx");
+        assert_eq!(r[6].target_agent, "mcp-enterprise-proc");
+        assert_eq!(r[8].target_agent, "mcp-zavora-proc");
+
+        let risk = stage_for(events::TENANT_SUPPLIER_RISK).unwrap();
+        assert!(risk[2].foreach.is_some());
+        assert_eq!(risk[3].target_agent, "mcp-enterprise-proc");
+        assert_eq!(risk[5].target_agent, "mcp-zavora-supplier");
+        assert_eq!(risk[7].target_agent, "pipeworx");
+
+        let conc = stage_for(events::TENANT_CONCENTRATION).unwrap();
+        assert_eq!(conc[4].skill, "oc_tender_search");
+        assert_eq!(conc[7].target_agent, "mcp-zavora-proc");
+        assert_eq!(conc[8].target_agent, "mcp-zavora-supplier");
+
+        let audit = stage_for(events::TENANT_OBLIGATION_AUDIT).unwrap();
+        assert!(audit[3].foreach.is_some());
+        assert_eq!(audit[4].target_agent, "mcp-enterprise-proc");
+        assert_eq!(audit[7].target_agent, "mcp-zavora-supplier");
+        let agents: std::collections::HashSet<_> =
+            audit.iter().map(|h| h.target_agent.as_str()).collect();
+        assert!(agents.contains("mcp-lindle"));
+        assert!(agents.len() >= 3);
     }
 
     #[test]

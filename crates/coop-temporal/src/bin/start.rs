@@ -67,7 +67,7 @@ Set COOP_ALLOW_DIRECT_TEMPORAL=1 only for break-glass lab use."
             "fleetId": args.fleet_id,
             "company": args.company,
             "hint": format!(
-                "cargo run -p coop-temporal --bin coop-temporal-signal -- --workflow-id {workflow_id} --decision approve --actor agent-a"
+                "cargo run -p coop-temporal --bin coop-temporal-signal -- --workflow-id {workflow_id} --decision approve --actor operator"
             ),
         })
     );

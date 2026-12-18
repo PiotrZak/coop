@@ -207,7 +207,7 @@ mod tests {
     async fn identity_provision_requires_redis_and_admin() {
         std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
         let mut op = HeaderMap::new();
-        op.insert("x-api-key", HeaderValue::from_static("agent-a-demo-key"));
+        op.insert("x-api-key", HeaderValue::from_static("operator-demo-key"));
         let resp = create_principal(
             State(state()),
             op,
@@ -254,6 +254,8 @@ mod tests {
             skills: None,
             fleet_id: None,
             for_agent: None,
+            auth_style: None,
+            default_tenant_id: None,
         };
         let res = connect_agent(State(state()), headers, Json(body))
             .await
@@ -265,7 +267,7 @@ mod tests {
     async fn connect_rejects_operator_shared_secret() {
         // Operator lacks agent:register permission (assurance is independent of roles).
         let mut headers = HeaderMap::new();
-        headers.insert("x-api-key", HeaderValue::from_static("agent-a-demo-key"));
+        headers.insert("x-api-key", HeaderValue::from_static("operator-demo-key"));
         let body = ConnectRequest {
             id: None,
             base_url: "http://127.0.0.1:9".into(),
@@ -274,6 +276,8 @@ mod tests {
             skills: None,
             fleet_id: None,
             for_agent: None,
+            auth_style: None,
+            default_tenant_id: None,
         };
         let res = connect_agent(State(state()), headers, Json(body))
             .await
@@ -310,6 +314,8 @@ mod tests {
                 skills: None,
                 fleet_id: Some("procurement".into()),
                 for_agent: None,
+                auth_style: None,
+                default_tenant_id: None,
             }),
         )
         .await
@@ -502,5 +508,255 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
         assert!(body["error"].as_str().unwrap().contains("fleet id"));
+    }
+
+    /// Mock Streamable-HTTP MCP: `initialize` + `tools/call` on POST `/mcp/`.
+    async fn spawn_mock_mcp() -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new().route(
+            "/mcp/",
+            axum::routing::post(|Json(body): Json<serde_json::Value>| async move {
+                let method = body.get("method").and_then(|m| m.as_str()).unwrap_or("");
+                let id = body.get("id").cloned().unwrap_or(serde_json::json!(1));
+                let result = match method {
+                    "initialize" => serde_json::json!({
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "serverInfo": { "name": "mock-mcp", "version": "0" }
+                    }),
+                    "tools/call" => {
+                        let name = body
+                            .pointer("/params/name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("unknown");
+                        serde_json::json!({
+                            "content": [{ "type": "text", "text": format!("ok:{name}") }]
+                        })
+                    }
+                    _ => serde_json::json!({ "ok": true, "method": method }),
+                };
+                Json(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+            }),
+        );
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        (format!("http://{addr}"), server)
+    }
+
+    async fn smoke_mcp_connect_and_call(agent_id: &str, skill: &str, auth_style: Option<&str>) {
+        std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
+        let (mcp_base, server) = spawn_mock_mcp().await;
+        let s = state();
+        let svc = bearer("gateway-service-key");
+
+        // Implicit fleet create on connect (empty POST /fleets roster is fail-closed for join).
+        let (st, body) = json_of(
+            connect_agent(
+                State(s.clone()),
+                svc.clone(),
+                Json(ConnectRequest {
+                    id: Some(agent_id.into()),
+                    base_url: mcp_base,
+                    auth_secret: "anonymous".into(),
+                    kind: Some("mcp".into()),
+                    skills: Some(vec![skill.into()]),
+                    fleet_id: Some("procurement".into()),
+                    for_agent: None,
+                    auth_style: auth_style.map(str::to_string),
+                    default_tenant_id: None,
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "connect {agent_id}: {body}");
+        assert_eq!(body["id"], agent_id);
+        assert!(s.hub.agents().ids().contains(&agent_id.to_string()));
+
+        let (st, fleet_body) = json_of(
+            get_fleet(
+                State(s.clone()),
+                svc.clone(),
+                axum::extract::Path("procurement".into()),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let fleet: Fleet = serde_json::from_value(fleet_body).unwrap();
+        assert!(
+            fleet.get(agent_id).is_some(),
+            "{agent_id} missing from fleet roster"
+        );
+
+        let (st, a2a) = json_of(
+            a2a_rpc(
+                State(s),
+                svc,
+                Json(coop_a2a::models::JsonRpcRequest {
+                    jsonrpc: "2.0".into(),
+                    id: "smoke".into(),
+                    method: "message/send".into(),
+                    params: serde_json::json!({
+                        "skill": skill,
+                        "target_agent": agent_id,
+                        "message": {
+                            "role": "user",
+                            "parts": [{ "kind": "data", "data": {} }]
+                        }
+                    }),
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "a2a {agent_id}/{skill}: {a2a}");
+        assert!(a2a.get("error").is_none(), "a2a error: {a2a}");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn smoke_mcp_pipeworx() {
+        smoke_mcp_connect_and_call("pipeworx", "oc_coverage", Some("bearer")).await;
+    }
+
+    #[tokio::test]
+    async fn smoke_mcp_enterprise_proc() {
+        smoke_mcp_connect_and_call("mcp-enterprise-proc", "search_policy", Some("mcp_secret"))
+            .await;
+    }
+
+    #[tokio::test]
+    async fn smoke_mcp_zavora_proc() {
+        smoke_mcp_connect_and_call("mcp-zavora-proc", "supplier_list", Some("bearer")).await;
+    }
+
+    #[tokio::test]
+    async fn smoke_mcp_zavora_supplier() {
+        smoke_mcp_connect_and_call("mcp-zavora-supplier", "list_suppliers", Some("bearer")).await;
+    }
+
+    #[tokio::test]
+    async fn smoke_mcp_a2a_denies_non_member_target() {
+        std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
+        let (mcp_base, server) = spawn_mock_mcp().await;
+        let s = state();
+        let svc = bearer("gateway-service-key");
+
+        let (st, _) = json_of(
+            connect_agent(
+                State(s.clone()),
+                svc.clone(),
+                Json(ConnectRequest {
+                    id: Some("pipeworx".into()),
+                    base_url: mcp_base,
+                    auth_secret: "anonymous".into(),
+                    kind: Some("mcp".into()),
+                    skills: Some(vec!["oc_coverage".into()]),
+                    fleet_id: Some("procurement".into()),
+                    for_agent: None,
+                    auth_style: Some("bearer".into()),
+                    default_tenant_id: None,
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+
+        let (st, a2a) = json_of(
+            a2a_rpc(
+                State(s),
+                svc,
+                Json(coop_a2a::models::JsonRpcRequest {
+                    jsonrpc: "2.0".into(),
+                    id: "deny".into(),
+                    method: "message/send".into(),
+                    params: serde_json::json!({
+                        "skill": "oc_coverage",
+                        "target_agent": "not-on-roster",
+                        "message": {
+                            "role": "user",
+                            "parts": [{ "kind": "data", "data": {} }]
+                        }
+                    }),
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        // Denied membership may surface as JSON-RPC error (200) or HTTP 4xx.
+        assert!(
+            a2a.get("error").is_some() || st.is_client_error(),
+            "expected fleet deny for unknown target: status={st} body={a2a}"
+        );
+        server.abort();
+    }
+
+    /// Live Pipeworx Open Contracting — needs network. Run:
+    /// `cargo test -p coop-a2a --bin coop-gateway live_mcp_pipeworx -- --ignored`
+    #[tokio::test]
+    #[ignore = "live Pipeworx HTTP; needs network"]
+    async fn live_mcp_pipeworx() {
+        std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
+        let s = state();
+        let svc = bearer("gateway-service-key");
+        let secret = std::env::var("PIPEWORX_API_KEY").unwrap_or_else(|_| "anonymous".into());
+        let base = std::env::var("MCP_OPEN_CONTRACTING_URL")
+            .unwrap_or_else(|_| "https://gateway.pipeworx.io/open-contracting".into());
+
+        let (st, body) = json_of(
+            connect_agent(
+                State(s.clone()),
+                svc.clone(),
+                Json(ConnectRequest {
+                    id: Some("pipeworx".into()),
+                    base_url: base,
+                    auth_secret: secret,
+                    kind: Some("mcp".into()),
+                    skills: Some(vec!["oc_coverage".into()]),
+                    fleet_id: Some("procurement".into()),
+                    for_agent: None,
+                    auth_style: Some("bearer".into()),
+                    default_tenant_id: None,
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "live connect: {body}");
+
+        let (st, a2a) = json_of(
+            a2a_rpc(
+                State(s),
+                svc,
+                Json(coop_a2a::models::JsonRpcRequest {
+                    jsonrpc: "2.0".into(),
+                    id: "live".into(),
+                    method: "message/send".into(),
+                    params: serde_json::json!({
+                        "skill": "oc_coverage",
+                        "target_agent": "pipeworx",
+                        "message": {
+                            "role": "user",
+                            "parts": [{ "kind": "data", "data": {} }]
+                        }
+                    }),
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "live a2a: {a2a}");
+        assert!(a2a.get("error").is_none(), "live a2a error: {a2a}");
     }
 }

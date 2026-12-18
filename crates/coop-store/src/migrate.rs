@@ -1,4 +1,7 @@
 //! Schema 1 → 2 backfill ([PLAN_REDIS](../../../docs/PLAN_REDIS.md) §11).
+//!
+//! Hub Redis layout only (fleet edges, grants SET, drop legacy skill index).
+//! Not journey / MCP / procurement business logic — keep independent of recipes.
 
 use crate::connectivity::RedisConn;
 use crate::keys;
