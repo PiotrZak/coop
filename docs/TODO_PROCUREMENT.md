@@ -187,10 +187,10 @@ flowchart TB
 
 | Hop id | `target_agent` | Skill |
 |--------|----------------|-------|
-| `0.pull.suppliers` | `mcp-lindle` | `list-all-suppliers` |
-| `0.pull.renewals` | `mcp-lindle` | `renewal-impact-analysis` |
-| `0.pull.concentration` | `mcp-lindle` | `supplier-concentration-analysis` |
-| `0.push.ocds` | `pipeworx` | `oc_tender_search` |
+| `1.signal.risk` | `mcp-lindle` | `top-risk-suppliers` |
+| `1.signal.renewals` | `mcp-lindle` | `renewal-impact-analysis` |
+| `2.market.coverage` | `pipeworx` | `oc_coverage` |
+| `3.market.tenders` | `pipeworx` | foreach `oc_tender_search` (`query` ← risk name) |
 | `1.discover` | `mas` | `clutch.read` |
 | `2.analyze.investigate` | `agents-http` | `investigate.execute` |
 | `2.analyze.correlate` | `agents-http` | `correlate.execute` |

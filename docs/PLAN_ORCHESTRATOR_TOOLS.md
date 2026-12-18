@@ -39,7 +39,7 @@
 | Are **errors** handled? | **Yes.** MCP `isError: true` → hop `status: error` + message; run `ok: false` / `partial` + `failed_hops`. |
 | Are **stubs** handled? | **Detected only.** `quality: stubbed`, but hop stays `status: ok` → run can look successful (`conc`/`audit`). |
 | Are **payloads** normalized across MCPs? | **No.** Foreach peels Lindle `content[].text` JSON; no shared hop `data` / briefing for Pipeworx or enterprise. |
-| Do later hops use earlier results? | **Weakly.** `prior_hops` metadata only; OCDS still uses shared `query` (`it` / `procurement`). |
+| Do later hops use earlier results? | **Yes (basic).** Foreach `oc_tender_search` uses Lindle risk/renewal names as `query`; `apply_prior_briefing` fills query/country when unset. |
 | Are **writes** safe? | **Gated.** `generate_rfq` / `rfq_create` → `blocked_write` unless `dry_run` or `allow_writes` (shows as partial today). |
 | Tenant on trust? | **Partial.** When principal is `shared`, `coop_trust.tenant_id` = message tenant (`synthapse`); still low shared_secret. |
 
