@@ -225,6 +225,7 @@ curl -s http://127.0.0.1:7090/ready    # Redis · Temporal · agents · BCs (503
 
 ```bash
 cargo run -p coop-a2a --bin coop-gateway   # :7090
+# open http://127.0.0.1:7090/  — hub API + WAW MVP agent site (manifest, network, BYOK runtime)
 ```
 
 ### Connect adapters (runtime)

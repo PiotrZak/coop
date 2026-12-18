@@ -1,0 +1,48 @@
+{
+  "name": "coop",
+  "description": "A2A auth hub: authenticate callers, register adapters (Lindle, MAS, MCP, peers), route one skill securely. Built for the open agentic web.",
+  "url": "https://storage.googleapis.com/coop-agentic-web/index.html",
+  "version": "0.1.0",
+  "documentationUrl": "https://github.com/PiotrZak/coop",
+  "provider": {
+    "organization": "Coop",
+    "url": "https://storage.googleapis.com/coop-agentic-web/index.html"
+  },
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": false
+  },
+  "defaultInputModes": ["text", "application/json"],
+  "defaultOutputModes": ["application/json"],
+  "skills": [
+    {
+      "id": "agent.register",
+      "name": "Connect adapter",
+      "description": "Register a backend system on a fleet (agents-http, mas, mcp, peers).",
+      "tags": ["registry", "connect", "a2a"]
+    },
+    {
+      "id": "message.send",
+      "name": "Route skill",
+      "description": "Authenticated A2A message/send — one skill hop to a registered adapter.",
+      "tags": ["routing", "a2a", "invoke"]
+    },
+    {
+      "id": "fleet.manage",
+      "name": "Fleet roster",
+      "description": "Create and manage fleet membership for co-invocation trust.",
+      "tags": ["fleet", "trust", "registry"]
+    }
+  ],
+  "security": [
+    {
+      "scheme": "bearer",
+      "description": "API key / OIDC / mTLS via Coop Identity (AuthN → assurance → RBAC)."
+    }
+  ],
+  "hackathon": {
+    "challenge": "Open Agentic Web Challenge",
+    "url": "https://cognizant-agenticweb.devpost.com/"
+  }
+}

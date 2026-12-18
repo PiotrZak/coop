@@ -1,0 +1,69 @@
+{
+  "brand": "Coop Assistant",
+  "networks": [
+    {
+      "name": "coop_hub",
+      "front_man": "coop_guide",
+      "hocon": "./coop_hub.network.json",
+      "description": "Ask about Coop's A2A auth hub, check /health · /ready, and get connect curl examples.",
+      "tags": ["agentified-website", "a2a", "auth-hub"],
+      "sample_queries": [
+        "What does Coop own, and what stays in Lindle or Temporal?",
+        "Is the Coop gateway up right now?",
+        "Show me a curl to connect an MCP server to a fleet",
+        "Can you mint me an API key from this page?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only for this MVP publish."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "coop_hub",
+    "front_man": "coop_guide",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1a1a1a"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "coop_hub",
+        "front_man": "coop_guide",
+        "aliases": ["coop_hub", "coop_guide", "coop"],
+        "url": "coop_hub"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "application",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false,
+    "note": "Served by coop-gateway on the same origin as /a2a and /agents/connect."
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": ["get_hub_state", "refresh_probes", "connect_snippet"]
+  }
+}

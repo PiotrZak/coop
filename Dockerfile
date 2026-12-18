@@ -19,8 +19,10 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY --from=build --chown=coop:coop /src/target/release/coop-gateway /app/coop-gateway
+COPY --from=build --chown=coop:coop /src/crates/coop-a2a/static /app/static
 
 ENV RUST_LOG=info
+ENV COOP_WAW_ROOT=/app/static
 EXPOSE 8080
 
 USER coop
