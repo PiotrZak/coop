@@ -44,7 +44,7 @@ jobs:
       id-token: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Prefer GCP_SA_KEY (deployer). Fall back to GCP_TF_SA_KEY when only the TF SA key is configured.
       # Empty secrets.GCP_SA_KEY alone makes auth@v2 see neither credentials_json nor WIF and fail.
