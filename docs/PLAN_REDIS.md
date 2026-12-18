@@ -9,11 +9,11 @@
 ```text
 coop:auth:*     Identity     principals · credentials · scoped grants · identity_revision
 coop:fleet:*    Registry     fleets · membership edges · fleet_revision
-coop:agent:*    Registry     adapters · routes · encrypted secrets · skill index
+coop:agent:*    Registry     adapters · routes · skills SET · encrypted secrets
 coop:result:*   Hub          A2A hop answers (no secrets)
 coop:run:*      Hub          Temporal run metadata + artifact refs
 coop:audit:*    Hub          security / fleet / identity events (STREAM)
-coop:index:*    shared       reverse lookups (agents, fleets, skills, …)
+coop:index:*    shared       reverse lookups (agents, fleets, …) — **not** skills
 coop:meta:*     ops          seed markers, schema version
 ```
 
@@ -200,16 +200,20 @@ Scoped Service/Admin: skip co-membership only if `fleet_id ∈ fleet_grants` (an
 
 ```text
 coop:agent:{id}                 HASH     id, kind, base_url, auth_style, health_path,
-                                         default_tenant_id, skills_json, priority,
+                                         default_tenant_id, priority,
                                          required, enabled, mcp_fleet_id, mcp_for_agent,
                                          created_at, updated_at
-coop:agent:{id}:routes          HASH     skill → route JSON
+coop:agent:{id}:skills          SET      skill ids owned by this agent
+coop:agent:{id}:routes          HASH     skill → route JSON (HTTP adapters)
 coop:agent:{id}:secret          STRING   ciphertext (COOP_SECRETS_KEK)
 coop:index:agents               SET
-coop:index:skill:{skill}        ZSET     score=priority → agent_id
 ```
 
+**Skills stay under the agent** — no global `coop:index:skill:*`. Routing loads agents and matches `skills` / `routes` in memory.
+
 Connect flow writes agent keys, then optionally a fleet **member edge** (fleet must exist — [PLAN_FLEETS](./PLAN_FLEETS.md)). Never treat agent existence as membership.
+
+**Legacy (delete on migrate):** `skills_json` HASH field · `coop:index:skill:{skill}` ZSET.
 
 ---
 
@@ -309,10 +313,10 @@ coop:index:agent_fleets:{agent}                       SET
 
 # Agents
 coop:agent:{id}                                       HASH
+coop:agent:{id}:skills                                SET
 coop:agent:{id}:routes                                HASH
 coop:agent:{id}:secret                                STRING
 coop:index:agents                                     SET
-coop:index:skill:{skill}                              ZSET
 
 # Results / runs
 coop:result:{task_id}                                 HASH
@@ -328,7 +332,7 @@ coop:meta:seeded                                      STRING
 coop:meta:schema                                      STRING
 ```
 
-**Legacy (delete after migrate):** `coop:fleet:{id}:members` · `coop:audit:log` · principal `fleet_ids_json` as sole grant source.
+**Legacy (delete after migrate):** `coop:fleet:{id}:members` · `coop:audit:log` · principal `fleet_ids_json` as sole grant source · `coop:index:skill:*` · agent `skills_json`.
 
 ---
 
@@ -422,7 +426,7 @@ flowchart LR
 |--------|------|
 | `auth` | principals, credentials, fleet_grants |
 | `fleets` | fleet HASH, edges, reverse index |
-| `agents` | agent, routes, secret, skill index |
+| `agents` | agent, skills SET, routes, secret |
 | `results` | result + indexes |
 | `runs` | run + artifacts + indexes |
 | `audit` | STREAM append helper |
@@ -471,14 +475,15 @@ flowchart LR
 
 ## 15. Workstreams
 
-- [ ] `keys.rs` — full cheat-sheet helpers + deprecate `fleet_members`
-- [ ] `FleetStore` edges + reverse index + migrator phase 1–2
-- [ ] `AuthStore` — `identity_revision`, `fleet_grants` SET, grant helpers
-- [ ] `audit` module — `XADD` on fleet/identity mutations
-- [ ] `results` + `runs` modules + hub/worker write hooks
-- [ ] Hub AuthZ — revision-aware Redis path only
-- [ ] Update [STORE.md](./STORE.md) as-built section when phases land
-- [ ] CI: empty/suspended fleet deny; grant-only Service; Redis down fail-closed
+- [x] Agents: skills nested under `coop:agent:{id}:skills`; drop global `coop:index:skill:*`
+- [x] `keys.rs` — full cheat-sheet helpers + deprecate `fleet_members`
+- [x] `FleetStore` edges + reverse index + migrator phase 1–2
+- [x] `AuthStore` — `identity_revision`, `fleet_grants` SET, grant helpers
+- [x] `audit` module — `XADD` on fleet/identity mutations
+- [x] `results` + `runs` modules + hub / gateway run-start write hooks
+- [x] Hub AuthZ — revision-aware Redis path (`sync_fleets` → edges; fail-closed when Redis required)
+- [x] Update [STORE.md](./STORE.md) as-built section when phases land
+- [x] CI: hub fleet deny cases + `coop-tests` `redis_plan` (edges, grants, results/runs, schema) when Redis URL set
 
 ---
 

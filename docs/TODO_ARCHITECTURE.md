@@ -48,7 +48,8 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 - [x] Update FLEET.md + domain `Fleet` / `FleetRole`
 - [x] Fleet lifecycle CRUD — `POST/PATCH /fleets`, `PUT/DELETE …/members`, `If-Match` ([PLAN_FLEETS.md](./PLAN_FLEETS.md)); Redis edge schema still [PLAN_REDIS](./PLAN_REDIS.md)
 - [x] Identity · Assurance · Authorization — [PLAN_AUTH_TRUST.md](./PLAN_AUTH_TRUST.md) (full contract: assurance split, scoped fleets, fail-closed, audit, revocation, AuthN harden, signal actor bind; fleet lifecycle CRUD still [PLAN_FLEETS](./PLAN_FLEETS.md))
-- [ ] Redis hub redesign — [PLAN_REDIS.md](./PLAN_REDIS.md) (`schema=2`: fleet edges, fleet_grants SET, identity_revision, results/runs, audit STREAM; migrate off `:members`)
+- [x] Redis hub redesign — [PLAN_REDIS.md](./PLAN_REDIS.md) (`schema=2`: fleet edges, fleet_grants SET, identity_revision, results/runs, audit STREAM; migrate off `:members`)
+  - [x] Agent skills nested under `coop:agent:{id}:skills` (no global `coop:index:skill:*`)
 
 ### Hub leftovers
 

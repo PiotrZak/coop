@@ -241,21 +241,60 @@ pub async fn fleet_start(
     };
 
     match result {
-        Ok(workflow_id) => Json(json!({
-            "ok": true,
-            "fleetId": fleet_id,
-            "workflowId": workflow_id,
-            "workflow": body.workflow,
-            "skills": ["fleet.start", "fleet.signal", "fleet.status"],
-            "security": security,
-        }))
-        .into_response(),
+        Ok(workflow_id) => {
+            persist_run_start(
+                &s.hub,
+                &workflow_id,
+                &fleet_id,
+                &principal.agent_id,
+                decision.fleet_revision,
+            );
+            Json(json!({
+                "ok": true,
+                "fleetId": fleet_id,
+                "workflowId": workflow_id,
+                "workflow": body.workflow,
+                "skills": ["fleet.start", "fleet.signal", "fleet.status"],
+                "security": security,
+            }))
+            .into_response()
+        }
         Err(e) => (
             axum::http::StatusCode::BAD_GATEWAY,
             Json(json!({ "error": format!("start failed: {e}") })),
         )
             .into_response(),
     }
+}
+
+fn persist_run_start(
+    hub: &HubService,
+    workflow_id: &str,
+    fleet_id: &str,
+    principal_id: &str,
+    fleet_revision: Option<u64>,
+) {
+    let Some(store) = hub.store().cloned() else {
+        return;
+    };
+    let updated_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let run = coop_store::StoredRun {
+        workflow_id: workflow_id.to_string(),
+        fleet_id: fleet_id.to_string(),
+        status: "running".into(),
+        initiated_by_principal: Some(principal_id.to_string()),
+        initiated_by_agent: Some(principal_id.to_string()),
+        authorization_revision: fleet_revision,
+        updated_at,
+    };
+    tokio::spawn(async move {
+        if let Err(e) = store.runs().put(&run).await {
+            tracing::debug!(error = %e, "run persist skipped");
+        }
+    });
 }
 
 pub async fn fleet_signal(

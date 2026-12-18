@@ -122,6 +122,10 @@ impl HubService {
         self
     }
 
+    pub fn store(&self) -> Option<&Arc<coop_store::CoopStore>> {
+        self.store.as_ref()
+    }
+
     /// Refresh in-memory fleets from Registry when a store is configured.
     pub async fn sync_fleets(&self) -> Result<(), HubError> {
         match &self.store {
@@ -201,7 +205,59 @@ impl HubService {
             .dispatch_with_fallback(auth, primary, target.is_some(), skill, &req)
             .await?;
         attach_trust(&mut resp, auth, &target_id);
+        self.persist_result(auth, skill, &target_id, &fleet_decision, &resp);
         Ok(resp)
+    }
+
+    /// Best-effort hop persistence (`coop:result:*`). Soft-fail unless Redis is required.
+    fn persist_result(
+        &self,
+        auth: &AuthContext,
+        skill: &str,
+        target_id: &str,
+        fleet_decision: &AuthorizationDecision,
+        resp: &JsonRpcResponse,
+    ) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        let status = if resp.error.is_some() { "error" } else { "ok" };
+        let artifact_json = if let Some(err) = &resp.error {
+            serde_json::json!({"code": err.code, "message": err.message}).to_string()
+        } else {
+            resp.result
+                .as_ref()
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "{}".into())
+        };
+        let created_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let stored = coop_store::StoredResult {
+            task_id: resp.id.clone(),
+            fleet_id: fleet_decision.fleet_id.clone(),
+            skill: Some(skill.to_string()),
+            target_agent: Some(target_id.to_string()),
+            principal_id: Some(auth.principal.agent_id.clone()),
+            agent_id: auth.principal.mapped_agent_id().map(str::to_string),
+            status: status.into(),
+            assurance: Some(auth.trust.as_str().to_string()),
+            identity_revision: Some(auth.principal.identity_revision),
+            fleet_revision: fleet_decision.fleet_revision,
+            artifact_json,
+            created_at,
+        };
+        let store = store.clone();
+        tokio::spawn(async move {
+            if let Err(e) = store.results().put(&stored).await {
+                if require_redis() {
+                    tracing::error!(error = %e, "result persist failed (redis required)");
+                } else {
+                    tracing::debug!(error = %e, "result persist skipped");
+                }
+            }
+        });
     }
 
     pub async fn authorize(

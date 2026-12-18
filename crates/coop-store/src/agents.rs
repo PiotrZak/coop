@@ -1,4 +1,7 @@
 //! Agent registry persistence (adapters, routes, encrypted outbound secrets).
+//!
+//! Skills live under the agent: `coop:agent:{id}:skills` (SET). Global
+//! `coop:index:skill:*` keys are legacy and removed on write/migrate.
 
 use crate::connectivity::RedisConn;
 use crate::crypto::{decrypt, encrypt};
@@ -30,7 +33,19 @@ impl AgentStore {
     pub async fn put_agent(&self, cfg: &AgentBackendConfig, enabled: bool) -> Result<()> {
         let mut conn = self.manager();
         let key = keys::agent(&cfg.id);
-        let skills = serde_json::to_string(&cfg.skills)?;
+        let skills_key = keys::agent_skills(&cfg.id);
+
+        // Drop legacy skills_json + rebuild nested skills SET.
+        let _: () = conn.hdel(&key, "skills_json").await.unwrap_or(());
+        let _: () = conn.del(&skills_key).await?;
+        if !cfg.skills.is_empty() {
+            let _: () = conn.sadd(&skills_key, &cfg.skills).await?;
+        }
+
+        // Best-effort: remove this agent from any legacy global skill indexes.
+        self.clear_legacy_skill_indexes(&cfg.id, &cfg.skills)
+            .await?;
+
         redis::pipe()
             .hset(&key, "id", &cfg.id)
             .hset(&key, "kind", kind_str(cfg.kind))
@@ -38,7 +53,6 @@ impl AgentStore {
             .hset(&key, "auth_style", auth_style_str(cfg.auth_style))
             .hset(&key, "health_path", &cfg.health_path)
             .hset(&key, "default_tenant_id", &cfg.default_tenant_id)
-            .hset(&key, "skills_json", skills)
             .hset(&key, "priority", cfg.priority as i64)
             .hset(&key, "required", if cfg.required { "1" } else { "0" })
             .hset(&key, "enabled", if enabled { "1" } else { "0" })
@@ -54,16 +68,62 @@ impl AgentStore {
             let _: () = conn.hset(&routes_key, &route.skill, json).await?;
         }
 
-        for skill in &cfg.skills {
-            let _: () = conn
-                .zadd(keys::index_skill(skill), &cfg.id, cfg.priority as f64)
-                .await?;
-        }
-
         if !cfg.auth_secret.is_empty() {
             self.put_agent_secret(&cfg.id, &cfg.auth_secret).await?;
         }
         Ok(())
+    }
+
+    /// Delete legacy `coop:index:skill:*` membership for this agent (and empty indexes).
+    async fn clear_legacy_skill_indexes(&self, agent_id: &str, skills: &[String]) -> Result<()> {
+        let mut conn = self.manager();
+        for skill in skills {
+            #[allow(deprecated)]
+            let idx = keys::index_skill(skill);
+            let _: () = conn.zrem(&idx, agent_id).await.unwrap_or(());
+            let n: isize = conn.zcard(&idx).await.unwrap_or(0);
+            if n == 0 {
+                let _: () = conn.del(&idx).await.unwrap_or(());
+            }
+        }
+        Ok(())
+    }
+
+    /// One-shot: move `skills_json` → `:skills` SET and delete leftover `coop:index:skill:*`.
+    pub async fn migrate_skills_under_agents(&self) -> Result<usize> {
+        let mut conn = self.manager();
+        let ids: Vec<String> = conn.smembers(keys::index_agents()).await?;
+        let mut migrated = 0usize;
+        for id in &ids {
+            let key = keys::agent(id);
+            let skills_key = keys::agent_skills(id);
+            let existing: isize = conn.exists(&skills_key).await?;
+            if existing == 0 {
+                if let Some(raw) = conn
+                    .hget::<_, _, Option<String>>(&key, "skills_json")
+                    .await?
+                {
+                    let skills: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
+                    if !skills.is_empty() {
+                        let _: () = conn.sadd(&skills_key, &skills).await?;
+                    }
+                    let _: () = conn.hdel(&key, "skills_json").await?;
+                    self.clear_legacy_skill_indexes(id, &skills).await?;
+                    migrated += 1;
+                }
+            }
+        }
+
+        // Sweep any remaining global skill indexes.
+        let legacy: Vec<String> = redis::cmd("KEYS")
+            .arg("coop:index:skill:*")
+            .query_async(&mut conn)
+            .await
+            .unwrap_or_default();
+        for k in legacy {
+            let _: () = conn.del(&k).await.unwrap_or(());
+        }
+        Ok(migrated)
     }
 
     pub async fn put_agent_secret(&self, agent_id: &str, plaintext: &str) -> Result<()> {
@@ -128,6 +188,24 @@ impl AgentStore {
         Ok(Some(decrypt(&blob, kek)?))
     }
 
+    async fn load_skills(
+        &self,
+        id: &str,
+        map: &std::collections::HashMap<String, String>,
+    ) -> Result<Vec<String>> {
+        let mut conn = self.manager();
+        let skills_key = keys::agent_skills(id);
+        let mut skills: Vec<String> = conn.smembers(&skills_key).await.unwrap_or_default();
+        if skills.is_empty() {
+            // Legacy dual-read: HASH skills_json
+            if let Some(raw) = map.get("skills_json") {
+                skills = serde_json::from_str(raw).context("skills_json")?;
+            }
+        }
+        skills.sort();
+        Ok(skills)
+    }
+
     pub async fn get_agent(&self, id: &str) -> Result<Option<AgentBackendConfig>> {
         let mut conn = self.manager();
         let map: std::collections::HashMap<String, String> =
@@ -146,8 +224,9 @@ impl AgentStore {
             routes.push(serde_json::from_str(&json).context("skill route json")?);
         }
 
+        let skills = self.load_skills(id, &map).await?;
         let secret = self.get_agent_secret(id).await?.unwrap_or_default();
-        Ok(Some(agent_from_hash(&map, routes, secret)?))
+        Ok(Some(agent_from_hash(&map, routes, skills, secret)?))
     }
 
     pub async fn list_agents(&self) -> Result<Vec<AgentBackendConfig>> {
@@ -167,6 +246,7 @@ impl AgentStore {
 fn agent_from_hash(
     map: &std::collections::HashMap<String, String>,
     routes: Vec<SkillRoute>,
+    skills: Vec<String>,
     auth_secret: String,
 ) -> Result<AgentBackendConfig> {
     let id = map
@@ -175,12 +255,6 @@ fn agent_from_hash(
         .ok_or_else(|| anyhow!("agent missing id"))?;
     let kind = parse_kind(map.get("kind").map(|s| s.as_str()).unwrap_or(""))?;
     let auth_style = parse_auth_style(map.get("auth_style").map(|s| s.as_str()).unwrap_or(""))?;
-    let skills: Vec<String> = map
-        .get("skills_json")
-        .map(|s| serde_json::from_str(s))
-        .transpose()
-        .context("skills_json")?
-        .unwrap_or_default();
     let priority: u32 = map
         .get("priority")
         .and_then(|s| s.parse().ok())

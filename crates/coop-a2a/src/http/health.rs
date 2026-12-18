@@ -36,10 +36,13 @@ async fn build_ready_report(s: &ReadyState) -> Value {
     let redis = check_redis(&s.app).await;
     let temporal = check_temporal(&s.temporal).await;
     let agents = check_agents(&s.app).await;
+    let connectors = connectors_from_agents(&agents);
 
     let fleets_n = s.app.fleets.read().map(|g| g.len()).unwrap_or(0);
     let agents_n = agents["items"].as_array().map(|a| a.len()).unwrap_or(0);
+    let connectors_n = connectors["connected"].as_u64().unwrap_or(0);
     let agents_ok = agents["ok"].as_bool() == Some(true);
+    let connectors_ok = connectors["ok"].as_bool() == Some(true);
     let redis_ok = redis["ok"].as_bool() == Some(true);
     let temporal_ok = temporal["ok"].as_bool() == Some(true);
 
@@ -49,6 +52,7 @@ async fn build_ready_report(s: &ReadyState) -> Value {
     let registry = json!({
         "ok": redis_ok && agents_ok,
         "agents": agents_n,
+        "connectors": connectors_n,
         "fleets": fleets_n,
         "store": if s.app.store.is_some() { "redis" } else { "memory" },
     });
@@ -60,6 +64,7 @@ async fn build_ready_report(s: &ReadyState) -> Value {
     let ok = redis_ok
         && temporal_ok
         && agents_ok
+        && connectors_ok
         && identity["ok"].as_bool() == Some(true)
         && registry["ok"].as_bool() == Some(true)
         && routing["ok"].as_bool() == Some(true)
@@ -78,6 +83,7 @@ async fn build_ready_report(s: &ReadyState) -> Value {
             "redis": redis,
             "temporal": temporal,
             "agents": agents,
+            "connectors": connectors,
         },
     })
 }
@@ -143,9 +149,11 @@ async fn check_agents(app: &AppState) -> Value {
     let mut items = Vec::with_capacity(backends.len());
     let mut all_ok = true;
     for backend in backends {
+        let cfg = backend.config();
         let id = backend.id().to_string();
-        let kind = backend.config().kind;
-        let base_url = backend.config().base_url.clone();
+        let kind = cfg.kind;
+        let base_url = cfg.base_url.clone();
+        let skills = cfg.skills.clone();
         let result = tokio::time::timeout(Duration::from_secs(3), backend.ensure_ready()).await;
         let (ok, error) = match result {
             Ok(Ok(())) => (true, None),
@@ -159,6 +167,7 @@ async fn check_agents(app: &AppState) -> Value {
             "id": id,
             "kind": kind,
             "base_url": base_url,
+            "skills": skills,
             "ok": ok,
         });
         if let Some(err) = error {
@@ -167,6 +176,37 @@ async fn check_agents(app: &AppState) -> Value {
         items.push(item);
     }
 
+    json!({
+        "ok": all_ok,
+        "connected": items.len(),
+        "items": items,
+    })
+}
+
+/// MCP system connectors (Pipeworx / bridged procurement MCPs, etc.) — subset of agents.
+fn connectors_from_agents(agents: &Value) -> Value {
+    let Some(all) = agents["items"].as_array() else {
+        return json!({
+            "ok": true,
+            "connected": 0,
+            "items": [],
+            "detail": "no MCP connectors connected yet (POST /agents/connect kind=mcp)",
+        });
+    };
+    let items: Vec<Value> = all
+        .iter()
+        .filter(|item| item["kind"] == "mcp")
+        .cloned()
+        .collect();
+    if items.is_empty() {
+        return json!({
+            "ok": true,
+            "connected": 0,
+            "items": [],
+            "detail": "no MCP connectors connected yet (POST /agents/connect kind=mcp)",
+        });
+    }
+    let all_ok = items.iter().all(|i| i["ok"].as_bool() == Some(true));
     json!({
         "ok": all_ok,
         "connected": items.len(),
@@ -213,16 +253,101 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ready_memory_mode_fails_without_temporal() {
+    async fn ready_memory_mode_lists_empty_connectors() {
+        // Temporal ping uses SDK env (`TEMPORAL_ADDRESS`), not ReadyState.address —
+        // so overall `ok` may be true when a local Temporal is running.
         let s = ready_state("127.0.0.1:1");
         let report = build_ready_report(&s).await;
         assert_eq!(report["dependencies"]["redis"]["mode"], "memory");
         assert_eq!(report["dependencies"]["redis"]["ok"], true);
         assert_eq!(report["dependencies"]["agents"]["connected"], 0);
-        assert_eq!(report["dependencies"]["temporal"]["ok"], false);
-        assert_eq!(report["ok"], false);
+        assert_eq!(report["dependencies"]["connectors"]["connected"], 0);
+        assert_eq!(report["dependencies"]["connectors"]["ok"], true);
+        assert!(report["dependencies"]["connectors"]["items"]
+            .as_array()
+            .is_some_and(|a| a.is_empty()));
         assert_eq!(report["bounded_contexts"]["identity"]["ok"], true);
         assert_eq!(report["bounded_contexts"]["routing"]["ok"], true);
-        assert_eq!(report["bounded_contexts"]["process"]["ok"], false);
+        assert_eq!(report["bounded_contexts"]["registry"]["connectors"], 0);
+    }
+
+    #[tokio::test]
+    async fn ready_lists_mcp_connectors_separately() {
+        use crate::adapters::mcp::McpClient;
+        use coop_registry::{mcp_config, AuthStyle};
+        use std::sync::Arc;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mock = tokio::spawn(async move {
+            let app = axum::Router::new().route(
+                "/mcp/",
+                axum::routing::post(|Json(body): Json<Value>| async move {
+                    let id = body.get("id").cloned().unwrap_or(json!(1));
+                    Json(json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "protocolVersion": "2024-11-05",
+                            "capabilities": {},
+                            "serverInfo": { "name": "mock", "version": "0" }
+                        }
+                    }))
+                }),
+            );
+            axum::serve(listener, app).await.ok();
+        });
+
+        let auth = Arc::new(IdentityAuth::new(
+            ApiKeyDirectory::demo(),
+            None,
+            Some(MtlsDirectory::demo()),
+        ));
+        let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
+        let registry = AgentRegistry::default();
+        let mut cfg = mcp_config(
+            "mcp-open-contracting",
+            format!("http://{addr}"),
+            "anonymous",
+            vec!["oc_coverage".into()],
+        );
+        cfg.auth_style = AuthStyle::Bearer;
+        registry.upsert(Arc::new(McpClient::new(cfg)));
+        let hub = HubService::new(auth.clone(), registry, fleets.clone());
+        let app = AppState {
+            public_url: "http://127.0.0.1:7090".into(),
+            hub: hub.clone(),
+            auth: auth.clone(),
+            fleets,
+            mcp: Arc::new(RwLock::new(vec![])),
+            store: None,
+            connect_lock: Arc::new(tokio::sync::Mutex::new(())),
+        };
+        let s = ReadyState {
+            app,
+            temporal: TemporalFleetState {
+                auth,
+                hub,
+                temporal_address: "127.0.0.1:1".into(),
+                temporal_namespace: "default".into(),
+                task_queue: "procurement".into(),
+            },
+        };
+        let report = build_ready_report(&s).await;
+        assert_eq!(report["dependencies"]["connectors"]["connected"], 1);
+        assert_eq!(
+            report["dependencies"]["connectors"]["items"][0]["id"],
+            "mcp-open-contracting"
+        );
+        assert_eq!(
+            report["dependencies"]["connectors"]["items"][0]["kind"],
+            "mcp"
+        );
+        assert_eq!(
+            report["dependencies"]["connectors"]["items"][0]["skills"][0],
+            "oc_coverage"
+        );
+        assert_eq!(report["bounded_contexts"]["registry"]["connectors"], 1);
+        mock.abort();
     }
 }
