@@ -320,7 +320,7 @@ Pull **from** `mcp-lindle` (tenant SoT), then **push** briefing into sinks: `pip
 | **`tenant.supplier_risk`** | Who is risky + market/SRM view? | Lindle suppliers/risk → enterprise `assess_supplier_risk`/`search_policy` → Zavora SRM `scorecard`/`find_item_sources` → Pipeworx `oc_tender_search` |
 | **`tenant.concentration`** | Single-source + spend elsewhere? | Lindle concentration/risk → Pipeworx coverage/tenders/recent → enterprise `spend_by_category` → Zavora `spend_analysis` + `find_item_sources` |
 | **`tenant.obligation_audit`** | Contracts/invoices vs policy/spend? | Lindle contracts/invoices/obligations/deps → enterprise `search_policy` → Zavora supplier list + spend + SRM list |
-| `capability.journey.basic` | Pilot pull → OCDS only | Lindle ×4 → Pipeworx coverage + tender search |
+| `capability.journey.basic` | Risk/renewals → OCDS per supplier | Lindle risk+renewals → coverage → foreach `oc_tender_search` |
 
 ```bash
 # Example: renewal watch for tenant acme (Lindle → Pipeworx → enterprise → Zavora)

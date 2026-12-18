@@ -8,8 +8,8 @@ use crate::models::{
 };
 use anyhow::{bail, Result};
 use coop_recipes::{
-    build_tool_args, classify_payload, derive_run_state, extract_data_items, hop_is_error,
-    item_arg_value, mcp_tool_payload, quality_report, resolve_sequence,
+    apply_prior_briefing, build_tool_args, classify_payload, derive_run_state, extract_data_items,
+    hop_is_error, item_arg_value, mcp_tool_payload, quality_report, resolve_sequence,
     summarize_hops, tenant_from_data, HopQuality, HopStatus, RunState, SequenceHop, FOREACH_CAP,
 };
 use coop_registry::AgentBackendConfig;
@@ -116,6 +116,8 @@ impl ProcurementOrchestrator {
         };
 
         let mut args = build_tool_args(&hop.skill, &shared, item)?;
+        // Map Lindle rows → Pipeworx/enterprise args (query/country/…) when unset.
+        apply_prior_briefing(&hop.skill, &mut args, prior);
         // Keep tenant for MCP adapter (stripped before tools/call).
         // One tenant key; Lindle HTTP maps snake→camel at the adapter.
         if let Some(t) = tenant_from_data(&shared) {
