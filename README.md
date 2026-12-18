@@ -256,7 +256,7 @@ Requires real Lindle tenant (`tenant_id` / `X-Tenant-ID`).
 | `obligation-status-check` | Status of contractual obligations |
 | `contract-dependency-lookup` | Dependencies between contracts / related entities |
 
-#### `pipeworx` / `mcp-open-contracting` — Open Contracting (OCDS)
+#### `pipeworx` — Open Contracting (OCDS)
 
 Live public procurement. Auth optional (anonymous OK; Bearer if rate-limited).
 

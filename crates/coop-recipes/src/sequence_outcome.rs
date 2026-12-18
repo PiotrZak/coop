@@ -254,9 +254,33 @@ pub fn summarize_hops(hops: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Compact hop table from a sequence artifact JSON string (for Redis `hops_json`).
+pub fn hops_summary_json(artifact_json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(artifact_json).ok()?;
+    let hops = v
+        .pointer("/artifact/data/hops")
+        .or_else(|| v.pointer("/data/hops"))
+        .or_else(|| v.get("hops"))?
+        .as_array()?;
+    serde_json::to_string(&summarize_hops(hops)).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hops_summary_from_sequence_artifact() {
+        let raw = r#"{"artifact":{"data":{"hops":[
+          {"id":"0.pull.suppliers","target_agent":"mcp-lindle","skill":"list-all-suppliers","status":"ok"},
+          {"id":"0.push.ocds","target_agent":"pipeworx","skill":"oc_tender_search","status":"ok"}
+        ]}}}"#;
+        let s = hops_summary_json(raw).expect("summary");
+        let v: Value = serde_json::from_str(&s).unwrap();
+        assert_eq!(v.as_array().unwrap().len(), 2);
+        assert_eq!(v[0]["target_agent"], "mcp-lindle");
+        assert_eq!(v[1]["target_agent"], "pipeworx");
+    }
 
     #[test]
     fn stub_only_run_is_completed_with_warnings() {

@@ -71,7 +71,7 @@ RESP=$(curl -sS -X POST "${COOP_URL}/a2a" "${AUTH[@]}" \
             data:{
               on:"capability.journey.basic",
               dry_run:false,
-              data:{ tenant_id:$tenant, tenantId:$tenant, query:"procurement", limit:3 }
+              data:{ tenant_id:$tenant, query:"procurement", limit:3 }
             }
           }]
         }
@@ -96,7 +96,7 @@ if [[ "${DRY_RUN_FULL:-0}" == "1" ]]; then
           target_agent:"procurement-orchestrator",
           message:{
             role:"user",
-            parts:[{kind:"data", data:{ on:"capability.journey", dry_run:true, data:{ tenant_id:$tenant, tenantId:$tenant }}}]
+            parts:[{kind:"data", data:{ on:"capability.journey", dry_run:true, data:{ tenant_id:$tenant }}}]
           }
         }
       }')" | jq '{

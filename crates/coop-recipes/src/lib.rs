@@ -36,7 +36,8 @@ pub use mcp_payload::{
     tenant_from_data, FOREACH_CAP,
 };
 pub use sequence_outcome::{
-    derive_run_state, quality_report, summarize_hops, HopQuality, HopStatus, RunState,
+    derive_run_state, hops_summary_json, quality_report, summarize_hops, HopQuality, HopStatus,
+    RunState,
 };
 pub use skill_meta::{build_tool_args, is_write_skill};
 

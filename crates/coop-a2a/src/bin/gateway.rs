@@ -590,8 +590,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn smoke_mcp_open_contracting() {
-        smoke_mcp_connect_and_call("mcp-open-contracting", "oc_coverage", Some("bearer")).await;
+    async fn smoke_mcp_pipeworx() {
+        smoke_mcp_connect_and_call("pipeworx", "oc_coverage", Some("bearer")).await;
     }
 
     #[tokio::test]
@@ -622,7 +622,7 @@ mod tests {
                 State(s.clone()),
                 svc.clone(),
                 Json(ConnectRequest {
-                    id: Some("mcp-open-contracting".into()),
+                    id: Some("pipeworx".into()),
                     base_url: mcp_base,
                     auth_secret: "anonymous".into(),
                     kind: Some("mcp".into()),
@@ -670,10 +670,10 @@ mod tests {
     }
 
     /// Live Pipeworx Open Contracting — needs network. Run:
-    /// `cargo test -p coop-a2a --bin coop-gateway live_mcp_open_contracting -- --ignored`
+    /// `cargo test -p coop-a2a --bin coop-gateway live_mcp_pipeworx -- --ignored`
     #[tokio::test]
     #[ignore = "live Pipeworx HTTP; needs network"]
-    async fn live_mcp_open_contracting() {
+    async fn live_mcp_pipeworx() {
         std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
         let s = state();
         let svc = bearer("gateway-service-key");
@@ -686,7 +686,7 @@ mod tests {
                 State(s.clone()),
                 svc.clone(),
                 Json(ConnectRequest {
-                    id: Some("mcp-open-contracting".into()),
+                    id: Some("pipeworx".into()),
                     base_url: base,
                     auth_secret: secret,
                     kind: Some("mcp".into()),
@@ -713,7 +713,7 @@ mod tests {
                     method: "message/send".into(),
                     params: serde_json::json!({
                         "skill": "oc_coverage",
-                        "target_agent": "mcp-open-contracting",
+                        "target_agent": "pipeworx",
                         "message": {
                             "role": "user",
                             "parts": [{ "kind": "data", "data": {} }]

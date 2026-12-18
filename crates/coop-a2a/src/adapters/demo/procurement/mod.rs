@@ -9,7 +9,7 @@ use crate::models::{
 use anyhow::{bail, Result};
 use coop_recipes::{
     build_tool_args, classify_payload, derive_run_state, extract_data_items, hop_is_error,
-    is_write_skill, item_arg_value, mcp_tool_payload, quality_report, resolve_sequence,
+    item_arg_value, mcp_tool_payload, quality_report, resolve_sequence,
     summarize_hops, tenant_from_data, HopQuality, HopStatus, RunState, SequenceHop, FOREACH_CAP,
 };
 use coop_registry::AgentBackendConfig;
@@ -25,6 +25,20 @@ impl ProcurementOrchestrator {
         Self { cfg, siblings }
     }
 
+    /// Sequencer / A2A control fields — not hop tool args.
+    const CONTROL_KEYS: &'static [&'static str] = &[
+        "sequence",
+        "steps",
+        "data",
+        "dry_run",
+        "on",
+        "event",
+        "forward_prior",
+        "allow_writes",
+        "allow_stubs",
+        "stop_on_error",
+    ];
+
     fn shared_data(payload: &Value) -> Value {
         if let Some(shared) = payload.get("data") {
             return shared.clone();
@@ -32,19 +46,8 @@ impl ProcurementOrchestrator {
         match payload {
             Value::Object(map) => {
                 let mut out = map.clone();
-                for k in [
-                    "sequence",
-                    "steps",
-                    "data",
-                    "dry_run",
-                    "on",
-                    "event",
-                    "forward_prior",
-                    "allow_writes",
-                    "allow_stubs",
-                    "stop_on_error",
-                ] {
-                    out.remove(k);
+                for k in Self::CONTROL_KEYS {
+                    out.remove(*k);
                 }
                 Value::Object(out)
             }
@@ -114,10 +117,11 @@ impl ProcurementOrchestrator {
 
         let mut args = build_tool_args(&hop.skill, &shared, item)?;
         // Keep tenant for MCP adapter (stripped before tools/call).
+        // One tenant key; Lindle HTTP maps snake→camel at the adapter.
         if let Some(t) = tenant_from_data(&shared) {
             if let Some(obj) = args.as_object_mut() {
-                obj.insert("tenant_id".into(), json!(t));
-                obj.insert("tenantId".into(), json!(t));
+                obj.entry("tenant_id".to_string())
+                    .or_insert_with(|| json!(t));
             }
         }
 
@@ -252,7 +256,7 @@ impl ProcurementOrchestrator {
                 continue;
             }
 
-            let is_write = hop.write || is_write_skill(&hop.skill);
+            let is_write = hop.write;
             if is_write && !dry_run && !allow_writes {
                 results.push(json!({
                     "id": hop.id,
@@ -801,6 +805,6 @@ mod tests {
 
     #[test]
     fn skill_meta_reexport() {
-        assert!(is_write_skill("rfq_create"));
+        assert!(coop_recipes::is_write_skill("rfq_create"));
     }
 }

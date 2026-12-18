@@ -58,13 +58,10 @@ smoke_a2a() {
 
 command -v jq >/dev/null || { echo "jq required"; exit 1; }
 
-# Recipe ids: pipeworx (capability.journey*) · also keep mcp-open-contracting alias.
+# Recipe id: pipeworx (skills default from gateway connect.rs).
 PIPEWORX_URL="${MCP_OPEN_CONTRACTING_URL:-https://gateway.pipeworx.io/open-contracting}"
-PIPEWORX_SKILLS='["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]'
-connect_mcp "pipeworx" "$PIPEWORX_URL" "bearer" "$PIPEWORX_SKILLS" "${PIPEWORX_API_KEY:-anonymous}"
+connect_mcp "pipeworx" "$PIPEWORX_URL" "bearer" "[]" "${PIPEWORX_API_KEY:-anonymous}"
 smoke_a2a "pipeworx" "oc_coverage"
-connect_mcp "mcp-open-contracting" "$PIPEWORX_URL" "bearer" "$PIPEWORX_SKILLS" "${PIPEWORX_API_KEY:-anonymous}"
-smoke_a2a "mcp-open-contracting" "oc_coverage"
 
 if [[ -n "${MCP_ENTERPRISE_PROC_URL:-}" ]]; then
   connect_mcp "mcp-enterprise-proc" "$MCP_ENTERPRISE_PROC_URL" "mcp_secret" \

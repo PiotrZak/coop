@@ -12,10 +12,10 @@ A **Fleet** is a named set of **agent ids** for a company / pilot **trust bounda
 ```text
 Fleet id "procurement"   name "ProcureIQ"
   agents-http · mas · mcp-lindle · pipeworx · procurement-orchestrator
-  mcp-open-contracting · mcp-enterprise-proc · mcp-zavora-proc · mcp-zavora-supplier
+  mcp-enterprise-proc · mcp-zavora-proc · mcp-zavora-supplier
 ```
 
-`mcp-lindle` = tenant graph **source**; `pipeworx` / `mcp-open-contracting` = OCDS **sink**. Capability journey runs pull→push before Discover ([TODO_PROCUREMENT](./TODO_PROCUREMENT.md)). Connect + bridges: [PLAN_MCP_PROCUREMENT.md](./PLAN_MCP_PROCUREMENT.md).
+`mcp-lindle` = tenant graph **source**; `pipeworx` = OCDS **sink**. Capability journey runs pull→push before Discover ([TODO_PROCUREMENT](./TODO_PROCUREMENT.md)). Connect + bridges: [PLAN_MCP_PROCUREMENT.md](./PLAN_MCP_PROCUREMENT.md).
 
 ## Composition rules
 

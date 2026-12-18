@@ -29,6 +29,6 @@ pub use connectivity::RedisConn;
 pub use crypto::{generate_api_key, hash_api_key};
 pub use fleets::FleetStore;
 pub use migrate::{migrate_to_schema_2, MigrateReport};
-pub use results::{hops_summary_json, ResultStore, StoredResult};
+pub use results::{ResultStore, StoredResult};
 pub use runs::{RunStore, StoredRun};
 pub use store::CoopStore;

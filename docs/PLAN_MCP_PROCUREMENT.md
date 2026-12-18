@@ -11,7 +11,6 @@ Coop’s MCP adapter is **Streamable HTTP only**. Connect servers that are hoste
 |------------|------|----------|------|
 | `mcp-lindle` | **Source** — tenant Neo4j graph | Lindle `/mcp` | `{AGENTS_SERVICE_URL}/mcp` (+ `X-Tenant-ID`) |
 | `pipeworx` | **Sink** — live OCDS | [pipeworx-io/mcp-open-contracting](https://github.com/pipeworx-io/mcp-open-contracting) | Hosted `https://gateway.pipeworx.io/open-contracting` |
-| `mcp-open-contracting` | Alias of Pipeworx (same URL/skills) | same | same |
 | `mcp-enterprise-proc` | Sink — policy/RFQ/budget (Kendrickjr) | [kendrickjr/procurement-mcp-server](https://github.com/kendrickjr/procurement-mcp-server) | Stdio → HTTP bridge |
 | `mcp-zavora-proc` | Sink — S2P sandbox (37 tools) | [zavora-ai/mcp-procurement](https://github.com/zavora-ai/mcp-procurement) | Stdio → HTTP bridge |
 | `mcp-zavora-supplier` | Sink — SRM sandbox (34 tools) | [zavora-ai/mcp-supplier](https://github.com/zavora-ai/mcp-supplier) | Stdio → HTTP bridge |
@@ -28,11 +27,10 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "kind":"mcp","id":"mcp-open-contracting",
+    "kind":"mcp","id":"pipeworx",
     "base_url":"https://gateway.pipeworx.io/open-contracting",
     "auth_secret":"'"${PIPEWORX_API_KEY:-anonymous}"'",
-    "auth_style":"bearer","fleet_id":"procurement",
-    "skills":["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]
+    "auth_style":"bearer","fleet_id":"procurement"
   }'
 ```
 
@@ -44,7 +42,7 @@ Recipe: [`scripts/connect-procurement-mcps.sh`](../scripts/connect-procurement-m
 
 | Test | Skill |
 |------|--------|
-| `smoke_mcp_open_contracting` | `oc_coverage` |
+| `smoke_mcp_pipeworx` | `oc_coverage` |
 | `smoke_mcp_enterprise_proc` | `search_policy` |
 | `smoke_mcp_zavora_proc` | `supplier_list` |
 | `smoke_mcp_zavora_supplier` | `list_suppliers` |
