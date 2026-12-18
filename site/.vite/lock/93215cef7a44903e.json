@@ -1,0 +1,14 @@
+{
+  "command": "dev",
+  "root": "/Users/piotr/Documents/GitHub/coop/site",
+  "configFile": null,
+  "mode": "development",
+  "pid": 17471,
+  "startTime": "darwin:Fri Dec 18 15:05:59 2026",
+  "urls": {
+    "local": [
+      "http://127.0.0.1:5173/"
+    ],
+    "network": []
+  }
+}

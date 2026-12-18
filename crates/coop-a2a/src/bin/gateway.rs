@@ -142,9 +142,7 @@ async fn main() -> Result<()> {
         tracing::info!(path = %root.display(), "serving WAW static publish");
         let index = root.join("index.html");
         api.route_service("/coop_hub", ServeFile::new(index.clone()))
-            .fallback_service(
-                ServeDir::new(root).append_index_html_on_directories(true),
-            )
+            .fallback_service(ServeDir::new(root).append_index_html_on_directories(true))
             .layer(CorsLayer::permissive())
     } else {
         tracing::warn!("WAW static root not found (set COOP_WAW_ROOT); API-only mode");
