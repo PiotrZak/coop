@@ -89,3 +89,12 @@ Bearer key → SHA-256 → credential HASH → principal HASH + SMEMBERS fleet_g
 6. `IdentityAuth` from `AuthStore`; agents/fleets loaded; register more via `POST /agents/connect`
 
 Writers: hub persists `coop:result:*` after `/a2a` `message/send`; gateway persists `coop:run:*` on `POST /fleets/{id}/runs`.
+
+**Read HTTP**
+
+| Method | Path | AuthZ |
+|--------|------|-------|
+| `GET` | `/results/{task_id}` | `task:read`; owner principal/agent, or fleet membership / scoped grant |
+| `GET` | `/runs/{workflow_id}` | `fleet:run.read`; fleet membership / scoped grant |
+
+`task_id` is the JSON-RPC id stored by the hub after dispatch.

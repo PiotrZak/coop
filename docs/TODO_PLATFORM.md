@@ -1,6 +1,7 @@
 # TODO — Platform (store · MCP adapters · observability)
 
-**Status:** not implemented  
+**Status:** result store Option A (writes + read HTTP) on current `schema=2` store; Exa / SO / Langfuse still open  
+
 **Workstream index:** [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md)  
 **Deep links:** [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) · [PLAN_EXA.md](./PLAN_EXA.md) · [TODO_STACKOVERFLOW_MCP.md](./TODO_STACKOVERFLOW_MCP.md) · [REDIS_IRIS.md](./REDIS_IRIS.md) · [STORE.md](./STORE.md)
 
@@ -21,10 +22,10 @@ flowchart TB
 
 ### Result store
 
-- [ ] Decide Option A (`coop:result:*`) vs B (Redis Iris) vs hybrid — [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md)
-- [ ] Persist every `/a2a` `message/send` task + artifact
-- [ ] Persist Temporal hop/stage artifacts (link to result ids when via Coop)
-- [ ] Read endpoints + AuthZ; optional TTL; update [STORE.md](./STORE.md)
+- [x] Decide Option A (`coop:result:*`) vs B (Redis Iris) vs hybrid — **Option A** (Iris deferred) — [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md)
+- [x] Persist every `/a2a` `message/send` task + artifact
+- [x] Persist Temporal hop/stage artifacts (run start on gateway; hop results via `/a2a`)
+- [x] Read endpoints + AuthZ; optional TTL; update [STORE.md](./STORE.md)
 
 ### Exa MCP
 

@@ -1,8 +1,9 @@
-//! Gateway HTTP handlers split by BC: Identity · Registry · Routing.
+//! Gateway HTTP handlers split by BC: Identity · Registry · Routing · Results.
 
 mod health;
 pub mod identity;
 mod registry;
+mod results;
 mod routing;
 mod scope_gate;
 
@@ -15,6 +16,7 @@ pub use registry::{
     agent_card, connect_agent, create_fleet, delete_fleet_member, get_fleet, list_fleets,
     patch_fleet, put_fleet_member, CreateFleetBody, PatchFleetBody, UpsertMemberBody,
 };
+pub use results::{get_result, get_run};
 pub use routing::a2a_rpc;
 
 use crate::card::McpBinding;
