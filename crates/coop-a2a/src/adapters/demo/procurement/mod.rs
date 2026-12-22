@@ -11,21 +11,35 @@ use coop_recipes::{
     apply_prior_briefing, build_tool_args, classify_payload, country_for_supplier,
     covered_country_name, derive_run_state, dominant_country_from_prior, extract_data_items,
     hop_is_error, industry_fallback_query, industry_for_supplier, industry_from_prior,
-    item_arg_value, mcp_tool_payload, quality_report, resolve_sequence, search_result_empty,
-    short_supplier_query, summarize_hops, tenant_from_data, HopQuality, HopStatus, RunState,
-    SequenceHop, ToolSchema, FOREACH_CAP,
+    item_arg_value, mcp_tool_payload, quality_report, search_result_empty, short_supplier_query,
+    summarize_hops, tenant_from_data, HopQuality, HopStatus, RecipeCatalog, RunState, SequenceHop,
+    SequenceResolver, ToolSchema, FOREACH_CAP,
 };
 use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 pub struct ProcurementOrchestrator {
     cfg: AgentBackendConfig,
     siblings: AgentRegistry,
+    catalog: Arc<dyn RecipeCatalog>,
 }
 
 impl ProcurementOrchestrator {
     pub fn new(cfg: AgentBackendConfig, siblings: AgentRegistry) -> Self {
-        Self { cfg, siblings }
+        Self::with_catalog(cfg, siblings, Arc::new(coop_recipes::procurement::catalog()))
+    }
+
+    pub fn with_catalog(
+        cfg: AgentBackendConfig,
+        siblings: AgentRegistry,
+        catalog: Arc<dyn RecipeCatalog>,
+    ) -> Self {
+        Self {
+            cfg,
+            siblings,
+            catalog,
+        }
     }
 
     /// Sequencer / A2A control fields — not hop tool args.
@@ -287,7 +301,6 @@ impl ProcurementOrchestrator {
             "skill": hop.skill,
             "status": HopStatus::Skipped.as_str(),
             "error": err.to_string(),
-            "quality": HopQuality::Real.as_str(),
         })
     }
 
@@ -467,7 +480,7 @@ impl ProcurementOrchestrator {
         let payload = message_from_params(&req.params)
             .data_value()
             .unwrap_or_else(|| json!({}));
-        let resolved = resolve_sequence(&payload)?;
+        let resolved = SequenceResolver::new(self.catalog.as_ref()).resolve(&payload)?;
         let dry_run = payload
             .get("dry_run")
             .and_then(|v| v.as_bool())
@@ -549,7 +562,6 @@ impl ProcurementOrchestrator {
                                     "skill": hop.skill,
                                     "status": HopStatus::Skipped.as_str(),
                                     "error": "skipped_after_systematic_failure",
-                                    "quality": HopQuality::Failed.as_str(),
                                 }));
                                 skipped += 1;
                                 continue;
@@ -565,7 +577,10 @@ impl ProcurementOrchestrator {
                                 )
                                 .await;
                             let st = HopStatus::from_value(&row);
-                            if st == Some(HopStatus::Error) {
+                            if st == Some(HopStatus::Skipped) {
+                                skipped += 1;
+                                consecutive_same = None;
+                            } else if st == Some(HopStatus::Error) {
                                 any_err = true;
                                 failed_hops.push(cid.clone());
                                 let sig = row
@@ -658,6 +673,8 @@ impl ProcurementOrchestrator {
         Ok(json!({
             "orchestrator": self.cfg.id,
             "on": resolved.on,
+            "domain": resolved.domain,
+            "category": resolved.category,
             "next": resolved.next,
             "dry_run": dry_run,
             "allow_stubs": allow_stubs,
@@ -1175,6 +1192,8 @@ mod tests {
         .await;
         assert_eq!(data["hops"][0]["status"], "skipped");
         assert_eq!(data["hops"][0]["error"], "missing_country");
+        assert_eq!(data["quality"]["skipped"], 1);
+        assert_eq!(data["quality"]["real"], 0);
     }
 
     #[tokio::test]
@@ -1259,5 +1278,51 @@ mod tests {
     fn write_hop_from_recipe() {
         let hops = coop_recipes::tenant_renewal_watch();
         assert!(hops.iter().any(|h| h.skill == "rfq_create" && h.write));
+    }
+
+    #[tokio::test]
+    async fn custom_dynamic_catalog_runs_through_orchestrator() {
+        let custom = coop_recipes::DynamicCatalog::from_json(&json!([{
+            "event": "compliance.kyc.screen",
+            "domain": "compliance",
+            "category": "onboarding",
+            "hops": [
+                {"id": "1.screen", "target_agent": "kyc-svc", "skill": "sanctions.check"}
+            ]
+        }]))
+        .unwrap();
+        let siblings = AgentRegistry::new(vec![mock("kyc-svc", &["sanctions.check"], MockKind::Echo)]);
+        let cfg = AgentBackendConfig {
+            id: "procurement-orchestrator".into(),
+            kind: coop_registry::AgentBackendKind::LocalOrchestrator,
+            base_url: String::new(),
+            auth_secret: String::new(),
+            auth_style: coop_registry::AuthStyle::Bearer,
+            health_path: String::new(),
+            default_tenant_id: String::new(),
+            skills: vec!["procurement.sequence".into()],
+            routes: vec![],
+            priority: 100,
+            required: false,
+        };
+        let orch = ProcurementOrchestrator::with_catalog(cfg, siblings, Arc::new(custom));
+        let req = JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: "kyc-1".into(),
+            method: "message/send".into(),
+            params: json!({
+                "skill": "procurement.sequence",
+                "message": {"role": "user", "parts": [{"kind": "data", "data": {
+                    "on": "compliance.kyc.screen",
+                    "data": {"entity": "Acme"}
+                }}]}
+            }),
+        };
+        let resp = orch.dispatch_skill("procurement.sequence", &req).await.unwrap();
+        let data = &resp.result.unwrap()["artifact"]["data"];
+        assert_eq!(data["domain"], "compliance");
+        assert_eq!(data["category"], "onboarding");
+        assert_eq!(data["state"], "completed");
+        assert_eq!(data["hops"][0]["skill"], "sanctions.check");
     }
 }

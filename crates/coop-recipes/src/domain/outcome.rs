@@ -148,6 +148,10 @@ pub struct QualityCounts {
 
 impl QualityCounts {
     pub fn record(&mut self, hop: &Value) {
+        if HopStatus::from_value(hop) == Some(HopStatus::Skipped) {
+            self.skipped += 1;
+            return;
+        }
         if let Some(q) = HopQuality::from_value(hop) {
             match q {
                 HopQuality::Real => self.real += 1,
@@ -266,6 +270,20 @@ mod tests {
             derive_run_state(&hops, &[], None),
             RunState::CompletedWithWarnings
         );
+    }
+
+    #[test]
+    fn skipped_status_counts_as_skipped_even_with_quality_field() {
+        let hops = vec![
+            json!({"id":"a","status":"skipped","quality":"real"}),
+            json!({"id":"b","status":"skipped","quality":"failed"}),
+            json!({"id":"c","status":"ok","quality":"real"}),
+        ];
+        let report = quality_report(&hops);
+        assert_eq!(report["skipped"], 2);
+        assert_eq!(report["real"], 1);
+        assert_eq!(report["failed"], 0);
+        assert_eq!(report["fully_real"], true);
     }
 
     #[test]

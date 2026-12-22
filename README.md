@@ -101,25 +101,20 @@ Hop definitions (*what*, not *when*) are shared by `coop-temporal` and the demo 
 
 ```mermaid
 flowchart TB
-  subgraph procurement ["procurement (categorized recipes)"]
-    SIG["signals"]
-    CAP["capability"]
-    TEN["tenant"]
-    CON["contracts"]
-    CAT["ProcurementCatalog\n(declarative table)"]
-    SIG --> CAT
-    CAP --> CAT
-    TEN --> CAT
-    CON --> CAT
+  subgraph workflows ["Built-in & Custom Workflows"]
+    PROC["procurement\n(signals · capability · tenant · contracts\n+ rules::arg_rules / briefing_rules)"]
+    DYN["DynamicCatalog\n(JSON / runtime specs)"]
   end
 
-  subgraph app ["application (use cases)"]
+  subgraph app ["application (workflow-agnostic)"]
+    CAT["StaticCatalog · CompositeCatalog"]
     RES["SequenceResolver"]
     BR["BriefingEngine"]
+    CAT --> RES
   end
 
-  subgraph domain ["domain (model + ports)"]
-    VO["SequenceHop · ForeachSpec\nQualityCounts · ToolSchema · ArgRules"]
+  subgraph domain ["domain (model + object-safe ports)"]
+    VO["SequenceHop · ForeachSpec · RecipeSpec\nQualityCounts · ToolSchema · ArgRules"]
     PORTS["RecipeCatalog · CountryResolver\nNameNormalizer · PayloadExtractor\nPayloadClassifier"]
   end
 
@@ -128,6 +123,8 @@ flowchart TB
     REF["TableCountryResolver\nSuffixNameNormalizer"]
   end
 
+  PROC -.->|feeds| CAT
+  DYN -.->|implements| PORTS
   CAT -.->|implements| PORTS
   MCP_A -.->|implements| PORTS
   REF -.->|implements| PORTS
