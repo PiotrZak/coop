@@ -20,23 +20,7 @@ pub fn for_skill(skill: &str) -> Result<Scope> {
         Scope::AgentConsult
     } else if s == "peer.message" {
         Scope::ToolInvoke
-    } else if is_procurement_mcp_read_skill(s) {
-        // Read-ish procurement MCP tools — Operator may invoke without Act elevation.
-        Scope::ToolInvoke
     } else {
         Scope::TaskExecute
     })
-}
-
-fn is_procurement_mcp_read_skill(skill: &str) -> bool {
-    matches!(
-        skill,
-        "oc_coverage"
-            | "oc_tender_search"
-            | "oc_recent"
-            | "oc_process_history"
-            | "search_policy"
-            | "supplier_list"
-            | "list_suppliers"
-    )
 }

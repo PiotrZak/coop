@@ -217,9 +217,11 @@ fn redact_value(v: &Value) -> Value {
             }
             Value::Array(items)
         }
-        Value::String(s) if s.len() > MAX_STRING => {
-            Value::String(format!("{}…[+{} chars]", &s[..MAX_STRING], s.len() - MAX_STRING))
-        }
+        Value::String(s) if s.len() > MAX_STRING => Value::String(format!(
+            "{}…[+{} chars]",
+            &s[..MAX_STRING],
+            s.len() - MAX_STRING
+        )),
         other => other.clone(),
     }
 }
@@ -306,6 +308,21 @@ where
     F: FnOnce(SpanSink) -> Fut,
     Fut: std::future::Future<Output = T>,
 {
+    observe_root_if(name, attrs, f, |_| true).await
+}
+
+/// Run `f` as a root trace, exporting it only when `should_export` accepts its result.
+pub async fn observe_root_if<F, Fut, T, P>(
+    name: &str,
+    attrs: SpanAttrs,
+    f: F,
+    should_export: P,
+) -> T
+where
+    F: FnOnce(SpanSink) -> Fut,
+    Fut: std::future::Future<Output = T>,
+    P: FnOnce(&T) -> bool,
+{
     let Some(client) = Langfuse::global() else {
         return f(SpanSink(Arc::new(Mutex::new(attrs)))).await;
     };
@@ -319,9 +336,11 @@ where
     };
     let result = SPAN_CTX.scope(ctx, f(sink.clone())).await;
     let end_ns = now_nanos();
-    let attrs = take_attrs(&sink);
-    let span = build_span(name, &trace_id, &span_id, None, start_ns, end_ns, &attrs);
-    client.export_fire_and_forget(vec![span]);
+    if should_export(&result) {
+        let attrs = take_attrs(&sink);
+        let span = build_span(name, &trace_id, &span_id, None, start_ns, end_ns, &attrs);
+        client.export_fire_and_forget(vec![span]);
+    }
     result
 }
 
@@ -387,7 +406,15 @@ mod tests {
             user_id: Some("agent-1".into()),
             ..Default::default()
         };
-        let s = build_span("a2a.message_send", &new_trace_id(), &new_span_id(), None, 1, 2, &attrs);
+        let s = build_span(
+            "a2a.message_send",
+            &new_trace_id(),
+            &new_span_id(),
+            None,
+            1,
+            2,
+            &attrs,
+        );
         assert_eq!(s["name"], "a2a.message_send");
         assert!(s["attributes"].as_array().unwrap().len() >= 3);
     }

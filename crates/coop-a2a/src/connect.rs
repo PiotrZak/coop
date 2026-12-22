@@ -85,12 +85,6 @@ impl ConnectRequest {
             ),
             "mcp" => {
                 let id = id.unwrap_or_else(|| "mcp".into());
-                if skills.is_empty() {
-                    return Err(
-                        "skills required for mcp connect (persisted to Redis; no hardcoded catalog)"
-                            .into(),
-                    );
-                }
                 let style = parse_mcp_auth_style(self.auth_style.as_deref())?;
                 mcp_config_with_auth(id, base_url, secret, skills, style)
             }
@@ -122,12 +116,34 @@ fn parse_mcp_auth_style(raw: Option<&str>) -> Result<AuthStyle, String> {
 
 /// Parse + health-check (no shared locks).
 pub async fn prepare(req: ConnectRequest) -> Result<Prepared, String> {
-    let (cfg, fleet_id, for_agent) = req.into_config()?;
-    let backend = build_backend(&cfg).ok_or("kind cannot be connected")?;
+    let (mut cfg, fleet_id, for_agent) = req.into_config()?;
+    let mut backend = build_backend(&cfg).ok_or("kind cannot be connected")?;
     backend
         .ensure_ready()
         .await
         .map_err(|e| format!("upstream not ready: {e}"))?;
+    if cfg.kind == AgentBackendKind::Mcp {
+        let discovered = backend
+            .list_mcp_tools()
+            .await
+            .map_err(|e| format!("upstream not ready: MCP tools/list: {e}"))?
+            .unwrap_or_default();
+        if discovered.is_empty() {
+            return Err("upstream not ready: MCP tools/list returned no tools".into());
+        }
+        cfg.skills = if cfg.skills.is_empty() {
+            discovered
+        } else {
+            cfg.skills
+                .into_iter()
+                .filter(|skill| discovered.iter().any(|d| d == skill))
+                .collect()
+        };
+        if cfg.skills.is_empty() {
+            return Err("none of the requested MCP skills exist on the server".into());
+        }
+        backend = build_backend(&cfg).ok_or("kind cannot be connected")?;
+    }
     Ok(Prepared {
         backend,
         fleet_id,

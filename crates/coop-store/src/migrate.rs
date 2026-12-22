@@ -1,4 +1,4 @@
-//! Schema 1 → 2 backfill ([PLAN_REDIS](../../../docs/PLAN_REDIS.md) §11).
+//! Schema 1 → 2 backfill ([SECURITY_AND_DATA](../../../docs/SECURITY_AND_DATA.md) §3).
 //!
 //! Hub Redis layout only (fleet edges, grants SET, drop legacy skill index).
 //! Not journey / MCP / procurement business logic — keep independent of recipes.

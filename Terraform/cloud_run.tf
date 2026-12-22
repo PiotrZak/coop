@@ -28,6 +28,43 @@ resource "google_cloud_run_v2_service" "coop" {
       }
 
       dynamic "env" {
+        for_each = var.temporal_address != "" ? [1] : []
+        content {
+          name  = "TEMPORAL_ADDRESS"
+          value = var.temporal_address
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.temporal_address != "" ? [1] : []
+        content {
+          name  = "TEMPORAL_NAMESPACE"
+          value = var.temporal_namespace
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.temporal_address != "" ? [1] : []
+        content {
+          name  = "TEMPORAL_TASK_QUEUE"
+          value = var.temporal_task_queue
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.temporal_address != "" && var.temporal_api_key_secret != "" ? [1] : []
+        content {
+          name = "TEMPORAL_API_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = var.temporal_api_key_secret
+              version = "latest"
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
         for_each = var.agents_service_url != "" ? [1] : []
         content {
           name  = "AGENTS_SERVICE_URL"
@@ -148,9 +185,11 @@ resource "google_cloud_run_v2_service" "coop" {
     google_project_service.run,
   ]
   lifecycle {
-  # deploy.yml owns the image; Terraform only sets it on first create/import.
-  ignore_changes = [
+    # deploy.yml owns the image and deployment labels.
+    ignore_changes = [
       template[0].containers[0].image,
+      template[0].labels,
+      labels,
       client,
       client_version,
     ]
@@ -256,9 +295,11 @@ resource "google_cloud_run_v2_service" "temporal_worker" {
     google_project_service.run,
   ]
   lifecycle {
-    # deploy.yml owns the image; Terraform only sets it on first create/import.
+    # deploy.yml owns the image and deployment labels.
     ignore_changes = [
       template[0].containers[0].image,
+      template[0].labels,
+      labels,
       client,
       client_version,
     ]

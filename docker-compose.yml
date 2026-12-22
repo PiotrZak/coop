@@ -10,7 +10,7 @@
 #
 # Defaults: agents-stub + COOP_DRY_RUN=1 (no real Lindle required).
 # After up: connect Lindle/MAS via POST /agents/connect (gateway-service-key).
-# See docs/ENV.md — env AGENTS_* / MAS_* are ignored at boot.
+# See docs/OPERATIONS.md — env AGENTS_* / MAS_* are ignored at boot.
 
 services:
   redis:

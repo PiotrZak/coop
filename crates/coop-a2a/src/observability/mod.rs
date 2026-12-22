@@ -2,4 +2,4 @@
 
 pub mod langfuse;
 
-pub use langfuse::{observe_child, observe_root, Langfuse, SpanAttrs, SpanSink};
+pub use langfuse::{observe_child, observe_root, observe_root_if, Langfuse, SpanAttrs, SpanSink};

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Basic capability journey for tenant acme:
-#   mcp-lindle: list-all-suppliers → renewal-impact-analysis →
-#               supplier-concentration-analysis → top-risk-suppliers
-#   pipeworx:   oc_coverage → oc_tender_search
+# Risk & renewal market scan for tenant acme (`risk.renewal.market_scan`):
+#   Signal: mcp-lindle top-risk-suppliers → renewal-impact-analysis
+#   Market: pipeworx oc_coverage → foreach oc_tender_search (query = risk name)
 #
 # Prerequisites: coop-gateway up (COOP_PROCUREMENT_ORCHESTRATOR=1), fleet procurement,
 # mcp-lindle already connected (secret in Redis) or set LINDLE_MCP_URL + MCP_SERVER_SECRET.
-#   ./scripts/run-capability-journey-acme.sh
+#   COOP_URL=http://127.0.0.1:7099 ./scripts/run-capability-journey-acme.sh
 #
 # Env (.env):
 #   PIPEWORX_API_KEY                              optional Bearer
@@ -42,7 +41,7 @@ echo "==> Connect pipeworx (OCDS sink)"
 connect pipeworx "$(jq -n \
   --arg url "${MCP_OPEN_CONTRACTING_URL:-https://gateway.pipeworx.io/open-contracting}" \
   --arg secret "${PIPEWORX_API_KEY:-anonymous}" \
-  '{kind:"mcp",id:"pipeworx",base_url:$url,auth_secret:$secret,auth_style:"bearer",fleet_id:"procurement",for_agent:"agents-http",skills:["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]}')"
+  '{kind:"mcp",id:"pipeworx",base_url:$url,auth_secret:$secret,auth_style:"bearer",fleet_id:"procurement",for_agent:"agents-http"}')"
 
 if [[ -n "${LINDLE_MCP_URL:-}" && -n "${MCP_SERVER_SECRET:-}" ]]; then
   echo "==> Reconnect mcp-lindle (graph source)"
@@ -50,12 +49,12 @@ if [[ -n "${LINDLE_MCP_URL:-}" && -n "${MCP_SERVER_SECRET:-}" ]]; then
     --arg url "$LINDLE_MCP_URL" \
     --arg secret "$MCP_SERVER_SECRET" \
     --arg tenant "$TENANT" \
-    '{kind:"mcp",id:"mcp-lindle",base_url:$url,auth_secret:$secret,auth_style:"mcp_secret",fleet_id:"procurement",for_agent:"agents-http",default_tenant_id:$tenant,skills:["list-all-suppliers","list-all-contracts","list-all-invoices","renewal-impact-analysis","supplier-concentration-analysis","top-risk-suppliers","supplier-lookup","vendor-risk-analysis","obligation-status-check","contract-dependency-lookup"]}')"
+    '{kind:"mcp",id:"mcp-lindle",base_url:$url,auth_secret:$secret,auth_style:"mcp_secret",fleet_id:"procurement",for_agent:"agents-http",default_tenant_id:$tenant}')"
 else
   echo "using existing mcp-lindle connection (set LINDLE_MCP_URL + MCP_SERVER_SECRET to reconnect)"
 fi
 
-echo "==> Run capability.journey.basic for tenant=${TENANT}"
+echo "==> Run risk.renewal.market_scan for tenant=${TENANT}"
 RESP=$(curl -sS -X POST "${COOP_URL}/a2a" "${AUTH[@]}" \
   -d "$(jq -n \
     --arg tenant "$TENANT" \
@@ -69,9 +68,9 @@ RESP=$(curl -sS -X POST "${COOP_URL}/a2a" "${AUTH[@]}" \
           parts:[{
             kind:"data",
             data:{
-              on:"capability.journey.basic",
+              on:"risk.renewal.market_scan",
               dry_run:false,
-              data:{ tenant_id:$tenant, query:"procurement", limit:3 }
+              data:{ tenant_id:$tenant, limit:3 }
             }
           }]
         }
@@ -81,7 +80,7 @@ echo "$RESP" | jq '{
   status: .result.status,
   on: .result.artifact.data.on,
   dry_run: .result.artifact.data.dry_run,
-  hops: [.result.artifact.data.hops[]? | {id, target_agent, skill, status}]
+  hops: [.result.artifact.data.hops[]? | {id, target_agent, skill, status, foreach:(.foreach // null)}]
 }'
 
 if [[ "${DRY_RUN_FULL:-0}" == "1" ]]; then
