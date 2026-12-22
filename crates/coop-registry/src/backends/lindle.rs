@@ -95,11 +95,7 @@ pub fn mcp_config_with_auth(
         auth_style,
         health_path: "/mcp/".into(),
         default_tenant_id: "demo-tenant".into(),
-        skills: if skills.is_empty() {
-            vec!["task.read".into()]
-        } else {
-            skills
-        },
+        skills,
         priority: 0,
         required: false,
         routes: vec![],

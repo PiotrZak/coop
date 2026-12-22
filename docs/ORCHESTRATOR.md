@@ -21,13 +21,13 @@ Registered as `target_agent=procurement-orchestrator`. **One skill:** `procureme
 
 | Field | Role |
 |-------|------|
-| `on` | `capability.journey` · `capability.journey.basic` · `contract.pipeline.draft` · `contract.pipeline.negotiate` · `contract.pipeline.close` |
+| `on` | `capability.journey` · `risk.renewal.market_scan` · `contract.pipeline.draft` · `contract.pipeline.negotiate` · `contract.pipeline.close` |
 | `sequence[]` | Inject hops after a stage, or full custom if `on` omitted |
 | `dry_run` | Plan only |
 | `data` / `steps.{id\|skill}` | Shared or per-hop payload |
 
 ```text
-capability.journey.basic        → mcp-lindle graph pull → Pipeworx OCDS
+risk.renewal.market_scan        → Risk & renewal market scan (Lindle signals → Pipeworx tenders)
 capability.journey              → MCP pull (mcp-lindle) → push (pipeworx)
                                 → Discover → Analyze → Decide → Negotiate → Act → Audit
 contract.pipeline.draft         → request → draft → dpa → «review_drafts»

@@ -6,18 +6,24 @@ use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
 use anyhow::{anyhow, bail, Context, Result};
+use coop_recipes::ToolSchema;
 use coop_registry::AgentBackendConfig;
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 #[derive(Clone)]
 pub struct McpClient {
     base: HttpBackendBase,
+    tools: Arc<Mutex<Option<HashMap<String, ToolSchema>>>>,
 }
 
 impl McpClient {
     pub fn new(cfg: AgentBackendConfig) -> Self {
         Self {
             base: HttpBackendBase::new(cfg),
+            tools: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -38,7 +44,9 @@ impl McpClient {
         let mut args = message.data_value().unwrap_or_else(|| json!({}));
         if let Some(obj) = args.as_object_mut() {
             obj.remove("tenant_id");
+            obj.remove("tenantId");
             obj.remove("tenant");
+            obj.remove("prior_hops");
         }
         args
     }
@@ -74,6 +82,51 @@ impl McpClient {
             return Err(anyhow!("MCP tools/call error: {err}"));
         }
         Ok(resp.get("result").cloned().unwrap_or(resp))
+    }
+
+    async fn tools_list(&self, tenant: &str) -> Result<HashMap<String, ToolSchema>> {
+        let body = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/list",
+            "params": {}
+        });
+        let resp = self.post_mcp(&body, tenant).await?;
+        if let Some(err) = resp.get("error") {
+            return Err(anyhow!("MCP tools/list error: {err}"));
+        }
+        let tools = resp
+            .pointer("/result/tools")
+            .or_else(|| resp.get("tools"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut out = HashMap::new();
+        for tool in tools {
+            if let (Some(name), Some(schema)) = (
+                tool.get("name").and_then(|v| v.as_str()),
+                ToolSchema::from_mcp_tool(&tool),
+            ) {
+                out.insert(name.to_string(), schema);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn cached_schema(&self, skill: &str) -> Option<ToolSchema> {
+        {
+            let guard = self.tools.lock().await;
+            if let Some(map) = guard.as_ref() {
+                return map.get(skill).cloned();
+            }
+        }
+        let listed = self
+            .tools_list(&self.base.cfg.default_tenant_id)
+            .await
+            .ok()?;
+        let schema = listed.get(skill).cloned();
+        *self.tools.lock().await = Some(listed);
+        schema
     }
 
     fn mcp_url(base: &str) -> String {
@@ -168,6 +221,26 @@ impl AgentBackend for McpClient {
                 .forward(skill, &message_from_params(&req.params))
                 .await?;
             Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+        })
+    }
+
+    fn tool_schema<'a>(
+        &'a self,
+        skill: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<ToolSchema>> + Send + 'a>> {
+        Box::pin(async move { self.cached_schema(skill).await })
+    }
+
+    fn list_mcp_tools(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Vec<String>>>> + Send + '_>>
+    {
+        Box::pin(async move {
+            let listed = self.tools_list(&self.base.cfg.default_tenant_id).await?;
+            let mut names: Vec<String> = listed.keys().cloned().collect();
+            names.sort();
+            *self.tools.lock().await = Some(listed);
+            Ok(Some(names))
         })
     }
 }

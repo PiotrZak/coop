@@ -525,6 +525,14 @@ mod tests {
                         "capabilities": {},
                         "serverInfo": { "name": "mock-mcp", "version": "0" }
                     }),
+                    "tools/list" => serde_json::json!({
+                        "tools": [
+                            { "name": "oc_coverage", "inputSchema": { "type": "object", "properties": {} } },
+                            { "name": "search_policy", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } } },
+                            { "name": "supplier_list", "inputSchema": { "type": "object", "properties": {} } },
+                            { "name": "list_suppliers", "inputSchema": { "type": "object", "properties": {} } }
+                        ]
+                    }),
                     "tools/call" => {
                         let name = body
                             .pointer("/params/name")
@@ -561,7 +569,7 @@ mod tests {
                     base_url: mcp_base,
                     auth_secret: "anonymous".into(),
                     kind: Some("mcp".into()),
-                    skills: Some(vec![skill.into()]),
+                    skills: None,
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: auth_style.map(str::to_string),
@@ -657,7 +665,7 @@ mod tests {
                     base_url: mcp_base,
                     auth_secret: "anonymous".into(),
                     kind: Some("mcp".into()),
-                    skills: Some(vec!["oc_coverage".into()]),
+                    skills: None,
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: Some("bearer".into()),
@@ -721,7 +729,7 @@ mod tests {
                     base_url: base,
                     auth_secret: secret,
                     kind: Some("mcp".into()),
-                    skills: Some(vec!["oc_coverage".into()]),
+                    skills: None,
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: Some("bearer".into()),

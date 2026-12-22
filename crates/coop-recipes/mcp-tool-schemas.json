@@ -1,0 +1,4386 @@
+{
+  "fetched_at": "2026-12-22T17:54:56Z",
+  "note": "Live MCP tools/list snapshot for Coop procurement. Pipeworx authenticated tools/list returned the full gateway catalog; this file keeps the open-contracting pack Coop recipes call. Kendrickjr tools/list currently emits Zod internals, so inputSchema here is JSON Schema converted from the same running server.",
+  "servers": {
+    "mcp-lindle": {
+      "transport": "http",
+      "url": "http://127.0.0.1:8000/mcp/",
+      "source": "live tools/list",
+      "tool_count": 14,
+      "tools": [
+        {
+          "name": "supplier-lookup",
+          "description": "Find suppliers for a project or analyse a vendor by name.",
+          "inputSchema": {
+            "properties": {
+              "project_id": {
+                "default": null,
+                "title": "Project Id",
+                "type": "string"
+              },
+              "vendor_name": {
+                "default": null,
+                "title": "Vendor Name",
+                "type": "string"
+              }
+            },
+            "title": "supplier_lookupArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "vendor-risk-analysis",
+          "description": "Risk profile for a supplier including contracts and obligations.",
+          "inputSchema": {
+            "properties": {
+              "vendor_name": {
+                "title": "Vendor Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "vendor_name"
+            ],
+            "title": "vendor_risk_analysisArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "renewal-impact-analysis",
+          "description": "Contracts expiring within days_ahead (default 90).",
+          "inputSchema": {
+            "properties": {
+              "days_ahead": {
+                "default": null,
+                "title": "Days Ahead",
+                "type": "integer"
+              }
+            },
+            "title": "renewal_impact_analysisArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "contract-dependency-lookup",
+          "description": "Contract details with lines, obligations, invoices.",
+          "inputSchema": {
+            "properties": {
+              "contract_id": {
+                "title": "Contract Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "contract_id"
+            ],
+            "title": "contract_dependency_lookupArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "top-risk-suppliers",
+          "description": "Highest-risk suppliers by average contract risk score.",
+          "inputSchema": {
+            "properties": {
+              "limit": {
+                "default": null,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            "title": "top_risk_suppliersArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "obligation-status-check",
+          "description": "Obligations filtered by status (overdue, pending, completed).",
+          "inputSchema": {
+            "properties": {
+              "status": {
+                "default": null,
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "title": "obligation_status_checkArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "supplier-concentration-analysis",
+          "description": "Suppliers with multiple contracts \u2014 concentration risk.",
+          "inputSchema": {
+            "properties": {},
+            "title": "supplier_concentration_analysisArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "list-all-suppliers",
+          "description": "List all suppliers in the graph.",
+          "inputSchema": {
+            "properties": {
+              "limit": {
+                "default": null,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            "title": "list_all_suppliersArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "list-all-contracts",
+          "description": "List all contracts in the graph.",
+          "inputSchema": {
+            "properties": {
+              "limit": {
+                "default": null,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            "title": "list_all_contractsArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "list-all-invoices",
+          "description": "List all invoices in the graph.",
+          "inputSchema": {
+            "properties": {
+              "limit": {
+                "default": null,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            "title": "list_all_invoicesArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "list-supplier-subprocessors",
+          "description": "List N-tier subprocessors under a prime supplier.",
+          "inputSchema": {
+            "properties": {
+              "supplier_id": {
+                "title": "Supplier Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "title": "list_supplier_subprocessorsArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "subprocessor-blast-radius",
+          "description": "Contracts and primes exposed if a subprocessor is flagged.",
+          "inputSchema": {
+            "properties": {
+              "subprocessor_id": {
+                "default": null,
+                "title": "Subprocessor Id",
+                "type": "string"
+              },
+              "event_id": {
+                "default": null,
+                "title": "Event Id",
+                "type": "string"
+              }
+            },
+            "title": "subprocessor_blast_radiusArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "n-tier-concentration",
+          "description": "Shared subprocessors/components across primes.",
+          "inputSchema": {
+            "properties": {},
+            "title": "n_tier_concentrationArguments",
+            "type": "object"
+          }
+        },
+        {
+          "name": "vulnerability-index",
+          "description": "Supply-chain vulnerability scores for shared dependencies.",
+          "inputSchema": {
+            "properties": {},
+            "title": "vulnerability_indexArguments",
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "pipeworx": {
+      "transport": "http",
+      "url": "https://gateway.pipeworx.io/open-contracting",
+      "source": "live tools/list",
+      "discovered_tool_count": 8375,
+      "tool_count": 4,
+      "tools": [
+        {
+          "name": "oc_tender_search",
+          "description": "Search international public procurement, government tenders, contract notices, and contract awards published under the OCDS Open Contracting Data Standard. Covers 18 national and subnational publishers across developing countries and Europe: Africa (Kenya, Nigeria, Ghana, Zambia, Liberia, Rwanda, Tanzania), Latin America (Uruguay, Honduras, Guatemala, Peru, Dominican Republic, Mexico/Oaxaca), the Balkans (Albania, Kosovo, Croatia), Thailand (Bangkok), and Italy (ANAC anti-corruption authority). Free-text query matches tender title, buyer (procuring government entity), and description, and works in English even though most publishers file their text in Spanish, Albanian, Croatian, Italian or Thai: the query is searched alongside its equivalents in the language of the country you filter to, so \"Ministry of Health\" also finds \"MINISTERIO DE SALUD\". The response echoes every spelling it searched in query_match. Filter by country, status (e.g. tender, award, complete), category (works | goods | services), min_value (tender value floor), and days (recently released). Returns one row per contracting process (latest release) with buyer, value, procurement method, deadlines, and award details when present. Data is refreshed weekly from official OCDS publications (OCP Data Registry). Use oc_coverage first to see which countries have data and how fresh it is.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Free-text matched (case-insensitive) against tender title, buyer, and description, e.g. \"road construction\", \"medical supplies\", \"ministry of health\"."
+              },
+              "country": {
+                "type": "string",
+                "description": "Country name, forgiving match (e.g. \"Thailand\", \"mexico\", \"kosovo\"). One of: Albania | Argentina | Croatia | Dominican Republic | Ghana | Guatemala | Honduras | Italy | Kenya | Kosovo | Liberia | Mexico | Nigeria | Peru | Rwanda | Tanzania | Thailand | Uruguay | Zambia."
+              },
+              "status": {
+                "type": "string",
+                "description": "Contracting process status, e.g. \"tender\", \"award\", \"complete\"."
+              },
+              "category": {
+                "type": "string",
+                "description": "Main procurement category. One of: works | goods | services."
+              },
+              "min_value": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Only processes whose tender value is at or above this (in the publisher's currency)."
+              },
+              "days": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Only releases published within this many days."
+              },
+              "limit": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Max results (1-100, default 20)."
+              }
+            },
+            "required": [],
+            "examples": [
+              {
+                "query": "Ministry of Health",
+                "country": "Dominican Republic",
+                "limit": 5
+              },
+              {
+                "query": "Ministry of Defence",
+                "country": "Croatia",
+                "limit": 3
+              },
+              {
+                "query": "road construction",
+                "country": "Kenya",
+                "limit": 5
+              },
+              {
+                "query": "medical supplies",
+                "country": "Peru",
+                "category": "goods",
+                "min_value": 50000,
+                "days": 30,
+                "limit": 10
+              }
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "openWorldHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "cost": {
+              "all": 1
+            }
+          }
+        },
+        {
+          "name": "oc_recent",
+          "description": "Most recently published government procurement releases, new tenders and fresh contract awards across all covered OCDS publishers (Kenya, Nigeria, Ghana, Zambia, Liberia, Rwanda, Tanzania, Uruguay, Honduras, Guatemala, Peru, Dominican Republic, Mexico/Oaxaca, Albania, Kosovo, Croatia, Thailand/Bangkok, Italy), newest first. Optionally filter to one country and adjust the lookback window. The \"what public tenders just came out\" view over the weekly-refreshed OCP Data Registry feed.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "country": {
+                "type": "string",
+                "description": "Country name, forgiving match. One of: Albania | Argentina | Croatia | Dominican Republic | Ghana | Guatemala | Honduras | Italy | Kenya | Kosovo | Liberia | Mexico | Nigeria | Peru | Rwanda | Tanzania | Thailand | Uruguay | Zambia."
+              },
+              "days": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Lookback window in days (default 14)."
+              },
+              "limit": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "Max results (1-100, default 20)."
+              }
+            },
+            "required": [],
+            "examples": [
+              {
+                "country": "Dominican Republic",
+                "days": 60,
+                "limit": 20
+              }
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "openWorldHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "cost": {
+              "all": 1
+            }
+          }
+        },
+        {
+          "name": "oc_process_history",
+          "description": "Full release history for a single contracting process, looked up by its OCID (Open Contracting ID, as returned by oc_tender_search / oc_recent). Returns every OCDS release in chronological order, showing the tender -> award -> contract progression: planning and tender notices, deadline changes, and the eventual award with supplier and amount. Use it to trace how a specific government tender played out.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "ocid": {
+                "type": "string",
+                "description": "The Open Contracting ID of the process, e.g. \"ocds-abc123-000-00001\"."
+              }
+            },
+            "required": [
+              "ocid"
+            ],
+            "examples": [
+              {
+                "ocid": "ocds-xqjsxa-30947049"
+              }
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "openWorldHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "cost": {
+              "all": 1
+            }
+          }
+        },
+        {
+          "name": "oc_coverage",
+          "description": "Which open-contracting procurement data is currently available: per-country publisher name, release and contracting-process counts, and latest-release freshness. Call this first to learn which of the 18 covered countries (Albania, Croatia, Dominican Republic, Ghana, Guatemala, Honduras, Italy, Kenya, Kosovo, Liberia, Mexico/Oaxaca, Nigeria, Peru, Rwanda, Tanzania, Thailand/Bangkok, Uruguay, Zambia) have data, how much, and how current the data is before relying on it.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "examples": [
+              {}
+            ]
+          },
+          "annotations": {
+            "readOnlyHint": true,
+            "openWorldHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "cost": {
+              "all": 1
+            }
+          }
+        }
+      ]
+    },
+    "mcp-enterprise-proc": {
+      "transport": "stdio",
+      "command": "node dist/server.js",
+      "repo": "kendrickjr/procurement-mcp-server",
+      "source": "live tools/list names; inputSchema converted from server Zod because tools/list did not return JSON Schema",
+      "tool_count": 84,
+      "tools": [
+        {
+          "name": "search_policy",
+          "description": "Search procurement policies, regulations, and compliance documents using semantic and keyword search",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "documentType": {
+                "type": "string",
+                "enum": [
+                  "POLICY",
+                  "REGULATION",
+                  "SOP",
+                  "MANUAL",
+                  "CIRCULAR",
+                  "BIDDING_DOCUMENT",
+                  "CONTRACT_TEMPLATE",
+                  "CONTRACT",
+                  "REPORT",
+                  "OTHER"
+                ]
+              },
+              "department": {
+                "type": "string"
+              },
+              "effectiveDate": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number",
+                "default": 20
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "ask_compliance_question",
+          "description": "Ask a compliance question about procurement policies and get answer with citations",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "context": {
+                "type": "string"
+              },
+              "jurisdiction": {
+                "type": "string"
+              },
+              "documentFilters": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "question"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "explain_clause",
+          "description": "Explain a specific clause from a procurement document in plain language, professional terms, or legal language",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "type": "string"
+              },
+              "clauseReference": {
+                "type": "string"
+              },
+              "audience": {
+                "type": "string",
+                "enum": [
+                  "beginner",
+                  "professional",
+                  "legal"
+                ],
+                "default": "professional"
+              }
+            },
+            "required": [
+              "clauseReference"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "recommend_procurement_method",
+          "description": "Recommend the appropriate procurement method based on category, value, urgency, and other factors",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "procurementCategory": {
+                "type": "string"
+              },
+              "estimatedValue": {
+                "type": "number"
+              },
+              "urgency": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ]
+              },
+              "fundingSource": {
+                "type": "string"
+              },
+              "organizationType": {
+                "type": "string"
+              },
+              "justification": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "procurementCategory",
+              "estimatedValue",
+              "urgency",
+              "fundingSource",
+              "organizationType"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_compliance_checklist",
+          "description": "Generate a compliance checklist for a procurement process based on method and category",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "procurementMethod": {
+                "type": "string"
+              },
+              "procurementCategory": {
+                "type": "string"
+              },
+              "estimatedValue": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "procurementMethod",
+              "procurementCategory",
+              "estimatedValue"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "compare_policy_versions",
+          "description": "Compare two versions of a policy document and identify changes",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "documentId1": {
+                "type": "string"
+              },
+              "documentId2": {
+                "type": "string"
+              },
+              "focusArea": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "documentId1",
+              "documentId2"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "create_procurement_plan",
+          "description": "Create a new procurement plan with items for a department and financial year",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "department": {
+                "type": "string"
+              },
+              "financialYear": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "preparedById": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "itemName": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "estimatedCost": {
+                      "type": "number"
+                    },
+                    "procurementMethod": {
+                      "type": "string",
+                      "enum": [
+                        "OPEN_TENDER",
+                        "RESTRICTED_TENDER",
+                        "DIRECT_PROCUREMENT",
+                        "REQUEST_FOR_QUOTATIONS",
+                        "FRAMEWORK_AGREEMENT",
+                        "SINGLE_SOURCE",
+                        "URGENT_PROCUREMENT",
+                        "ELECTRONIC_REVERSE_AUCTION",
+                        "COMPETITIVE_DIALOGUE"
+                      ]
+                    },
+                    "timelineStart": {
+                      "type": "string"
+                    },
+                    "timelineEnd": {
+                      "type": "string"
+                    },
+                    "fundingSource": {
+                      "type": "string"
+                    },
+                    "budgetCode": {
+                      "type": "string"
+                    },
+                    "priority": {
+                      "type": "number"
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "itemName",
+                    "category",
+                    "estimatedCost"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "title",
+              "department",
+              "financialYear",
+              "preparedById",
+              "items"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "validate_procurement_plan",
+          "description": "Validate a procurement plan for completeness and compliance",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "planId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "planId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_procurement_calendar",
+          "description": "Generate a procurement calendar from a plan showing monthly activities",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "planId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "planId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "forecast_procurement_needs",
+          "description": "Forecast procurement needs based on historical data and trends",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "department": {
+                "type": "string"
+              },
+              "financialYear": {
+                "type": "string"
+              }
+            }
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "review_procurement_plan_compliance",
+          "description": "Review a procurement plan for regulatory compliance",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "planId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "planId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_tender_document",
+          "description": "Generate a complete tender document",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "tenderNumber": {
+                "type": "string"
+              },
+              "procuringEntity": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "eligibility": {
+                "type": "string"
+              },
+              "submissionDeadline": {
+                "type": "string"
+              },
+              "contactInfo": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "markdown",
+                  "docx",
+                  "pdf"
+                ],
+                "default": "markdown"
+              }
+            },
+            "required": [
+              "title",
+              "tenderNumber",
+              "procuringEntity",
+              "description",
+              "scope",
+              "submissionDeadline"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_invitation_to_tender",
+          "description": "Generate an Invitation to Tender (ITT) document",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "tenderNumber": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "procuringEntity": {
+                "type": "string"
+              },
+              "submissionDeadline": {
+                "type": "string"
+              },
+              "briefDescription": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenderNumber",
+              "title",
+              "procuringEntity",
+              "submissionDeadline",
+              "briefDescription"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_instructions_to_bidders",
+          "description": "Generate instructions to bidders for a tender",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "tenderNumber": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenderNumber"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_scope_of_work",
+          "description": "Generate a Scope of Work (SoW) document",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "objectives": {
+                "type": "string"
+              },
+              "deliverables": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "timeline": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "objectives",
+              "deliverables"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_technical_specifications",
+          "description": "Generate technical specifications for procurement items",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "itemName": {
+                "type": "string"
+              },
+              "specifications": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "parameter": {
+                      "type": "string"
+                    },
+                    "requirement": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "parameter",
+                    "requirement"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "itemName",
+              "specifications"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_evaluation_criteria",
+          "description": "Generate evaluation criteria with weights",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "criteria": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "weight": {
+                      "type": "number"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "passFail": {
+                      "type": "boolean",
+                      "default": false
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "weight"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "criteria"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_conditions_of_contract",
+          "description": "Generate standard conditions of contract",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "contractType": {
+                "type": "string"
+              },
+              "jurisdiction": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "contractType"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_rfq",
+          "description": "Generate a Request for Quotations (RFQ) document",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "rfqNumber": {
+                "type": "string"
+              },
+              "procuringEntity": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "number"
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "quantity"
+                  ]
+                }
+              },
+              "submissionDeadline": {
+                "type": "string"
+              },
+              "deliveryLocation": {
+                "type": "string"
+              },
+              "paymentTerms": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "procuringEntity",
+              "items",
+              "submissionDeadline"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_rfp",
+          "description": "Generate a Request for Proposals (RFP) document",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "rfpNumber": {
+                "type": "string"
+              },
+              "procuringEntity": {
+                "type": "string"
+              },
+              "background": {
+                "type": "string"
+              },
+              "objectives": {
+                "type": "string"
+              },
+              "scope": {
+                "type": "string"
+              },
+              "deliverables": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "submissionDeadline": {
+                "type": "string"
+              },
+              "budget": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "title",
+              "procuringEntity",
+              "background",
+              "objectives",
+              "scope",
+              "deliverables",
+              "submissionDeadline"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_eoi",
+          "description": "Generate an Expression of Interest (EOI) document",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "deadline": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "description",
+              "deadline"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_vendor_invitation",
+          "description": "Generate a vendor invitation letter",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "vendorName": {
+                "type": "string"
+              },
+              "eventName": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              },
+              "venue": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "vendorName",
+              "eventName",
+              "date"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "review_rfq_rfp_compliance",
+          "description": "Review an RFQ or RFP for compliance with procurement regulations",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "documentType": {
+                "type": "string",
+                "enum": [
+                  "RFQ",
+                  "RFP",
+                  "EOI"
+                ]
+              },
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "documentType",
+              "content"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "assess_supplier_risk",
+          "description": "Assess supplier risk across financial, legal, performance, and compliance categories",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "verify_supplier_documents",
+          "description": "Verify supplier documents and check expiry status",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_supplier_scorecard",
+          "description": "Generate a supplier performance scorecard",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "check_conflict_of_interest",
+          "description": "Check for potential conflicts of interest with a supplier",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              },
+              "userId": {
+                "type": "string"
+              },
+              "department": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "supplier_due_diligence_report",
+          "description": "Generate a comprehensive supplier due diligence report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "evaluate_bid_compliance",
+          "description": "Evaluate bid compliance against administrative requirements",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "bidId": {
+                "type": "string"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "requirement": {
+                      "type": "string"
+                    },
+                    "met": {
+                      "type": "boolean"
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "requirement",
+                    "met"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "bidId",
+              "requirements"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "score_technical_bid",
+          "description": "Score a bid on technical criteria",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "bidId": {
+                "type": "string"
+              },
+              "criteria": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": "number"
+                    },
+                    "weight": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "score",
+                    "weight"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "bidId",
+              "criteria"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "score_financial_bid",
+          "description": "Score a bid on financial criteria",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "bidId": {
+                "type": "string"
+              },
+              "totalAmount": {
+                "type": "number"
+              },
+              "lowestBid": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "bidId",
+              "totalAmount",
+              "lowestBid"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "compare_bids",
+          "description": "Compare multiple bids side by side with weighted scores",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "tenderNumber": {
+                "type": "string"
+              },
+              "bidIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "tenderNumber",
+              "bidIds"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_bid_evaluation_report",
+          "description": "Generate a comprehensive bid evaluation report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "tenderNumber": {
+                "type": "string"
+              },
+              "bids": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "supplierName": {
+                      "type": "string"
+                    },
+                    "technicalScore": {
+                      "type": "number"
+                    },
+                    "financialScore": {
+                      "type": "number"
+                    },
+                    "weightedScore": {
+                      "type": "number"
+                    },
+                    "totalAmount": {
+                      "type": "number"
+                    },
+                    "recommendation": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "supplierName",
+                    "technicalScore",
+                    "financialScore",
+                    "weightedScore",
+                    "totalAmount",
+                    "recommendation"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "tenderNumber",
+              "bids"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_award_recommendation",
+          "description": "Generate an award recommendation based on evaluation results",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "tenderNumber": {
+                "type": "string"
+              },
+              "recommendedSupplierId": {
+                "type": "string"
+              },
+              "justification": {
+                "type": "string"
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "tenderNumber",
+              "recommendedSupplierId",
+              "justification"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "review_contract",
+          "description": "Review a contract for risks and missing clauses",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "contractId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "contractId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "extract_contract_clauses",
+          "description": "Extract all clauses from a contract",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "contractId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "contractId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "identify_contract_risks",
+          "description": "Identify risks in a contract based on missing or unfavorable clauses",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "contractId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "contractId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "compare_contract_to_template",
+          "description": "Compare a contract against a standard template",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "contractId": {
+                "type": "string"
+              },
+              "templateId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "contractId",
+              "templateId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_contract_risk_report",
+          "description": "Generate a comprehensive contract risk report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "contractId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "contractId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "create_purchase_requisition",
+          "description": "Create a new purchase requisition with items",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "department": {
+                "type": "string"
+              },
+              "requestedById": {
+                "type": "string"
+              },
+              "urgency": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "normal",
+                  "high",
+                  "critical"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "itemName": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "number"
+                    },
+                    "unitPrice": {
+                      "type": "number"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "budgetCode": {
+                      "type": "string"
+                    },
+                    "deliveryDate": {
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "itemName",
+                    "quantity",
+                    "unitPrice"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "title",
+              "department",
+              "requestedById",
+              "items"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "validate_purchase_requisition",
+          "description": "Validate a purchase requisition for completeness",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "requisitionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requisitionId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "route_requisition_for_approval",
+          "description": "Route a requisition through the appropriate approval workflow",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "requisitionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requisitionId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "summarize_requisition",
+          "description": "Summarize a purchase requisition",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "requisitionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requisitionId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "check_requisition_compliance",
+          "description": "Check a requisition against procurement policies",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "requisitionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requisitionId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "create_purchase_order",
+          "description": "Create a new purchase order",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "supplierId": {
+                "type": "string"
+              },
+              "contractId": {
+                "type": "string"
+              },
+              "requisitionId": {
+                "type": "string"
+              },
+              "deliveryDate": {
+                "type": "string"
+              },
+              "taxRate": {
+                "type": "number"
+              },
+              "totalAmount": {
+                "type": "number"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "createdById": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "lineNumber": {
+                      "type": "number"
+                    },
+                    "itemName": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "number"
+                    },
+                    "unitPrice": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "lineNumber",
+                    "itemName",
+                    "quantity",
+                    "unitPrice"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "title",
+              "supplierId",
+              "totalAmount",
+              "createdById",
+              "items"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "validate_purchase_order",
+          "description": "Validate a purchase order for completeness",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "poId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "poId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_delivery_schedule",
+          "description": "Generate a delivery schedule for a purchase order",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "poId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "poId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "calculate_po_tax",
+          "description": "Calculate tax for a purchase order",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "subtotal": {
+                "type": "number"
+              },
+              "taxRate": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "subtotal",
+              "taxRate"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "check_po_against_contract",
+          "description": "Check if a purchase order is within contract limits",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "poId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "poId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "check_budget_availability",
+          "description": "Check if sufficient budget is available for a given amount",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "budgetCode": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "budgetCode",
+              "amount"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "reserve_budget_commitment",
+          "description": "Reserve budget for a procurement commitment",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "budgetCode": {
+                "type": "string"
+              },
+              "referenceType": {
+                "type": "string"
+              },
+              "referenceId": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "number"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "budgetCode",
+              "referenceType",
+              "referenceId",
+              "amount"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "release_budget_commitment",
+          "description": "Release a previously reserved budget commitment",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "commitmentId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "commitmentId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "budget_utilization_summary",
+          "description": "Get a summary of budget utilization by department or financial year",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "department": {
+                "type": "string"
+              },
+              "financialYear": {
+                "type": "string"
+              }
+            }
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "match_po_grn_invoice",
+          "description": "Perform three-way matching between Purchase Order, Goods Received Note, and Invoice",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "poId": {
+                "type": "string"
+              },
+              "grnId": {
+                "type": "string"
+              },
+              "invoiceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "poId",
+              "invoiceId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "detect_invoice_variance",
+          "description": "Detect variances between an invoice and its purchase order",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "invoiceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "invoiceId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "detect_duplicate_invoice",
+          "description": "Check if an invoice number has already been submitted by a supplier",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "invoiceNumber": {
+                "type": "string"
+              },
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "invoiceNumber",
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_payment_recommendation",
+          "description": "Generate a payment recommendation for an invoice based on matching status and due date",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "invoiceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "invoiceId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "three_way_match_report",
+          "description": "Generate a comprehensive three-way matching report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "poId": {
+                "type": "string"
+              },
+              "grnId": {
+                "type": "string"
+              },
+              "invoiceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "poId",
+              "invoiceId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "supplier_performance_summary",
+          "description": "Get a summary of supplier performance metrics",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "supplier_delivery_performance",
+          "description": "Analyze supplier delivery performance",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "supplier_quality_score",
+          "description": "Get supplier quality performance score",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "supplier_contract_compliance",
+          "description": "Check supplier compliance with contract terms",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "supplier_kpi_dashboard_data",
+          "description": "Get supplier KPI dashboard data",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "spend_by_category",
+          "description": "Analyze spend by procurement category",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "department": {
+                "type": "string"
+              },
+              "financialYear": {
+                "type": "string"
+              }
+            }
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "spend_by_supplier",
+          "description": "Analyze spend by supplier",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "department": {
+                "type": "string"
+              },
+              "financialYear": {
+                "type": "string"
+              }
+            }
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "spend_by_department",
+          "description": "Analyze spend by department",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "financialYear": {
+                "type": "string"
+              }
+            }
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "detect_maverick_spending",
+          "description": "Detect maverick spending (procurement outside approved channels)",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "identify_savings_opportunities",
+          "description": "Identify cost savings opportunities in procurement",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_spend_dashboard_data",
+          "description": "Generate comprehensive spend dashboard data",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "get_market_price",
+          "description": "Get current market price for a procurement category",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "itemCategory": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "itemCategory"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "compare_market_prices",
+          "description": "Compare market prices across different regions",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "itemCategory": {
+                "type": "string"
+              },
+              "regions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "itemCategory",
+              "regions"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "forecast_price_trend",
+          "description": "Forecast price trends for a procurement category",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "itemCategory": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "itemCategory"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "detect_price_anomaly",
+          "description": "Detect if a quoted price is anomalous compared to market",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "itemCategory": {
+                "type": "string"
+              },
+              "quotedPrice": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "itemCategory",
+              "quotedPrice"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "market_intelligence_report",
+          "description": "Generate a comprehensive market intelligence report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "itemCategory": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "itemCategory"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "audit_procurement_file",
+          "description": "Audit a procurement file for completeness and compliance",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "referenceType": {
+                "type": "string"
+              },
+              "referenceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "referenceType",
+              "referenceId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "detect_missing_documents",
+          "description": "Detect missing procurement documents across the system",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "check_approval_trail",
+          "description": "Check the approval trail for a procurement entity",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "entityType": {
+                "type": "string"
+              },
+              "entityId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "entityType",
+              "entityId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "detect_procurement_red_flags",
+          "description": "Detect red flags in procurement processes (missing approvals, split procurement, single supplier overuse, etc.)",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "generate_procurement_audit_report",
+          "description": "Generate a comprehensive procurement audit report",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "referenceType": {
+                "type": "string"
+              },
+              "referenceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "referenceType",
+              "referenceId"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "list_integrations",
+          "description": "List all available ERP and document management integrations",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "connect_integration",
+          "description": "Connect to an external ERP or document management system",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "integration_health_check",
+          "description": "Check the health status of an integration",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "connect_all_integrations",
+          "description": "Attempt to connect to all registered integrations",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          },
+          "toolsListReturnedJsonSchema": false
+        },
+        {
+          "name": "fetch_vendors_from_erp",
+          "description": "Fetch vendors/suppliers from an integrated ERP system",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "integrationName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "integrationName"
+            ]
+          },
+          "toolsListReturnedJsonSchema": false
+        }
+      ]
+    },
+    "mcp-zavora-proc": {
+      "transport": "stdio",
+      "command": "mcp-procurement",
+      "repo": "zavora-ai/mcp-procurement",
+      "source": "live tools/list",
+      "tool_count": 37,
+      "tools": [
+        {
+          "name": "approval_escalate",
+          "description": "Escalate PO approval to a higher authority (manager \u2192 director \u2192 CFO based on amount thresholds).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "current_approver": {
+                "type": "string"
+              },
+              "escalate_to": {
+                "type": "string"
+              },
+              "po_id": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id",
+              "current_approver",
+              "escalate_to",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "budget_check",
+          "description": "Check if a purchase amount fits within department budget. Returns remaining budget and approval recommendation.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "amount": {
+                "format": "double",
+                "type": "number"
+              },
+              "department": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "department",
+              "amount"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "budget_set",
+          "description": "Set department budget (allocated amount for a category and period).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "allocated": {
+                "format": "double",
+                "type": "number"
+              },
+              "category": {
+                "type": "string"
+              },
+              "currency": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "department": {
+                "type": "string"
+              },
+              "period": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "department",
+              "category",
+              "allocated",
+              "period"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "carbon_footprint",
+          "description": "Estimate carbon footprint for a procurement shipment (CO2 kg based on weight, distance, transport mode).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "distance_km": {
+                "format": "double",
+                "type": "number"
+              },
+              "supplier_id": {
+                "type": "string"
+              },
+              "transport_mode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "weight_kg": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "weight_kg",
+              "distance_km"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "catalog_add",
+          "description": "Add items to a supplier's punch-out catalog (pre-negotiated prices for direct ordering).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "items": {
+                "items": true,
+                "type": "array"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "items"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "catalog_search",
+          "description": "Search supplier catalogs (find items across all suppliers by keyword).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "contract_clause_check",
+          "description": "Check contract for risky clauses (auto-renewal traps, unlimited liability, IP assignment, non-compete, penalty clauses).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "contract_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "contract_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "contract_create",
+          "description": "Create a supplier contract (fixed price, time & materials, blanket, framework). Tracks value, terms, expiry, auto-renewal.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "auto_renew": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "contract_type": {
+                "type": "string"
+              },
+              "currency": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "end_date": {
+                "type": "string"
+              },
+              "start_date": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              },
+              "terms": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "value": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "title",
+              "contract_type",
+              "value",
+              "start_date",
+              "end_date"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "contract_get",
+          "description": "Get contract details by ID.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "contract_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "contract_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "contract_list",
+          "description": "List contracts (active, expiring soon, by supplier).",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          }
+        },
+        {
+          "name": "demand_forecast",
+          "description": "Forecast procurement demand based on historical PO patterns. Predicts future spend by category.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "months_ahead": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "diversity_report",
+          "description": "Get supplier diversity report (spend with diverse suppliers, certification breakdown).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "certification": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "diversity_set",
+          "description": "Set supplier diversity certifications (minority_owned, women_owned, veteran_owned, small_business, disabled_owned, lgbtq_owned).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "certifications": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "certified_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expiry_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "certifications"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "goods_receive",
+          "description": "Receive goods against a PO. Lines: [{\"sku\": \"...\", \"quantity_received\": N, \"quantity_rejected\": N, \"rejection_reason\": \"...\"}]",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "lines": {
+                "items": true,
+                "type": "array"
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "po_id": {
+                "type": "string"
+              },
+              "received_by": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id",
+              "lines",
+              "received_by"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "maverick_spend_detect",
+          "description": "Detect maverick spend: purchases outside contracted suppliers or above contracted prices (policy violations).",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          }
+        },
+        {
+          "name": "negotiation_brief",
+          "description": "Generate negotiation brief: supplier's position, our leverage, market alternatives, BATNA, recommended strategy.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "supplier_id": {
+                "type": "string"
+              },
+              "target_discount_pct": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "supplier_id",
+              "items"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "po_approve",
+          "description": "Approve a purchase order (moves from draft to approved). Requires approver identity.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "approved_by": {
+                "type": "string"
+              },
+              "po_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id",
+              "approved_by"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "po_cancel",
+          "description": "Cancel a purchase order.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "po_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "po_create",
+          "description": "Create a purchase order. Lines: [{\"sku\": \"...\", \"description\": \"...\", \"quantity\": N, \"unit_price\": X}]",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "created_by": {
+                "type": "string"
+              },
+              "currency": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "delivery_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lines": {
+                "items": true,
+                "type": "array"
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "lines",
+              "created_by"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "po_get",
+          "description": "Get purchase order details by ID.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "po_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "po_list",
+          "description": "List purchase orders (all or filter by status: draft, approved, sent, received).",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          }
+        },
+        {
+          "name": "po_send",
+          "description": "Send a purchase order to the supplier (marks as sent).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "po_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "price_benchmark",
+          "description": "Benchmark a quoted price against historical purchases and market data. Shows if you're overpaying.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "quoted_price": {
+                "format": "double",
+                "type": "number"
+              },
+              "sku": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "sku",
+              "quoted_price"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "rfq_award",
+          "description": "Award an RFQ to a supplier (closes RFQ, optionally auto-creates PO).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "rfq_id": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "rfq_id",
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "rfq_compare",
+          "description": "Compare RFQ responses side-by-side (price, lead time, supplier rating).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "po_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "rfq_create",
+          "description": "Create an RFQ (Request for Quotation) and send to multiple suppliers. Items: [{\"description\": \"...\", \"quantity\": N, \"unit\": \"kg\"}]",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "created_by": {
+                "type": "string"
+              },
+              "deadline": {
+                "type": "string"
+              },
+              "items": {
+                "items": true,
+                "type": "array"
+              },
+              "supplier_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "items",
+              "supplier_ids",
+              "deadline",
+              "created_by"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "rfq_respond",
+          "description": "Submit a supplier response to an RFQ (pricing, lead time).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "lead_time_days": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rfq_id": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              },
+              "unit_prices": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "rfq_id",
+              "supplier_id",
+              "unit_prices",
+              "lead_time_days"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "savings_opportunity",
+          "description": "Identify savings opportunities: same items bought from multiple suppliers at different prices, volume consolidation potential.",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          }
+        },
+        {
+          "name": "spend_analysis",
+          "description": "Get spend analytics (total spend by supplier, category, time period).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "end": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "supplier_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "supplier_create",
+          "description": "Register a supplier (name, category, country, payment terms, contact info).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "contact_email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "country": {
+                "type": "string"
+              },
+              "currency": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "payment_terms": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "category",
+              "country"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "supplier_get",
+          "description": "Get supplier details by ID.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "supplier_list",
+          "description": "List all suppliers (optionally filter by category or status).",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          }
+        },
+        {
+          "name": "supplier_rate",
+          "description": "Rate a supplier (0-5 stars). Tracks performance over time.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "rating": {
+                "format": "double",
+                "type": "number"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "rating"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "supplier_recommend",
+          "description": "AI-powered supplier recommendation based on category, past performance, price, lead time, diversity, and risk score.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "budget": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "category": {
+                "type": "string"
+              },
+              "priority": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "category"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "supplier_risk_score",
+          "description": "Calculate supplier risk score (0-100). Factors: country risk, payment history, diversity, contract coverage, order volume concentration.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "supplier_scorecard",
+          "description": "Generate supplier performance scorecard: on-time delivery %, quality (rejection rate), price competitiveness, order history.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "three_way_match",
+          "description": "Perform 3-way match: compare PO amount vs goods receipt vs supplier invoice. Flags discrepancies for AP review.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "invoice_amount": {
+                "format": "double",
+                "type": "number"
+              },
+              "invoice_number": {
+                "type": "string"
+              },
+              "po_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id",
+              "invoice_number",
+              "invoice_amount"
+            ],
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "mcp-zavora-supplier": {
+      "transport": "stdio",
+      "command": "mcp-supplier",
+      "repo": "zavora-ai/mcp-supplier",
+      "source": "live tools/list",
+      "tool_count": 34,
+      "tools": [
+        {
+          "name": "add_certification",
+          "description": "Add a certification (e.g. ISO 9001, IATF 16949, ISO 22000) to a supplier.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "certificate_number": {
+                "type": "string"
+              },
+              "expires_on": {
+                "type": "string"
+              },
+              "issued_by": {
+                "default": "",
+                "type": "string"
+              },
+              "issued_on": {
+                "type": "string"
+              },
+              "standard": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "standard",
+              "certificate_number",
+              "issued_on",
+              "expires_on"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "add_contact",
+          "description": "Add a contact to a supplier.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "primary": {
+                "default": false,
+                "type": "boolean"
+              },
+              "role": {
+                "default": "",
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "name",
+              "email"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "assess_risk",
+          "description": "Record a risk assessment (likelihood 1\u20135 \u00d7 impact 1\u20135) for a supplier.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "assessed_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "category": {
+                "default": "general",
+                "type": "string"
+              },
+              "impact": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "likelihood": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "note": {
+                "default": "",
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "likelihood",
+              "impact"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "audit_log",
+          "description": "Recent audit-trail entries across the platform (most recent first).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "limit": {
+                "default": 50,
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "award_rfq",
+          "description": "Award an RFQ to a supplier (closes the RFQ). Gated.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "rfq_id": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "rfq_id",
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "cancel_po",
+          "description": "Cancel a purchase order (not allowed once fully received). Gated.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "po_id": {
+                "type": "string"
+              },
+              "reason": {
+                "default": "",
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "compare_quotes",
+          "description": "Compare quotes for an RFQ, cheapest first.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "rfq_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "rfq_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "create_item",
+          "description": "Create a catalog item (an internal part/SKU sources can offer).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "category": {
+                "default": "",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "sku": {
+                "type": "string"
+              },
+              "unit": {
+                "default": "ea",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "create_po",
+          "description": "Create and issue a purchase order. Refused if the supplier is not approved for POs. External write \u2014 gated.",
+          "inputSchema": {
+            "$defs": {
+              "PoLineInput": {
+                "properties": {
+                  "description": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "item_id": {
+                    "type": "string"
+                  },
+                  "qty": {
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "unit_price": {
+                    "format": "double",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "item_id",
+                  "qty",
+                  "unit_price"
+                ],
+                "type": "object"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "currency": {
+                "default": "USD",
+                "type": "string"
+              },
+              "lines": {
+                "items": {
+                  "$ref": "#/$defs/PoLineInput"
+                },
+                "type": "array"
+              },
+              "need_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "lines"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "create_rfq",
+          "description": "Open an RFQ (request for quote) for an item, inviting suppliers.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "invited_suppliers": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "item_id": {
+                "type": "string"
+              },
+              "need_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "qty": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "item_id",
+              "qty"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "create_supplier",
+          "description": "Register a new supplier (starts as an unqualified prospect, not yet approved for POs).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "category": {
+                "default": "",
+                "type": "string"
+              },
+              "country": {
+                "default": "",
+                "type": "string"
+              },
+              "lead_time_days": {
+                "default": 14,
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "expiring_certifications",
+          "description": "List certifications expiring within N days (default 90) across all suppliers \u2014 compliance watchlist.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "within_days": {
+                "default": 90,
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "find_item_sources",
+          "description": "Find and rank supplier sources for an item by price/availability/lead time. qualified_only (default true) restricts to PO-approved suppliers. Powers replenishment, shortage-resolution, and cost optimization.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "item_id": {
+                "type": "string"
+              },
+              "qualified_only": {
+                "default": true,
+                "type": "boolean"
+              },
+              "required_qty": {
+                "default": 1,
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "item_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "get_po",
+          "description": "Get a purchase order by id.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "po_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "po_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "get_supplier",
+          "description": "Get a supplier by id.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "list_audits",
+          "description": "List a supplier's quality audits (most recent first).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "list_certifications",
+          "description": "List a supplier's certifications (soonest expiry first).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "list_contacts",
+          "description": "List a supplier's contacts.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "list_items",
+          "description": "List catalog items, optionally by category.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "list_pos",
+          "description": "List purchase orders, optionally by supplier and/or status.",
+          "inputSchema": {
+            "$defs": {
+              "PoStatus": {
+                "enum": [
+                  "draft",
+                  "issued",
+                  "acknowledged",
+                  "partially_received",
+                  "received",
+                  "cancelled"
+                ],
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "status": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PoStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "supplier_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "list_scars",
+          "description": "List a supplier's SCARs (set open_only=true to exclude closed).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "open_only": {
+                "default": false,
+                "type": "boolean"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "list_suppliers",
+          "description": "List suppliers, optionally filtered by category and/or status.",
+          "inputSchema": {
+            "$defs": {
+              "SupplierStatus": {
+                "enum": [
+                  "prospect",
+                  "active",
+                  "on_hold",
+                  "suspended",
+                  "disqualified"
+                ],
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SupplierStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "monitor_risks",
+          "description": "Portfolio risk monitor: all suppliers at/above a minimum risk level (default 3=medium), most severe first. Powers the Supplier Risk Monitor.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "min_level": {
+                "default": 3,
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "raise_scar",
+          "description": "Raise a Supplier Corrective Action Request (SCAR).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "audit_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "severity": {
+                "default": "major",
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "receive_po",
+          "description": "Record receipt of PO lines (updates received quantities and PO status).",
+          "inputSchema": {
+            "$defs": {
+              "ReceiptLineInput": {
+                "properties": {
+                  "item_id": {
+                    "type": "string"
+                  },
+                  "qty": {
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "item_id",
+                  "qty"
+                ],
+                "type": "object"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "po_id": {
+                "type": "string"
+              },
+              "receipts": {
+                "items": {
+                  "$ref": "#/$defs/ReceiptLineInput"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "po_id",
+              "receipts"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "record_audit",
+          "description": "Record a supplier quality audit with findings; auto-scores, sets pass/conditional/fail, and auto-raises a SCAR on failure.",
+          "inputSchema": {
+            "$defs": {
+              "AuditFindingInput": {
+                "properties": {
+                  "clause": {
+                    "default": "",
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "default": "minor",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "description"
+                ],
+                "type": "object"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "audit_type": {
+                "default": "process",
+                "type": "string"
+              },
+              "auditor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "conducted_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "findings": {
+                "items": {
+                  "$ref": "#/$defs/AuditFindingInput"
+                },
+                "type": "array"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "record_quality_event",
+          "description": "Record a quality/delivery event (receipt/nonconformance/return/complaint) \u2014 feeds the performance scorecard.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "defect_qty": {
+                "default": 0,
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "item_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "default": "receipt",
+                "type": "string"
+              },
+              "note": {
+                "default": "",
+                "type": "string"
+              },
+              "occurred_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "on_time": {
+                "default": true,
+                "type": "boolean"
+              },
+              "po_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "qty": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "qty"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "risk_profile",
+          "description": "Risk profile for a supplier: composite level from assessments plus signals (qualification, expired certs, open SCARs, single-source exposure).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "scorecard",
+          "description": "Performance scorecard: on-time delivery, quality rate, defect PPM, open SCARs, latest audit score, composite rating (A\u2013D).",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "set_qualification",
+          "description": "Set a supplier's qualification status. Becoming qualified/conditionally-qualified approves the supplier for POs. Gated.",
+          "inputSchema": {
+            "$defs": {
+              "QualificationStatus": {
+                "enum": [
+                  "unqualified",
+                  "in_qualification",
+                  "qualified",
+                  "conditionally_qualified",
+                  "expired"
+                ],
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "qualification": {
+                "$ref": "#/$defs/QualificationStatus"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "qualification"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "set_supplier_item",
+          "description": "Set/replace a supplier's offer (price, MOQ, lead time, availability) for a catalog item.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "available_qty": {
+                "default": 0,
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "currency": {
+                "default": "USD",
+                "type": "string"
+              },
+              "item_id": {
+                "type": "string"
+              },
+              "lead_time_days": {
+                "default": 14,
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "min_order_qty": {
+                "default": 1,
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "preferred": {
+                "default": false,
+                "type": "boolean"
+              },
+              "supplier_id": {
+                "type": "string"
+              },
+              "supplier_sku": {
+                "default": "",
+                "type": "string"
+              },
+              "unit_price": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "item_id",
+              "unit_price"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "set_supplier_status",
+          "description": "Set a supplier's lifecycle status (prospect/active/on_hold/suspended/disqualified). Suspending or disqualifying revokes PO approval. Gated.",
+          "inputSchema": {
+            "$defs": {
+              "SupplierStatus": {
+                "enum": [
+                  "prospect",
+                  "active",
+                  "on_hold",
+                  "suspended",
+                  "disqualified"
+                ],
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/SupplierStatus"
+              },
+              "supplier_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplier_id",
+              "status"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "submit_quote",
+          "description": "Submit a supplier quote against an open RFQ.",
+          "inputSchema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "currency": {
+                "default": "USD",
+                "type": "string"
+              },
+              "lead_time_days": {
+                "default": 14,
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rfq_id": {
+                "type": "string"
+              },
+              "supplier_id": {
+                "type": "string"
+              },
+              "unit_price": {
+                "format": "double",
+                "type": "number"
+              },
+              "valid_until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "rfq_id",
+              "supplier_id",
+              "unit_price"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "update_scar",
+          "description": "Update a SCAR (status, root cause, corrective action). Closing stamps closed_at.",
+          "inputSchema": {
+            "$defs": {
+              "ScarStatus": {
+                "enum": [
+                  "open",
+                  "containment_provided",
+                  "root_cause_accepted",
+                  "closed",
+                  "escalated"
+                ],
+                "type": "string"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+              "actor": {
+                "default": "agent",
+                "type": "string"
+              },
+              "corrective_action": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "root_cause": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scar_id": {
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ScarStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "scar_id"
+            ],
+            "type": "object"
+          }
+        }
+      ]
+    }
+  }
+}
