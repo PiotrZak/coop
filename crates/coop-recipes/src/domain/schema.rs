@@ -1,10 +1,8 @@
-//! Tool-arg shaping from MCP `tools/list` schemas (no hardcoded tool catalog).
+//! Tool schema value object and configurable argument-shaping rules.
 
 use serde_json::{Map, Value};
 
-const INTERNAL_KEYS: &[&str] = &["prior_hops", "tenant_id", "tenantId", "tenant"];
-
-/// Subset of an MCP tool descriptor used to shape hop args.
+/// Subset of a tool descriptor used to shape hop arguments.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToolSchema {
     pub properties: Vec<String>,
@@ -50,8 +48,47 @@ impl ToolSchema {
     }
 }
 
-fn key_in(keys: &[&str], key: &str) -> bool {
-    keys.contains(&key)
+/// Rename `from` → `to` when schema accepts `to` and does not accept `from`.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldRename {
+    pub from: &'static str,
+    pub to: &'static str,
+}
+
+/// Fallback alias keys when a required field is absent or empty.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldAliasRule {
+    pub field: &'static str,
+    pub aliases: &'static [&'static str],
+}
+
+/// Domain-neutral configurable argument-shaping rules.
+///
+/// Defaults are empty so new workflows do not inherit another domain's aliases;
+/// bounded contexts provide their own preset (e.g. `procurement::rules::arg_rules()`).
+#[derive(Clone, Debug, Default)]
+pub struct ArgRules {
+    pub internal_keys: &'static [&'static str],
+    pub renames: &'static [FieldRename],
+    pub required_aliases: &'static [FieldAliasRule],
+}
+
+impl ArgRules {
+    pub const fn empty() -> Self {
+        Self {
+            internal_keys: &[],
+            renames: &[],
+            required_aliases: &[],
+        }
+    }
+
+    fn aliases_for(&self, field: &str) -> &'static [&'static str] {
+        self.required_aliases
+            .iter()
+            .find(|r| r.field == field)
+            .map(|r| r.aliases)
+            .unwrap_or(&[])
+    }
 }
 
 fn present(v: &Value) -> bool {
@@ -74,26 +111,29 @@ fn fill_alias(map: &mut Map<String, Value>, key: &str, alts: &[&str]) {
     }
 }
 
-/// Build tool args from shared payload + optional per-item override.
-/// When a schema is present, keep only declared properties and require listed fields.
-pub fn build_tool_args(
+/// Build tool args using configurable [`ArgRules`].
+/// When a schema is present, retains only declared properties and validates required fields.
+pub fn build_tool_args_with_rules(
     schema: Option<&ToolSchema>,
     shared: &Value,
     item: Option<&Value>,
+    rules: &ArgRules,
 ) -> Result<Value, String> {
     let mut map = Map::new();
     if let Some(obj) = shared.as_object() {
         for (k, v) in obj {
-            if key_in(INTERNAL_KEYS, k) {
+            if rules.internal_keys.contains(&k.as_str()) {
                 continue;
             }
             map.insert(k.clone(), v.clone());
         }
     }
     if let Some(schema) = schema {
-        if schema.accepts("days") && !schema.accepts("days_ahead") {
-            if let Some(d) = map.remove("days_ahead") {
-                map.entry("days".to_string()).or_insert(d);
+        for rename in rules.renames {
+            if schema.accepts(rename.to) && !schema.accepts(rename.from) {
+                if let Some(v) = map.remove(rename.from) {
+                    map.entry(rename.to.to_string()).or_insert(v);
+                }
             }
         }
     }
@@ -107,12 +147,9 @@ pub fn build_tool_args(
 
     if let Some(schema) = schema {
         for req in &schema.required {
-            match req.as_str() {
-                "vendor_name" => fill_alias(&mut map, req, &["supplier_name", "name", "title"]),
-                "supplier_id" => fill_alias(&mut map, req, &["id", "supplier_name", "name"]),
-                "contract_id" => fill_alias(&mut map, req, &["id"]),
-                "supplier_name" => fill_alias(&mut map, req, &["vendor_name", "name"]),
-                _ => {}
+            let alts = rules.aliases_for(req);
+            if !alts.is_empty() {
+                fill_alias(&mut map, req, alts);
             }
         }
         if !schema.properties.is_empty() {
@@ -125,6 +162,15 @@ pub fn build_tool_args(
         }
     }
     Ok(Value::Object(map))
+}
+
+/// Convenience wrapper using [`ArgRules::default`].
+pub fn build_tool_args(
+    schema: Option<&ToolSchema>,
+    shared: &Value,
+    item: Option<&Value>,
+) -> Result<Value, String> {
+    build_tool_args_with_rules(schema, shared, item, &ArgRules::default())
 }
 
 #[cfg(test)]
@@ -141,7 +187,24 @@ mod tests {
     }
 
     #[test]
-    fn schema_renames_days_and_drops_junk() {
+    fn default_arg_rules_are_domain_neutral() {
+        let shared = json!({"days_ahead": 90, "custom_key": "ok"});
+        let s = schema(&["days", "custom_key"], &[]);
+        let args = build_tool_args(Some(&s), &shared, None).unwrap();
+        assert!(args.get("days").is_none());
+        assert_eq!(args["custom_key"], "ok");
+    }
+
+    #[test]
+    fn schema_renames_and_drops_internal_with_rules() {
+        let rules = ArgRules {
+            internal_keys: &["tenant_id"],
+            renames: &[FieldRename {
+                from: "days_ahead",
+                to: "days",
+            }],
+            required_aliases: &[],
+        };
         let shared = json!({"tenant_id":"acme","days_ahead":90,"query":"it","limit":5,"foo":1});
         let schema = schema(
             &[
@@ -149,7 +212,7 @@ mod tests {
             ],
             &[],
         );
-        let args = build_tool_args(Some(&schema), &shared, None).unwrap();
+        let args = build_tool_args_with_rules(Some(&schema), &shared, None, &rules).unwrap();
         assert_eq!(args["days"], 90);
         assert_eq!(args["query"], "it");
         assert!(args.get("foo").is_none());
@@ -193,15 +256,28 @@ mod tests {
     }
 
     #[test]
-    fn missing_schema_passes_caller_args() {
-        let args = build_tool_args(
+    fn custom_arg_rules_override_aliases() {
+        let rules = ArgRules {
+            internal_keys: &["internal"],
+            renames: &[FieldRename {
+                from: "window",
+                to: "days",
+            }],
+            required_aliases: &[FieldAliasRule {
+                field: "supplier_id",
+                aliases: &["vendor_code"],
+            }],
+        };
+        let s = schema(&["days", "supplier_id"], &["supplier_id"]);
+        let args = build_tool_args_with_rules(
+            Some(&s),
+            &json!({"window": 30, "vendor_code": "V-1", "internal": true}),
             None,
-            &json!({"query":"steel","supplier_name":"Acme","tenant_id":"acme"}),
-            None,
+            &rules,
         )
         .unwrap();
-        assert_eq!(args["query"], "steel");
-        assert_eq!(args["supplier_name"], "Acme");
-        assert!(args.get("tenant_id").is_none());
+        assert_eq!(args["days"], 30);
+        assert_eq!(args["supplier_id"], "V-1");
+        assert!(args.get("internal").is_none());
     }
 }

@@ -1,7 +1,49 @@
-//! MCP tools/call payload peel + stub/quality heuristics.
+//! MCP `tools/call` payload extraction and stub/error classification adapters.
 
-use crate::sequence_outcome::HopQuality;
+use crate::domain::{summarize_hops, HopQuality, PayloadClassifier, PayloadExtractor};
 use serde_json::Value;
+
+/// Default [`PayloadExtractor`] understanding Coop's MCP / A2A envelope shape.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct McpPayloadExtractor;
+
+impl PayloadExtractor for McpPayloadExtractor {
+    fn tool_payload(&self, hop: &Value) -> Option<Value> {
+        mcp_tool_payload(hop)
+    }
+
+    fn data_items(&self, payload: &Value) -> Vec<Value> {
+        extract_data_items(payload)
+    }
+
+    fn coverage_countries(&self, payload: &Value) -> Vec<String> {
+        payload
+            .get("sources")
+            .or_else(|| payload.pointer("/structuredContent/sources"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|row| {
+                row.get("country")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            })
+            .collect()
+    }
+}
+
+/// Default [`PayloadClassifier`] detecting MCP errors and stub/mock markers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct McpPayloadClassifier;
+
+impl PayloadClassifier for McpPayloadClassifier {
+    fn classify(&self, skill: &str, payload: &Value) -> HopQuality {
+        classify_payload(skill, payload)
+    }
+}
 
 pub fn mcp_tool_payload(hop: &Value) -> Option<Value> {
     let data = hop
@@ -49,20 +91,30 @@ pub fn extract_data_items(payload: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-pub const FOREACH_CAP: usize = 10;
+const ITEM_FIELD_ALIASES: &[(&str, &[&str])] = &[
+    ("vendor_name", &["supplier_name", "vendor_name", "name", "title"]),
+    ("supplier_name", &["supplier_name", "vendor_name", "name", "title"]),
+    ("name", &["supplier_name", "vendor_name", "name", "title"]),
+    ("contract_id", &["id", "contract_id"]),
+    ("id", &["id", "contract_id"]),
+    ("supplier_id", &["supplier_id", "id"]),
+];
+
+pub fn item_arg_value_with_aliases(
+    item: &Value,
+    field: &str,
+    aliases: &[(&str, &[&str])],
+) -> Option<Value> {
+    item.get(field).cloned().or_else(|| {
+        aliases
+            .iter()
+            .find(|(target, _)| *target == field)
+            .and_then(|(_, keys)| keys.iter().find_map(|k| item.get(*k).cloned()))
+    })
+}
 
 pub fn item_arg_value(item: &Value, field: &str) -> Option<Value> {
-    item.get(field).cloned().or_else(|| match field {
-        "vendor_name" | "supplier_name" | "name" => item
-            .get("supplier_name")
-            .or_else(|| item.get("vendor_name"))
-            .or_else(|| item.get("name"))
-            .or_else(|| item.get("title"))
-            .cloned(),
-        "contract_id" | "id" => item.get("id").or_else(|| item.get("contract_id")).cloned(),
-        "supplier_id" => item.get("supplier_id").or_else(|| item.get("id")).cloned(),
-        _ => None,
-    })
+    item_arg_value_with_aliases(item, field, ITEM_FIELD_ALIASES)
 }
 
 fn search_body(payload: &Value) -> &Value {
@@ -91,10 +143,9 @@ pub fn search_result_empty(hop: &Value) -> bool {
 }
 
 pub fn tenant_from_data(data: &Value) -> Option<String> {
-    data.get("tenant_id")
-        .or_else(|| data.get("tenantId"))
-        .or_else(|| data.get("tenant"))
-        .and_then(|v| v.as_str())
+    ["tenant_id", "tenantId", "tenant"]
+        .iter()
+        .find_map(|key| data.get(*key).and_then(|v| v.as_str()))
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
@@ -137,6 +188,17 @@ pub fn classify_payload(skill: &str, payload: &Value) -> HopQuality {
     HopQuality::Real
 }
 
+/// Compact hop table from a sequence artifact JSON string (for Redis `hops_json`).
+pub fn hops_summary_json(artifact_json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(artifact_json).ok()?;
+    let hops = v
+        .pointer("/artifact/data/hops")
+        .or_else(|| v.pointer("/data/hops"))
+        .or_else(|| v.get("hops"))?
+        .as_array()?;
+    serde_json::to_string(&summarize_hops(hops)).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,5 +224,18 @@ mod tests {
         let hit = json!({"result":{"artifact":{"data":{"structuredContent":{"count":2,"processes":[{}]}}}}});
         assert!(search_result_empty(&empty));
         assert!(!search_result_empty(&hit));
+    }
+
+    #[test]
+    fn hops_summary_from_sequence_artifact() {
+        let raw = r#"{"artifact":{"data":{"hops":[
+          {"id":"0.pull.suppliers","target_agent":"mcp-lindle","skill":"list-all-suppliers","status":"ok"},
+          {"id":"0.push.ocds","target_agent":"pipeworx","skill":"oc_tender_search","status":"ok"}
+        ]}}}"#;
+        let s = hops_summary_json(raw).expect("summary");
+        let v: Value = serde_json::from_str(&s).unwrap();
+        assert_eq!(v.as_array().unwrap().len(), 2);
+        assert_eq!(v[0]["target_agent"], "mcp-lindle");
+        assert_eq!(v[1]["target_agent"], "pipeworx");
     }
 }
