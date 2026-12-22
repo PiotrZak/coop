@@ -17,7 +17,7 @@ Coop’s MCP adapter is **Streamable HTTP only**. Connect servers that are hoste
 
 Never reuse bare id `mcp` when connecting more than one. Recipe hops use `mcp-lindle` + `pipeworx`.
 
-**Tool / skill catalog (what each MCP does):** see [README — Procurement MCP tools / skills](../README.md#procurement-mcp-tools--skills). Pass `skills` on `POST /agents/connect` — they are persisted to Redis (`coop:agent:{id}:skills`). No hardcoded catalog in the gateway.
+**Tool / skill catalog (what each MCP does):** see [README — Procurement MCP tools / skills](../README.md#procurement-mcp-tools--skills). `POST /agents/connect` calls MCP `tools/list` and persists the discovered names to Redis (`coop:agent:{id}:skills`). Optional `skills` on connect filters that discovered set.
 
 ## Connect
 
@@ -30,8 +30,7 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
     "kind":"mcp","id":"pipeworx",
     "base_url":"https://gateway.pipeworx.io/open-contracting",
     "auth_secret":"'"${PIPEWORX_API_KEY:-anonymous}"'",
-    "auth_style":"bearer","fleet_id":"procurement",
-    "skills":["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]
+    "auth_style":"bearer","fleet_id":"procurement"
   }'
 ```
 
@@ -68,7 +67,7 @@ Compose overlay [`docker-compose.procurement-mcp.yml`](../docker-compose.procure
 ./scripts/run-capability-journey-acme.sh
 ```
 
-Event `capability.journey.basic` (no MAS). Full `capability.journey` needs `mcp-lindle` + `mas` (`DRY_RUN_FULL=1` plans hops).
+Event `risk.renewal.market_scan` (no MAS). Full `capability.journey` needs `mcp-lindle` + `mas` (`DRY_RUN_FULL=1` plans hops).
 
 Manual:
 

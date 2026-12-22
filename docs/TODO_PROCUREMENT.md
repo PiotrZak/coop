@@ -185,21 +185,21 @@ flowchart TB
 
 **Hop table** (also in [`journey.rs`](../crates/coop-recipes/src/lib.rs)):
 
-| Hop id | `target_agent` | Skill |
-|--------|----------------|-------|
-| `1.signal.risk` | `mcp-lindle` | `top-risk-suppliers` |
-| `1.signal.renewals` | `mcp-lindle` | `renewal-impact-analysis` |
-| `2.market.coverage` | `pipeworx` | `oc_coverage` |
-| `3.market.tenders` | `pipeworx` | foreach `oc_tender_search` (`query` ← risk name) |
-| `1.discover` | `mas` | `clutch.read` |
-| `2.analyze.investigate` | `agents-http` | `investigate.execute` |
-| `2.analyze.correlate` | `agents-http` | `correlate.execute` |
-| `2.analyze.finance` | `mas` | `finance.read` |
-| `3.decide` | `mas` | `vote` |
-| `4.negotiate.mas` | `mas` | `negotiate.execute` |
-| `4.negotiate.lindle` | `agents-http` | `lindle.negotiate` |
-| `5.act.contract_request` | `agents-http` | `contract.request` |
-| `6.audit.runs` | `agents-http` | `runs.read` |
+| Category | Hop id | `target_agent` | Skill | Does |
+|----------|--------|----------------|-------|------|
+| Signal | `1.signal.risk` | `mcp-lindle` | `top-risk-suppliers` | Rank high-risk suppliers; names feed tender search |
+| Signal | `1.signal.renewals` | `mcp-lindle` | `renewal-impact-analysis` | Renewing contracts + impact (context today) |
+| Market | `2.market.coverage` | `pipeworx` | `oc_coverage` | OCDS coverage once, before search |
+| Market | `3.market.tenders` | `pipeworx` | foreach `oc_tender_search` | One tender search per risky `supplier_name` |
+| Discover | `1.discover` | `mas` | `clutch.read` | Full `capability.journey` only |
+| Analyze | `2.analyze.investigate` | `agents-http` | `investigate.execute` | Full journey |
+| Analyze | `2.analyze.correlate` | `agents-http` | `correlate.execute` | Full journey |
+| Analyze | `2.analyze.finance` | `mas` | `finance.read` | Full journey |
+| Decide | `3.decide` | `mas` | `vote` | Full journey |
+| Negotiate | `4.negotiate.mas` | `mas` | `negotiate.execute` | Full journey |
+| Negotiate | `4.negotiate.lindle` | `agents-http` | `lindle.negotiate` | Full journey |
+| Act | `5.act.contract_request` | `agents-http` | `contract.request` | Full journey |
+| Audit | `6.audit.runs` | `agents-http` | `runs.read` | Full journey |
 
 ```json
 { "on": "capability.journey", "dry_run": true, "data": { "tenant_id": "acme" } }

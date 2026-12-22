@@ -288,7 +288,7 @@ Use these as golden fixtures / dashboards:
 
 | Journey | Must be `real` | May stub (dev) | Must not fail silently |
 |---------|----------------|----------------|-------------------------|
-| `capability.journey.basic` | all 6 Lindle+Pipeworx | none | any stub → CI fail |
+| `risk.renewal.market_scan` | Lindle risk/renewals + Pipeworx | none | any stub → CI fail |
 | `tenant.renewal_watch` | renewals, contracts, obligations, OCDS | enterprise until real | writes → awaiting_human |
 | `tenant.supplier_risk` | suppliers, top_risk, vendor_risk foreach | enterprise/Zavora | serialize → leaf errors |
 | `tenant.concentration` | Lindle+Pipeworx | spend sinks | stubs optional |

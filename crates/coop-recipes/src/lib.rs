@@ -10,7 +10,7 @@
 //!
 //! ```text
 //! on capability.journey          → full capability hop table
-//! on capability.journey.basic    → Lindle risk/renewals → OCDS tenders per supplier
+//! on risk.renewal.market_scan    → Risk & renewal market scan
 //! on tenant.renewal_watch        → Lindle renewals → OCDS + policy RFQ + Zavora RFQ
 //! on tenant.supplier_risk        → Lindle risk → enterprise + SRM scorecard + OCDS
 //! on tenant.concentration        → Lindle concentration → OCDS + spend sinks
@@ -32,23 +32,26 @@ pub mod mcp_payload;
 pub mod sequence_outcome;
 pub mod skill_meta;
 
-pub use briefing::apply_prior_briefing;
+pub use briefing::{
+    apply_prior_briefing, country_for_supplier, covered_country_name, dominant_country_from_prior,
+    industry_fallback_query, industry_for_supplier, industry_from_prior, short_supplier_query,
+};
 pub use mcp_payload::{
     classify_payload, extract_data_items, hop_is_error, item_arg_value, mcp_tool_payload,
-    tenant_from_data, FOREACH_CAP,
+    search_result_empty, tenant_from_data, FOREACH_CAP,
 };
 pub use sequence_outcome::{
     derive_run_state, hops_summary_json, quality_report, summarize_hops, HopQuality, HopStatus,
     RunState,
 };
-pub use skill_meta::{build_tool_args, is_write_skill};
+pub use skill_meta::{build_tool_args, ToolSchema};
 
 /// Domain events that open a documented journey stage.
 pub mod events {
     /// Capability journey (first signals / pilot hops).
     pub const CAPABILITY_JOURNEY: &str = "capability.journey";
-    /// Minimal live path: Lindle tenant profile → Pipeworx OCDS (tenant `acme` demos).
-    pub const CAPABILITY_JOURNEY_BASIC: &str = "capability.journey.basic";
+    /// Risk & renewal market scan: Lindle signals → Pipeworx tenders per risky supplier.
+    pub const RISK_RENEWAL_MARKET_SCAN: &str = "risk.renewal.market_scan";
     /// Renewals → market alternatives → policy RFQ / budget → sandbox RFQ.
     pub const TENANT_RENEWAL_WATCH: &str = "tenant.renewal_watch";
     /// Tenant risk → enterprise risk/policy → SRM scorecard → OCDS tenders.
@@ -67,7 +70,7 @@ pub mod events {
     pub fn all() -> &'static [&'static str] {
         &[
             CAPABILITY_JOURNEY,
-            CAPABILITY_JOURNEY_BASIC,
+            RISK_RENEWAL_MARKET_SCAN,
             TENANT_RENEWAL_WATCH,
             TENANT_SUPPLIER_RISK,
             TENANT_CONCENTRATION,
@@ -101,7 +104,7 @@ pub struct SequenceHop {
     pub human_gate: bool,
     /// When set, expand into up to `max` child calls.
     pub foreach: Option<ForeachSpec>,
-    /// Registry write tag (also inferred via [`is_write_skill`]).
+    /// Write tag from the recipe, or later from MCP tool annotations.
     pub write: bool,
 }
 
@@ -113,8 +116,14 @@ impl SequenceHop {
             skill: skill.into(),
             human_gate: false,
             foreach: None,
-            write: is_write_skill(skill),
+            write: false,
         }
+    }
+
+    fn write_cmd(id: &str, target_agent: &str, skill: &str) -> Self {
+        let mut hop = Self::cmd(id, target_agent, skill);
+        hop.write = true;
+        hop
     }
 
     fn foreach(
@@ -136,7 +145,7 @@ impl SequenceHop {
                 item_field: item_field.into(),
                 max: FOREACH_CAP,
             }),
-            write: is_write_skill(skill),
+            write: false,
         }
     }
 
@@ -156,7 +165,9 @@ impl SequenceHop {
 pub fn stage_for(event: &str) -> Option<Vec<SequenceHop>> {
     match normalize(event).as_str() {
         e if e == events::CAPABILITY_JOURNEY => Some(capability_journey()),
-        e if e == events::CAPABILITY_JOURNEY_BASIC => Some(capability_journey_basic()),
+        e if e == events::RISK_RENEWAL_MARKET_SCAN || e == "capability.journey.basic" => {
+            Some(risk_renewal_market_scan())
+        }
         e if e == events::TENANT_RENEWAL_WATCH => Some(tenant_renewal_watch()),
         e if e == events::TENANT_SUPPLIER_RISK => Some(tenant_supplier_risk()),
         e if e == events::TENANT_CONCENTRATION => Some(tenant_concentration()),
@@ -214,6 +225,7 @@ fn capability_journey() -> Vec<SequenceHop> {
 /// Signal pull: who is risky + what renews (feeds Pipeworx queries).
 pub fn mcp_lindle_signal_core() -> Vec<SequenceHop> {
     vec![
+        SequenceHop::cmd("1.signal.suppliers", "mcp-lindle", "list-all-suppliers"),
         SequenceHop::cmd("1.signal.risk", "mcp-lindle", "top-risk-suppliers"),
         SequenceHop::cmd("1.signal.renewals", "mcp-lindle", "renewal-impact-analysis"),
     ]
@@ -251,9 +263,9 @@ pub fn mcp_pull_push() -> Vec<SequenceHop> {
     hops
 }
 
-/// Basic live demo: risk + renewals → market coverage → OCDS tenders for each risk name.
+/// Risk & renewal market scan: Lindle risk/renewals → coverage → tenders per risk name.
 /// Needs `mcp-lindle` + `pipeworx` on fleet `procurement` (no MAS).
-pub fn capability_journey_basic() -> Vec<SequenceHop> {
+pub fn risk_renewal_market_scan() -> Vec<SequenceHop> {
     mcp_pull_push()
 }
 
@@ -283,8 +295,8 @@ pub fn tenant_renewal_watch() -> Vec<SequenceHop> {
             "mcp-enterprise-proc",
             "check_budget_availability",
         ),
-        SequenceHop::cmd("8.rfq_doc", "mcp-enterprise-proc", "generate_rfq"),
-        SequenceHop::cmd("9.rfq_sandbox", "mcp-zavora-proc", "rfq_create"),
+        SequenceHop::write_cmd("8.rfq_doc", "mcp-enterprise-proc", "generate_rfq"),
+        SequenceHop::write_cmd("9.rfq_sandbox", "mcp-zavora-proc", "rfq_create"),
     ]
 }
 
@@ -457,7 +469,7 @@ fn parse_injected(arr: &[Value]) -> Result<Vec<SequenceHop>> {
         let write = row
             .get("write")
             .and_then(|v| v.as_bool())
-            .unwrap_or_else(|| is_write_skill(&skill));
+            .unwrap_or(false);
         let foreach = row.get("foreach").and_then(|f| {
             let prior = f.get("prior_hop")?.as_str()?.to_string();
             let item_arg = f
@@ -503,38 +515,40 @@ mod tests {
     #[test]
     fn capability_matches_todo_hop_table() {
         let h = stage_for(events::CAPABILITY_JOURNEY).unwrap();
-        assert_eq!(h[0].id, "1.signal.risk");
+        assert_eq!(h[0].id, "1.signal.suppliers");
         assert_eq!(h[0].target_agent, "mcp-lindle");
-        assert_eq!(h[3].id, "3.market.tenders");
-        assert!(h[3].foreach.is_some());
-        assert_eq!(h[3].target_agent, "pipeworx");
-        assert_eq!(h[4].id, "1.discover");
-        assert_eq!(h[4].skill, "clutch.read");
+        assert_eq!(h[4].id, "3.market.tenders");
+        assert!(h[4].foreach.is_some());
+        assert_eq!(h[4].target_agent, "pipeworx");
+        assert_eq!(h[5].id, "1.discover");
+        assert_eq!(h[5].skill, "clutch.read");
         assert_eq!(h.last().unwrap().id, "6.audit.runs");
     }
 
     #[test]
     fn mcp_pull_push_signal_then_foreach_ocds() {
         let h = mcp_pull_push();
-        assert_eq!(h.len(), 4);
-        assert_eq!(h[0].skill, "top-risk-suppliers");
-        assert_eq!(h[2].skill, "oc_coverage");
-        assert!(h[3].foreach.is_some());
-        assert_eq!(h[3].skill, "oc_tender_search");
+        assert_eq!(h.len(), 5);
+        assert_eq!(h[0].skill, "list-all-suppliers");
+        assert_eq!(h[1].skill, "top-risk-suppliers");
+        assert_eq!(h[3].skill, "oc_coverage");
+        assert!(h[4].foreach.is_some());
+        assert_eq!(h[4].skill, "oc_tender_search");
         assert!(h.iter().all(|x| !x.human_gate));
     }
 
     #[test]
-    fn capability_basic_acme_hops() {
-        let h = stage_for(events::CAPABILITY_JOURNEY_BASIC).unwrap();
-        assert_eq!(h.len(), 4);
+    fn risk_renewal_market_scan_hops() {
+        let h = stage_for(events::RISK_RENEWAL_MARKET_SCAN).unwrap();
+        assert_eq!(h.len(), 5);
         assert_eq!(h[0].target_agent, "mcp-lindle");
-        assert_eq!(h[0].skill, "top-risk-suppliers");
-        assert_eq!(h[1].skill, "renewal-impact-analysis");
-        assert_eq!(h[2].target_agent, "pipeworx");
-        assert_eq!(h[2].skill, "oc_coverage");
-        assert!(h[3].foreach.is_some());
-        assert_eq!(h[3].skill, "oc_tender_search");
+        assert_eq!(h[0].skill, "list-all-suppliers");
+        assert_eq!(h[1].skill, "top-risk-suppliers");
+        assert_eq!(h[2].skill, "renewal-impact-analysis");
+        assert_eq!(h[3].target_agent, "pipeworx");
+        assert_eq!(h[3].skill, "oc_coverage");
+        assert!(h[4].foreach.is_some());
+        assert_eq!(h[4].skill, "oc_tender_search");
     }
 
     #[test]

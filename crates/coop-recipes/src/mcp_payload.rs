@@ -65,6 +65,31 @@ pub fn item_arg_value(item: &Value, field: &str) -> Option<Value> {
     })
 }
 
+fn search_body(payload: &Value) -> &Value {
+    payload
+        .get("structuredContent")
+        .filter(|v| v.get("count").is_some() || v.get("processes").is_some())
+        .unwrap_or(payload)
+}
+
+/// True when a search payload reports zero rows.
+pub fn search_result_empty(hop: &Value) -> bool {
+    let Some(payload) = mcp_tool_payload(hop) else {
+        return false;
+    };
+    let payload = search_body(&payload);
+    if let Some(n) = payload
+        .get("count")
+        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|i| i.max(0) as u64)))
+    {
+        return n == 0;
+    }
+    payload
+        .get("processes")
+        .and_then(|v| v.as_array())
+        .is_some_and(|rows| rows.is_empty())
+}
+
 pub fn tenant_from_data(data: &Value) -> Option<String> {
     data.get("tenant_id")
         .or_else(|| data.get("tenantId"))
@@ -129,5 +154,13 @@ mod tests {
         );
         let r = json!({"artifact":{"data":{"isError":true,"content":[{"text":"boom"}]}}});
         assert_eq!(hop_is_error(&r).as_deref(), Some("boom"));
+    }
+
+    #[test]
+    fn detects_empty_search_payload() {
+        let empty = json!({"result":{"artifact":{"data":{"structuredContent":{"count":0,"processes":[]}}}}});
+        let hit = json!({"result":{"artifact":{"data":{"structuredContent":{"count":2,"processes":[{}]}}}}});
+        assert!(search_result_empty(&empty));
+        assert!(!search_result_empty(&hit));
     }
 }

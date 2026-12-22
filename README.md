@@ -320,7 +320,25 @@ Pull **from** `mcp-lindle` (tenant SoT), then **push** briefing into sinks: `pip
 | **`tenant.supplier_risk`** | Who is risky + market/SRM view? | Lindle suppliers/risk → enterprise `assess_supplier_risk`/`search_policy` → Zavora SRM `scorecard`/`find_item_sources` → Pipeworx `oc_tender_search` |
 | **`tenant.concentration`** | Single-source + spend elsewhere? | Lindle concentration/risk → Pipeworx coverage/tenders/recent → enterprise `spend_by_category` → Zavora `spend_analysis` + `find_item_sources` |
 | **`tenant.obligation_audit`** | Contracts/invoices vs policy/spend? | Lindle contracts/invoices/obligations/deps → enterprise `search_policy` → Zavora supplier list + spend + SRM list |
-| `capability.journey.basic` | Risk/renewals → OCDS per supplier | Lindle risk+renewals → coverage → foreach `oc_tender_search` |
+| `risk.renewal.market_scan` | **Risk & renewal market scan** | Lindle signals → Pipeworx coverage → tenders per risky supplier |
+
+#### Risk & renewal market scan (`risk.renewal.market_scan`)
+
+Short Lindle → Pipeworx demo for one tenant (`tenant_id`, e.g. `acme`). Lindle answers two questions: which suppliers are high risk, and which contracts are renewing. Pipeworx then looks up public tenders for those risky suppliers.
+
+| Category | Hop | Agent / skill | What this hop does |
+|----------|-----|---------------|--------------------|
+| **Signal** | `1.signal.risk` | `mcp-lindle` / `top-risk-suppliers` | Rank the tenant’s high-risk suppliers. These names drive the later tender searches. |
+| **Signal** | `1.signal.renewals` | `mcp-lindle` / `renewal-impact-analysis` | List contracts renewing in `days_ahead` and their impact. Kept in the run as context. |
+| **Market** | `2.market.coverage` | `pipeworx` / `oc_coverage` | Check OCDS coverage once (countries, publishers, freshness) before searching. |
+| **Market** | `3.market.tenders` | `pipeworx` / `oc_tender_search` | Foreach: one tender search per risky `supplier_name` from `1.signal.risk`. |
+
+If a later hop has no `query` / `country` / `category`, Coop fills those from earlier Lindle rows: **supplier names** for tender/policy/risk `query`, **industry** only for spend `category`. A query the caller already set is kept. Renewal rows do **not** currently choose the tender searches.
+
+**Engineering worth doing**
+
+1. Use renewals in the tender step (risky **and** renewing), or drop the unused renewals hop.
+2. Normalize hop ids later (`1.signal.risk` / `2.top_risk` / `3.risk` are the same Lindle skill).
 
 ```bash
 # Example: renewal watch for tenant acme (Lindle → Pipeworx → enterprise → Zavora)
