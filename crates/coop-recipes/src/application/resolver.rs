@@ -80,10 +80,7 @@ pub fn parse_hops(arr: &[Value]) -> Result<Vec<SequenceHop>> {
             .get("human_gate")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let write = row
-            .get("write")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
+        let write = row.get("write").and_then(|v| v.as_bool()).unwrap_or(false);
         let foreach = parse_foreach(row.get("foreach"));
         out.push(SequenceHop {
             id,

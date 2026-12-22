@@ -3,8 +3,10 @@
 use crate::agent_backend::AgentBackend;
 use crate::client::A2aClient;
 use crate::models::{JsonRpcRequest, JsonRpcResponse};
+use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{bail, Context, Result};
 use coop_registry::AgentBackendConfig;
+use serde_json::json;
 
 pub struct A2aPeerClient {
     cfg: AgentBackendConfig,
@@ -43,14 +45,41 @@ impl AgentBackend for A2aPeerClient {
             if !self.cfg.supports(skill) {
                 bail!("agent `{}` does not support skill `{skill}`", self.cfg.id);
             }
-            let mut forward = req.clone();
-            if let Some(obj) = forward.params.as_object_mut() {
-                obj.insert("skill".into(), serde_json::json!(skill));
-            }
-            self.a2a
-                .forward_rpc(&forward)
-                .await
-                .with_context(|| format!("forward to `{}`", self.cfg.id))
+            let attrs = SpanAttrs {
+                metadata: json!({
+                    "backend.kind": "a2a_peer",
+                    "agent_id": self.cfg.id,
+                    "skill": skill,
+                }),
+                input: Some(json!({ "skill": skill, "peer": self.cfg.id })),
+                tags: vec!["peer".into()],
+                ..Default::default()
+            };
+            observe_child("peer.dispatch", attrs, |sink| async move {
+                let mut forward = req.clone();
+                if let Some(obj) = forward.params.as_object_mut() {
+                    obj.insert("skill".into(), json!(skill));
+                }
+                match self
+                    .a2a
+                    .forward_rpc(&forward)
+                    .await
+                    .with_context(|| format!("forward to `{}`", self.cfg.id))
+                {
+                    Ok(resp) => {
+                        sink.set_output(json!({
+                            "peer": self.cfg.id,
+                            "response": resp.clone(),
+                        }));
+                        Ok(resp)
+                    }
+                    Err(e) => {
+                        sink.set_error(e.to_string());
+                        Err(e)
+                    }
+                }
+            })
+            .await
         })
     }
 }

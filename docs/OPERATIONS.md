@@ -34,6 +34,11 @@ Empty Redis seeds demo Identity principals only (`admin-demo-key`, `gateway-serv
 | `PIPEWORX_API_KEY` | unset | Optional Bearer for Pipeworx OCDS MCP (anonymous OK) |
 | `MCP_ENTERPRISE_PROC_URL` / `MCP_ZAVORA_PROC_URL` / `MCP_ZAVORA_SUPPLIER_URL` | unset | Bridge base URLs for `scripts/connect-procurement-mcps.sh` |
 | `EXA_MCP_URL` / `EXA_API_KEY` | unset | **Planned** — Exa backend ([ROADMAP.md](./ROADMAP.md)) |
+| `LANGFUSE_SECRET_KEY` | unset | Optional Langfuse v4 OTEL export; required to enable |
+| `LANGFUSE_PROJECT_ID` or `LANGFUSE_PUBLIC_KEY` | unset | Langfuse project id; required with the secret key |
+| `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | Optional Langfuse host override |
+
+When enabled, Coop traces A2A, MCP, and procurement hops. HTTP responses with status **401** or **403** also produce `http.authorization_denied` spans containing the method, matched route template, and status code; raw request paths, headers, and bodies are not included. Other HTTP responses do not produce these denial spans. Credentials are never stored in the repository.
 
 **Deprecated (ignored with warning):** `AGENTS_SERVICE_URL`, `AGENTS_INTERNAL_SECRET`, `MAS_BASE_URL`, `MAS_SECRET`, `COOP_MCP_URL`, `MCP_SERVER_SECRET`, `COOP_PEERS_JSON`, `COOP_FLEETS_JSON`. Register via `POST /agents/connect` instead.
 

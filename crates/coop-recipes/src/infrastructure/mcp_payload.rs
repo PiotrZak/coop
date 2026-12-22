@@ -92,8 +92,14 @@ pub fn extract_data_items(payload: &Value) -> Vec<Value> {
 }
 
 const ITEM_FIELD_ALIASES: &[(&str, &[&str])] = &[
-    ("vendor_name", &["supplier_name", "vendor_name", "name", "title"]),
-    ("supplier_name", &["supplier_name", "vendor_name", "name", "title"]),
+    (
+        "vendor_name",
+        &["supplier_name", "vendor_name", "name", "title"],
+    ),
+    (
+        "supplier_name",
+        &["supplier_name", "vendor_name", "name", "title"],
+    ),
     ("name", &["supplier_name", "vendor_name", "name", "title"]),
     ("contract_id", &["id", "contract_id"]),
     ("id", &["id", "contract_id"]),

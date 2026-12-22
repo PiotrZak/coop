@@ -28,7 +28,11 @@ pub fn mcp_lindle_pull_core() -> Vec<SequenceHop> {
 /// Lindle signals → OCDS coverage → tender search per risky supplier.
 pub fn mcp_pull_push() -> Vec<SequenceHop> {
     let mut hops = mcp_lindle_signal_core();
-    hops.push(SequenceHop::cmd("2.market.coverage", PIPEWORX, "oc_coverage"));
+    hops.push(SequenceHop::cmd(
+        "2.market.coverage",
+        PIPEWORX,
+        "oc_coverage",
+    ));
     hops.push(SequenceHop::foreach(
         "3.market.tenders",
         PIPEWORX,

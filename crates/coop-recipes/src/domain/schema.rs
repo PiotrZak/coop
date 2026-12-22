@@ -208,7 +208,13 @@ mod tests {
         let shared = json!({"tenant_id":"acme","days_ahead":90,"query":"it","limit":5,"foo":1});
         let schema = schema(
             &[
-                "query", "country", "status", "category", "min_value", "days", "limit",
+                "query",
+                "country",
+                "status",
+                "category",
+                "min_value",
+                "days",
+                "limit",
             ],
             &[],
         );

@@ -6,6 +6,7 @@ use crate::models::{
     message_from_params, task_with_status, Artifact, JsonRpcRequest, JsonRpcResponse, Message,
     TaskStatus,
 };
+use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{bail, Result};
 use coop_recipes::{
     apply_prior_briefing, build_tool_args, classify_payload, country_for_supplier,
@@ -27,7 +28,11 @@ pub struct ProcurementOrchestrator {
 
 impl ProcurementOrchestrator {
     pub fn new(cfg: AgentBackendConfig, siblings: AgentRegistry) -> Self {
-        Self::with_catalog(cfg, siblings, Arc::new(coop_recipes::procurement::catalog()))
+        Self::with_catalog(
+            cfg,
+            siblings,
+            Arc::new(coop_recipes::procurement::catalog()),
+        )
     }
 
     pub fn with_catalog(
@@ -188,12 +193,7 @@ impl ProcurementOrchestrator {
     }
 
     async fn hop_is_write(&self, hop: &SequenceHop) -> bool {
-        hop.write
-            || self
-                .schema_for(hop)
-                .await
-                .map(|s| s.write)
-                .unwrap_or(false)
+        hop.write || self.schema_for(hop).await.map(|s| s.write).unwrap_or(false)
     }
 
     async fn hop_data(
@@ -324,15 +324,17 @@ impl ProcurementOrchestrator {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        match country.as_deref().and_then(|c| covered_country_name(c, prior)) {
+        match country
+            .as_deref()
+            .and_then(|c| covered_country_name(c, prior))
+        {
             Some(covered) => {
                 obj.insert("country".into(), json!(covered));
                 Ok(())
             }
-            None if country.is_some() => Err(format!(
-                "uncovered_country:{}",
-                country.unwrap_or_default()
-            )),
+            None if country.is_some() => {
+                Err(format!("uncovered_country:{}", country.unwrap_or_default()))
+            }
             None => Err("missing_country".into()),
         }
     }
@@ -346,44 +348,76 @@ impl ProcurementOrchestrator {
         item: Option<&Value>,
         child_id: &str,
     ) -> Value {
-        let mut data = match self.hop_data(payload, hop, prior, item).await {
-            Ok(d) => d,
-            Err(e) => return Self::hop_fail(hop, child_id, e),
+        let attrs = SpanAttrs {
+            metadata: json!({
+                "backend.kind": "local_orchestrator",
+                "hop.id": hop.id,
+                "target_agent": hop.target_agent,
+                "skill": hop.skill,
+            }),
+            input: Some(json!({
+                "hop": hop.id,
+                "target_agent": hop.target_agent,
+                "skill": hop.skill,
+            })),
+            tags: vec!["procurement".into(), "hop".into()],
+            ..Default::default()
         };
-        let schema = self.schema_for(hop).await;
-        if let Err(e) = Self::scope_search_country(schema.as_ref(), prior, &mut data) {
-            return Self::hop_skip(hop, child_id, e);
-        }
-        let agent = match self.siblings.resolve(Some(&hop.target_agent), &hop.skill) {
-            Ok(a) => a,
-            Err(e) => return Self::hop_fail(hop, child_id, e),
-        };
-        let child = Self::child_request(req, hop, data);
-        match agent.dispatch_skill(&hop.skill, &child).await {
-            Ok(resp) => {
-                let result = resp.result.clone().unwrap_or(json!(null));
-                if let Some(err) = hop_is_error(&result) {
-                    let mut row = Self::hop_fail(hop, child_id, err);
-                    row.as_object_mut().unwrap().insert("result".into(), result);
-                    row
-                } else {
-                    let tool = result
-                        .pointer("/artifact/data")
-                        .cloned()
-                        .unwrap_or(result.clone());
-                    let quality = classify_payload(&hop.skill, &tool);
-                    json!({
-                        "id": child_id,
-                        "target_agent": hop.target_agent,
-                        "skill": hop.skill,
-                        "status": quality.to_hop_status().as_str(),
-                        "result": result,
-                        "quality": quality.as_str(),
-                    })
+        observe_child("procurement.hop", attrs, |sink| async move {
+            let mut data = match self.hop_data(payload, hop, prior, item).await {
+                Ok(d) => d,
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    return Self::hop_fail(hop, child_id, e);
+                }
+            };
+            let schema = self.schema_for(hop).await;
+            if let Err(e) = Self::scope_search_country(schema.as_ref(), prior, &mut data) {
+                sink.set_error(e.to_string());
+                return Self::hop_skip(hop, child_id, e);
+            }
+            let agent = match self.siblings.resolve(Some(&hop.target_agent), &hop.skill) {
+                Ok(a) => a,
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    return Self::hop_fail(hop, child_id, e);
+                }
+            };
+            let child = Self::child_request(req, hop, data);
+            match agent.dispatch_skill(&hop.skill, &child).await {
+                Ok(resp) => {
+                    let result = resp.result.clone().unwrap_or(json!(null));
+                    if let Some(err) = hop_is_error(&result) {
+                        sink.set_error(err.to_string());
+                        let mut row = Self::hop_fail(hop, child_id, err);
+                        row.as_object_mut().unwrap().insert("result".into(), result);
+                        sink.set_output(row.clone());
+                        row
+                    } else {
+                        let tool = result
+                            .pointer("/artifact/data")
+                            .cloned()
+                            .unwrap_or(result.clone());
+                        let quality = classify_payload(&hop.skill, &tool);
+                        let row = json!({
+                            "id": child_id,
+                            "target_agent": hop.target_agent,
+                            "skill": hop.skill,
+                            "status": quality.to_hop_status().as_str(),
+                            "result": result,
+                            "quality": quality.as_str(),
+                        });
+                        sink.set_output(row.clone());
+                        row
+                    }
+                }
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    Self::hop_fail(hop, child_id, e)
                 }
             }
-            Err(e) => Self::hop_fail(hop, child_id, e),
-        }
+        })
+        .await
     }
 
     async fn dispatch_with_industry_fallback(
@@ -447,7 +481,8 @@ impl ProcurementOrchestrator {
             let retry = self
                 .dispatch_one(req, payload, hop, prior, Some(&retry_item), child_id)
                 .await;
-            if HopStatus::from_value(&retry) != Some(HopStatus::Error) && !search_result_empty(&retry)
+            if HopStatus::from_value(&retry) != Some(HopStatus::Error)
+                && !search_result_empty(&retry)
             {
                 return retry;
             }
@@ -721,26 +756,50 @@ impl AgentBackend for ProcurementOrchestrator {
             if skill != "procurement.sequence" || !self.cfg.supports(skill) {
                 bail!("agent `{}` does not support skill `{skill}`", self.cfg.id);
             }
-            let data = self.run(req).await?;
-            let state = data
-                .get("state")
-                .and_then(|v| v.as_str())
-                .and_then(RunState::parse)
-                .unwrap_or(RunState::Completed);
-            let task = task_with_status(
-                skill,
-                task_status_for_run_state(state),
-                Artifact {
-                    name: skill.into(),
-                    mime_type: "application/json".into(),
-                    data,
-                },
-                Message {
-                    role: "agent".into(),
-                    parts: vec![],
-                },
-            );
-            Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+            let attrs = SpanAttrs {
+                metadata: json!({
+                    "backend.kind": "local_orchestrator",
+                    "agent_id": self.cfg.id,
+                    "skill": skill,
+                }),
+                input: Some(json!({ "skill": skill })),
+                tags: vec!["procurement".into(), "sequence".into()],
+                ..Default::default()
+            };
+            observe_child("procurement.sequence", attrs, |sink| async move {
+                match self.run(req).await {
+                    Ok(data) => {
+                        let state = data
+                            .get("state")
+                            .and_then(|v| v.as_str())
+                            .and_then(RunState::parse)
+                            .unwrap_or(RunState::Completed);
+                        sink.set_output(data.clone());
+                        if matches!(state, RunState::Failed | RunState::Partial) {
+                            sink.set_error(format!("sequence {}", state.as_str()));
+                        }
+                        let task = task_with_status(
+                            skill,
+                            task_status_for_run_state(state),
+                            Artifact {
+                                name: skill.into(),
+                                mime_type: "application/json".into(),
+                                data,
+                            },
+                            Message {
+                                role: "agent".into(),
+                                parts: vec![],
+                            },
+                        );
+                        Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
+                    }
+                    Err(e) => {
+                        sink.set_error(e.to_string());
+                        Err(e)
+                    }
+                }
+            })
+            .await
         })
     }
 }
@@ -1167,8 +1226,10 @@ mod tests {
         assert_eq!(queries, ["CONSCOOP", "NoSuchSupplierXYZ", "Manufacturing"]);
         assert_eq!(captured[0]["country"], "Italy");
         assert_eq!(captured[2]["country"], "Italy");
-        let first = &data["hops"][4]["results"][0]["result"]["artifact"]["data"]["structuredContent"];
-        let second = &data["hops"][4]["results"][1]["result"]["artifact"]["data"]["structuredContent"];
+        let first =
+            &data["hops"][4]["results"][0]["result"]["artifact"]["data"]["structuredContent"];
+        let second =
+            &data["hops"][4]["results"][1]["result"]["artifact"]["data"]["structuredContent"];
         assert_eq!(first["count"], 1);
         assert_eq!(second["count"], 1);
         assert_eq!(first["processes"][0]["award_supplier"], "CONSCOOP");
@@ -1291,7 +1352,8 @@ mod tests {
             ]
         }]))
         .unwrap();
-        let siblings = AgentRegistry::new(vec![mock("kyc-svc", &["sanctions.check"], MockKind::Echo)]);
+        let siblings =
+            AgentRegistry::new(vec![mock("kyc-svc", &["sanctions.check"], MockKind::Echo)]);
         let cfg = AgentBackendConfig {
             id: "procurement-orchestrator".into(),
             kind: coop_registry::AgentBackendKind::LocalOrchestrator,
@@ -1318,7 +1380,10 @@ mod tests {
                 }}]}
             }),
         };
-        let resp = orch.dispatch_skill("procurement.sequence", &req).await.unwrap();
+        let resp = orch
+            .dispatch_skill("procurement.sequence", &req)
+            .await
+            .unwrap();
         let data = &resp.result.unwrap()["artifact"]["data"];
         assert_eq!(data["domain"], "compliance");
         assert_eq!(data["category"], "onboarding");

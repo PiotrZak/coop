@@ -1,7 +1,9 @@
 //! Reusable workflow-agnostic catalog implementations (`Static`, `Dynamic`, `Composite`).
 
 use crate::application::resolver::parse_hops;
-use crate::domain::{normalize_event, RecipeCatalog, RecipeDefinition, RecipeMeta, RecipeSpec, SequenceHop};
+use crate::domain::{
+    normalize_event, RecipeCatalog, RecipeDefinition, RecipeMeta, RecipeSpec, SequenceHop,
+};
 use anyhow::{bail, Result};
 use serde_json::Value;
 
@@ -35,7 +37,10 @@ impl RecipeCatalog for StaticCatalog<'_> {
     }
 
     fn event_names(&self) -> Vec<String> {
-        self.recipes.iter().map(|def| def.event.to_string()).collect()
+        self.recipes
+            .iter()
+            .map(|def| def.event.to_string())
+            .collect()
     }
 
     fn by_domain(&self, domain: &str) -> Vec<RecipeMeta> {

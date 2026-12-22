@@ -146,11 +146,7 @@ impl<'a, E: PayloadExtractor, C: CountryResolver> BriefingEngine<'a, E, C> {
         let entity_key = self.rules.entity_target_key;
         let category_key = self.rules.category_target_key;
 
-        let is_item_source = self
-            .rules
-            .item_source_keys
-            .iter()
-            .any(|k| accepts(keys, k));
+        let is_item_source = self.rules.item_source_keys.iter().any(|k| accepts(keys, k));
         let is_category_only = accepts(keys, category_key) && !accepts(keys, query_key);
         let already_scoped = has_nonempty(map, category_key) || has_nonempty(map, query_key);
         if already_scoped && (is_item_source || is_category_only) {

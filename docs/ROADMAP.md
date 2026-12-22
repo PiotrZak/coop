@@ -83,5 +83,5 @@ Blocker: uses Stack Exchange OAuth (`npx mcp-remote`), 100 calls/day free tier. 
 - [ ] Connect recipe + document CC BY-SA attribution & 100/day limit + mock test
 
 ### Langfuse observability
-- [ ] Add spans for `a2a.message_send` (`trust.band`/`assurance`, `skill`, `backend.kind`, `agent_id`, `tenant_id`, upstream latency/errors; **no secrets**)
+- **Done:** Optional Langfuse v4 OTEL spans for A2A, MCP, procurement hops, and HTTP 401/403 authorization denials; denial spans include only method, matched route template, and status ([OPERATIONS.md](./OPERATIONS.md)). Payloads are redacted; credentials and request headers are excluded.
 - [ ] Align with Lindle/YCA patterns (or choose Redis Iris Lens as single auditor)

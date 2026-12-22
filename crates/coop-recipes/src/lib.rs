@@ -268,7 +268,10 @@ mod tests {
             tender_query_from_prior(&prior).as_deref(),
             Some("EuroSeal Parts Maverick MRO LLC")
         );
-        assert_eq!(dominant_country_from_prior(&prior).as_deref(), Some("Germany"));
+        assert_eq!(
+            dominant_country_from_prior(&prior).as_deref(),
+            Some("Germany")
+        );
     }
 
     #[test]
