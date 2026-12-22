@@ -56,6 +56,7 @@ env:
   TF_VAR_deploy_temporal_worker: ${{ vars.TF_DEPLOY_TEMPORAL_WORKER || 'false' }}
   TF_VAR_temporal_address: ${{ vars.TEMPORAL_ADDRESS || '' }}
   TF_VAR_temporal_namespace: ${{ vars.TEMPORAL_NAMESPACE || 'default' }}
+  TF_VAR_temporal_task_queue: ${{ vars.TEMPORAL_TASK_QUEUE || 'procurement' }}
   TF_VAR_temporal_worker_image_tag: ${{ vars.TF_IMAGE_TAG || 'placeholder' }}
 
 jobs:
