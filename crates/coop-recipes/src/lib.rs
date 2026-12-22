@@ -1,507 +1,132 @@
-//! Shared hop recipes — journey *what* (not *when*).
+//! Shared workflow hop recipes — journey *what* (not *when*).
 //!
-//! Used by Process (`coop-temporal`) and the demo in-hub sequencer (`coop-a2a`).
+//! Structured with workflow-agnostic DDD + SOLID layers so any domain
+//! (procurement, finance, compliance, custom JSON workflows) plugs in cleanly:
+//! - [`domain`] — value objects, invariants, and object-safe ports (`RecipeCatalog`, `CountryResolver`, `PayloadExtractor`, `PayloadClassifier`)
+//! - [`application`] — `StaticCatalog`, `DynamicCatalog`, `CompositeCatalog`, `SequenceResolver`, `BriefingEngine`
+//! - [`infrastructure`] — MCP envelope extraction/classification & data-driven reference tables
+//! - [`procurement`] — built-in procurement recipe catalog & rules
+//!
+//! Root-level helpers keep default-wired procurement/MCP ergonomics for `coop-temporal` and `coop-a2a`.
+//!
 //! Source of truth: [WORKFLOWS.md](../../docs/WORKFLOWS.md).
-//!
-//! 1. **Capability journey** (`capability.journey`)
-//! 2. **Contract pipeline** (`contract.pipeline.draft` → `.negotiate` → `.close`)
-//!
-//! Opaque commands only — no RFQ/contract aggregates.
-//!
-//! ```text
-//! on capability.journey          → full capability hop table
-//! on risk.renewal.market_scan    → Risk & renewal market scan
-//! on tenant.renewal_watch        → Lindle renewals → OCDS + policy RFQ + Zavora RFQ
-//! on tenant.supplier_risk        → Lindle risk → enterprise + SRM scorecard + OCDS
-//! on tenant.concentration        → Lindle concentration → OCDS + spend sinks
-//! on tenant.obligation_audit     → Lindle audit → policy + Zavora spend check
-//! on contract.pipeline.draft     → request → draft → dpa → «review_drafts»
-//! on contract.pipeline.negotiate → negotiate → «approve_terms»
-//! on contract.pipeline.close     → votes → «legal» → «signature»
-//! ```
-//!
-//! `{ "on": "contract.pipeline.draft", "data": {…} }`
-//! inject: `{ "on": "…", "sequence": [ … ] }`
-//! Tenant scenarios need `data.tenant_id` (Lindle) on every hop.
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use serde_json::Value;
 
-pub mod briefing;
-pub mod mcp_payload;
-pub mod sequence_outcome;
-pub mod skill_meta;
+pub mod application;
+pub mod domain;
+pub mod infrastructure;
+pub mod procurement;
 
-pub use briefing::{
-    apply_prior_briefing, country_for_supplier, covered_country_name, dominant_country_from_prior,
-    industry_fallback_query, industry_for_supplier, industry_from_prior, short_supplier_query,
+pub use application::{
+    parse_hops, BriefingEngine, BriefingRules, CompositeCatalog, DynamicCatalog, SequenceResolver,
+    StaticCatalog,
 };
-pub use mcp_payload::{
-    classify_payload, extract_data_items, hop_is_error, item_arg_value, mcp_tool_payload,
-    search_result_empty, tenant_from_data, FOREACH_CAP,
+pub use domain::{
+    build_tool_args_with_rules, derive_run_state, quality_report, summarize_hops, ArgRules,
+    CountryResolver, FieldAliasRule, FieldRename, ForeachSpec, HopQuality, HopStatus,
+    NameNormalizer, PayloadClassifier, PayloadExtractor, QualityCounts, RecipeCatalog,
+    RecipeDefinition, RecipeMeta, RecipeSpec, ResolvedSequence, RunState, SequenceHop, ToolSchema,
+    FOREACH_CAP,
 };
-pub use sequence_outcome::{
-    derive_run_state, hops_summary_json, quality_report, summarize_hops, HopQuality, HopStatus,
-    RunState,
+pub use infrastructure::{
+    classify_payload, extract_data_items, hop_is_error, hops_summary_json, item_arg_value,
+    item_arg_value_with_aliases, mcp_tool_payload, search_result_empty, tenant_from_data,
+    McpPayloadClassifier, McpPayloadExtractor, SuffixNameNormalizer, TableCountryResolver,
 };
-pub use skill_meta::{build_tool_args, ToolSchema};
+pub use procurement::{
+    capability_journey, contract_pipeline_close, contract_pipeline_draft,
+    contract_pipeline_negotiate, events, mcp_lindle_pull_core, mcp_lindle_signal_core,
+    mcp_pull_push, risk_renewal_market_scan, tenant_concentration, tenant_obligation_audit,
+    tenant_renewal_watch, tenant_supplier_risk, PROCUREMENT_RECIPES,
+};
 
-/// Domain events that open a documented journey stage.
-pub mod events {
-    /// Capability journey (first signals / pilot hops).
-    pub const CAPABILITY_JOURNEY: &str = "capability.journey";
-    /// Risk & renewal market scan: Lindle signals → Pipeworx tenders per risky supplier.
-    pub const RISK_RENEWAL_MARKET_SCAN: &str = "risk.renewal.market_scan";
-    /// Renewals → market alternatives → policy RFQ / budget → sandbox RFQ.
-    pub const TENANT_RENEWAL_WATCH: &str = "tenant.renewal_watch";
-    /// Tenant risk → enterprise risk/policy → SRM scorecard → OCDS tenders.
-    pub const TENANT_SUPPLIER_RISK: &str = "tenant.supplier_risk";
-    /// Concentration → OCDS coverage/search → enterprise + Zavora spend.
-    pub const TENANT_CONCENTRATION: &str = "tenant.concentration";
-    /// Contract/invoice/obligation audit → policy search → Zavora spend.
-    pub const TENANT_OBLIGATION_AUDIT: &str = "tenant.obligation_audit";
-    /// Contract pipeline — MSA/DPA drafts + human review.
-    pub const CONTRACT_PIPELINE_DRAFT: &str = "contract.pipeline.draft";
-    /// Contract pipeline — negotiate after drafts approved.
-    pub const CONTRACT_PIPELINE_NEGOTIATE: &str = "contract.pipeline.negotiate";
-    /// Contract pipeline — risk/compliance votes + legal/signature gates.
-    pub const CONTRACT_PIPELINE_CLOSE: &str = "contract.pipeline.close";
-
-    pub fn all() -> &'static [&'static str] {
-        &[
-            CAPABILITY_JOURNEY,
-            RISK_RENEWAL_MARKET_SCAN,
-            TENANT_RENEWAL_WATCH,
-            TENANT_SUPPLIER_RISK,
-            TENANT_CONCENTRATION,
-            TENANT_OBLIGATION_AUDIT,
-            CONTRACT_PIPELINE_DRAFT,
-            CONTRACT_PIPELINE_NEGOTIATE,
-            CONTRACT_PIPELINE_CLOSE,
-        ]
-    }
+fn default_catalog() -> StaticCatalog<'static> {
+    procurement::catalog()
 }
 
-/// Fan-out: run once per item from a prior hop's `data[]`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ForeachSpec {
-    /// Prior hop id (e.g. `1.contracts`).
-    pub prior_hop: String,
-    /// Arg name to set on each call (e.g. `contract_id`, `vendor_name`).
-    pub item_arg: String,
-    /// Field on each item (default: `id`, or same as `item_arg` semantics via [`item_arg_value`]).
-    pub item_field: String,
-    /// Max items (capped by [`FOREACH_CAP`]).
-    pub max: usize,
+fn default_briefing() -> BriefingEngine<'static, McpPayloadExtractor, TableCountryResolver<'static>>
+{
+    static EXTRACTOR: McpPayloadExtractor = McpPayloadExtractor;
+    static COUNTRIES: TableCountryResolver<'static> =
+        TableCountryResolver::new(infrastructure::DEFAULT_COUNTRIES);
+    BriefingEngine::with_rules(&EXTRACTOR, &COUNTRIES, procurement::rules::briefing_rules())
 }
 
-/// Opaque command dispatched to a sibling adapter (or human gate).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SequenceHop {
-    pub id: String,
-    pub target_agent: String,
-    pub skill: String,
-    pub human_gate: bool,
-    /// When set, expand into up to `max` child calls.
-    pub foreach: Option<ForeachSpec>,
-    /// Write tag from the recipe, or later from MCP tool annotations.
-    pub write: bool,
-}
+// ── Default-wired facade functions (procurement backward compatibility) ──────
 
-impl SequenceHop {
-    fn cmd(id: &str, target_agent: &str, skill: &str) -> Self {
-        Self {
-            id: id.into(),
-            target_agent: target_agent.into(),
-            skill: skill.into(),
-            human_gate: false,
-            foreach: None,
-            write: false,
-        }
-    }
-
-    fn write_cmd(id: &str, target_agent: &str, skill: &str) -> Self {
-        let mut hop = Self::cmd(id, target_agent, skill);
-        hop.write = true;
-        hop
-    }
-
-    fn foreach(
-        id: &str,
-        target_agent: &str,
-        skill: &str,
-        prior_hop: &str,
-        item_arg: &str,
-        item_field: &str,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            target_agent: target_agent.into(),
-            skill: skill.into(),
-            human_gate: false,
-            foreach: Some(ForeachSpec {
-                prior_hop: prior_hop.into(),
-                item_arg: item_arg.into(),
-                item_field: item_field.into(),
-                max: FOREACH_CAP,
-            }),
-            write: false,
-        }
-    }
-
-    fn gate(id: &str, skill: &str) -> Self {
-        Self {
-            id: id.into(),
-            target_agent: "human".into(),
-            skill: skill.into(),
-            human_gate: true,
-            foreach: None,
-            write: false,
-        }
-    }
-}
-
-/// Stage opened by `on` / `event`.
 pub fn stage_for(event: &str) -> Option<Vec<SequenceHop>> {
-    match normalize(event).as_str() {
-        e if e == events::CAPABILITY_JOURNEY => Some(capability_journey()),
-        e if e == events::RISK_RENEWAL_MARKET_SCAN || e == "capability.journey.basic" => {
-            Some(risk_renewal_market_scan())
-        }
-        e if e == events::TENANT_RENEWAL_WATCH => Some(tenant_renewal_watch()),
-        e if e == events::TENANT_SUPPLIER_RISK => Some(tenant_supplier_risk()),
-        e if e == events::TENANT_CONCENTRATION => Some(tenant_concentration()),
-        e if e == events::TENANT_OBLIGATION_AUDIT => Some(tenant_obligation_audit()),
-        e if e == events::CONTRACT_PIPELINE_DRAFT => Some(contract_pipeline_draft()),
-        e if e == events::CONTRACT_PIPELINE_NEGOTIATE => Some(contract_pipeline_negotiate()),
-        e if e == events::CONTRACT_PIPELINE_CLOSE => Some(contract_pipeline_close()),
-        _ => None,
-    }
+    default_catalog().stage_for(event)
 }
 
-/// Next pipeline event after a human gate (contract pipeline choreography).
-pub fn next_event(event: &str) -> Option<&'static str> {
-    match normalize(event).as_str() {
-        e if e == events::CONTRACT_PIPELINE_DRAFT => Some(events::CONTRACT_PIPELINE_NEGOTIATE),
-        e if e == events::CONTRACT_PIPELINE_NEGOTIATE => Some(events::CONTRACT_PIPELINE_CLOSE),
-        _ => None,
-    }
+pub fn next_event(event: &str) -> Option<String> {
+    default_catalog().next_event(event)
+}
+
+pub fn domain_of(event: &str) -> Option<String> {
+    default_catalog().domain_of(event)
+}
+
+pub fn category_of(event: &str) -> Option<String> {
+    default_catalog().category_of(event)
 }
 
 pub fn event_names() -> &'static [&'static str] {
     events::all()
 }
 
-fn normalize(s: &str) -> String {
-    s.trim().to_ascii_lowercase()
-}
-
-// --- Capability journey (TODO hop table) ------------------------------------
-
-/// Capability journey: Lindle MCP pull → Pipeworx push, then MAS/Orleans hops.
-///
-/// MCP agents must be connected on fleet `procurement` (`mcp-lindle`, `pipeworx`).
-/// Sequencer forwards prior hop results into later `data.prior_hops` (see coop-a2a).
-fn capability_journey() -> Vec<SequenceHop> {
-    let mut hops = mcp_pull_push();
-    hops.extend([
-        SequenceHop::cmd("1.discover", "mas", "clutch.read"),
-        SequenceHop::cmd(
-            "2.analyze.investigate",
-            "agents-http",
-            "investigate.execute",
-        ),
-        SequenceHop::cmd("2.analyze.correlate", "agents-http", "correlate.execute"),
-        SequenceHop::cmd("2.analyze.finance", "mas", "finance.read"),
-        SequenceHop::cmd("3.decide", "mas", "vote"),
-        SequenceHop::cmd("4.negotiate.mas", "mas", "negotiate.execute"),
-        SequenceHop::cmd("4.negotiate.lindle", "agents-http", "lindle.negotiate"),
-        SequenceHop::cmd("5.act.contract_request", "agents-http", "contract.request"),
-        SequenceHop::cmd("6.audit.runs", "agents-http", "runs.read"),
-    ]);
-    hops
-}
-
-/// Signal pull: who is risky + what renews (feeds Pipeworx queries).
-pub fn mcp_lindle_signal_core() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("1.signal.suppliers", "mcp-lindle", "list-all-suppliers"),
-        SequenceHop::cmd("1.signal.risk", "mcp-lindle", "top-risk-suppliers"),
-        SequenceHop::cmd("1.signal.renewals", "mcp-lindle", "renewal-impact-analysis"),
-    ]
-}
-
-/// Broader graph context (optional journeys).
-pub fn mcp_lindle_pull_core() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("0.pull.suppliers", "mcp-lindle", "list-all-suppliers"),
-        SequenceHop::cmd("0.pull.renewals", "mcp-lindle", "renewal-impact-analysis"),
-        SequenceHop::cmd(
-            "0.pull.concentration",
-            "mcp-lindle",
-            "supplier-concentration-analysis",
-        ),
-    ]
-}
-
-/// Lindle signals → OCDS coverage → tender search **per risky supplier**.
-pub fn mcp_pull_push() -> Vec<SequenceHop> {
-    let mut hops = mcp_lindle_signal_core();
-    hops.push(SequenceHop::cmd(
-        "2.market.coverage",
-        "pipeworx",
-        "oc_coverage",
-    ));
-    hops.push(SequenceHop::foreach(
-        "3.market.tenders",
-        "pipeworx",
-        "oc_tender_search",
-        "1.signal.risk",
-        "query",
-        "supplier_name",
-    ));
-    hops
-}
-
-/// Risk & renewal market scan: Lindle risk/renewals → coverage → tenders per risk name.
-/// Needs `mcp-lindle` + `pipeworx` on fleet `procurement` (no MAS).
-pub fn risk_renewal_market_scan() -> Vec<SequenceHop> {
-    mcp_pull_push()
-}
-
-// --- Lindle tenant scenarios: pull mcp-lindle → push sinks --------------------
-// Needs connected: mcp-lindle, pipeworx, mcp-enterprise-proc, mcp-zavora-proc,
-// mcp-zavora-supplier (see scripts/connect-procurement-mcps.sh).
-
-/// Renewals on Lindle → OCDS alternatives **per renewing supplier** → RFQ/budget → Zavora.
-/// Write hops (`generate_rfq`, `rfq_create`) require `dry_run` or `allow_writes: true`.
-pub fn tenant_renewal_watch() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("1.renewals", "mcp-lindle", "renewal-impact-analysis"),
-        SequenceHop::cmd("2.contracts", "mcp-lindle", "list-all-contracts"),
-        SequenceHop::cmd("3.obligations", "mcp-lindle", "obligation-status-check"),
-        SequenceHop::cmd("4.coverage", "pipeworx", "oc_coverage"),
-        SequenceHop::foreach(
-            "5.tenders",
-            "pipeworx",
-            "oc_tender_search",
-            "1.renewals",
-            "query",
-            "supplier_name",
-        ),
-        SequenceHop::cmd("6.policy", "mcp-enterprise-proc", "search_policy"),
-        SequenceHop::cmd(
-            "7.budget",
-            "mcp-enterprise-proc",
-            "check_budget_availability",
-        ),
-        SequenceHop::write_cmd("8.rfq_doc", "mcp-enterprise-proc", "generate_rfq"),
-        SequenceHop::write_cmd("9.rfq_sandbox", "mcp-zavora-proc", "rfq_create"),
-    ]
-}
-
-/// Risky suppliers on Lindle → fan-out vendor risk → enterprise/SRM → OCDS per name.
-pub fn tenant_supplier_risk() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("1.suppliers", "mcp-lindle", "list-all-suppliers"),
-        SequenceHop::cmd("2.top_risk", "mcp-lindle", "top-risk-suppliers"),
-        SequenceHop::foreach(
-            "3.vendor_risk",
-            "mcp-lindle",
-            "vendor-risk-analysis",
-            "2.top_risk",
-            "vendor_name",
-            "supplier_name",
-        ),
-        SequenceHop::cmd("4.assess", "mcp-enterprise-proc", "assess_supplier_risk"),
-        SequenceHop::cmd("5.policy", "mcp-enterprise-proc", "search_policy"),
-        SequenceHop::cmd("6.scorecard", "mcp-zavora-supplier", "scorecard"),
-        SequenceHop::cmd("7.sources", "mcp-zavora-supplier", "find_item_sources"),
-        SequenceHop::foreach(
-            "8.tenders",
-            "pipeworx",
-            "oc_tender_search",
-            "2.top_risk",
-            "query",
-            "supplier_name",
-        ),
-    ]
-}
-
-/// Concentration on Lindle → OCDS market **per risk name** → enterprise + Zavora spend.
-pub fn tenant_concentration() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("1.suppliers", "mcp-lindle", "list-all-suppliers"),
-        SequenceHop::cmd(
-            "2.concentration",
-            "mcp-lindle",
-            "supplier-concentration-analysis",
-        ),
-        SequenceHop::cmd("3.risk", "mcp-lindle", "top-risk-suppliers"),
-        SequenceHop::cmd("4.coverage", "pipeworx", "oc_coverage"),
-        SequenceHop::foreach(
-            "5.tenders",
-            "pipeworx",
-            "oc_tender_search",
-            "3.risk",
-            "query",
-            "supplier_name",
-        ),
-        SequenceHop::cmd("6.recent", "pipeworx", "oc_recent"),
-        SequenceHop::cmd("7.spend_cat", "mcp-enterprise-proc", "spend_by_category"),
-        SequenceHop::cmd("8.spend_z", "mcp-zavora-proc", "spend_analysis"),
-        SequenceHop::cmd("9.sources", "mcp-zavora-supplier", "find_item_sources"),
-    ]
-}
-
-/// Contract/invoice/obligation spine → fan-out deps → policy → Zavora spend.
-pub fn tenant_obligation_audit() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("1.contracts", "mcp-lindle", "list-all-contracts"),
-        SequenceHop::cmd("2.invoices", "mcp-lindle", "list-all-invoices"),
-        SequenceHop::cmd("3.obligations", "mcp-lindle", "obligation-status-check"),
-        SequenceHop::foreach(
-            "4.deps",
-            "mcp-lindle",
-            "contract-dependency-lookup",
-            "1.contracts",
-            "contract_id",
-            "id",
-        ),
-        SequenceHop::cmd("5.policy", "mcp-enterprise-proc", "search_policy"),
-        SequenceHop::cmd("6.suppliers_z", "mcp-zavora-proc", "supplier_list"),
-        SequenceHop::cmd("7.spend_z", "mcp-zavora-proc", "spend_analysis"),
-        SequenceHop::cmd("8.srm", "mcp-zavora-supplier", "list_suppliers"),
-    ]
-}
-
-// --- Contract pipeline (TODO JSON sequences) --------------------------------
-
-fn contract_pipeline_draft() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("1", "agents-http", "contract.request"),
-        SequenceHop::cmd("2", "agents-http", "contract.draft"),
-        SequenceHop::cmd("3", "agents-http", "contract.dpa"),
-        SequenceHop::gate("4", "human.review_drafts"),
-    ]
-}
-
-fn contract_pipeline_negotiate() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("1", "mas", "negotiate.execute"),
-        SequenceHop::cmd("2", "agents-http", "lindle.negotiate"),
-        SequenceHop::gate("3", "human.approve_terms"),
-    ]
-}
-
-fn contract_pipeline_close() -> Vec<SequenceHop> {
-    vec![
-        SequenceHop::cmd("1", "mas", "vote"),
-        SequenceHop::cmd("2", "mas", "vote"),
-        SequenceHop::gate("3", "human.legal_approval"),
-        SequenceHop::gate("4", "human.signature"),
-    ]
-}
-
-// --- Resolve ----------------------------------------------------------------
-
 pub fn resolve_sequence(payload: &Value) -> Result<ResolvedSequence> {
-    let on = payload
-        .get("on")
-        .or_else(|| payload.get("event"))
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-
-    let mut hops = Vec::new();
-    if let Some(ref event) = on {
-        hops = stage_for(event).ok_or_else(|| {
-            anyhow::anyhow!("unknown event `{event}` — try {}", event_names().join(", "))
-        })?;
-    }
-
-    if let Some(arr) = payload.get("sequence").and_then(|v| v.as_array()) {
-        hops.extend(parse_injected(arr)?);
-    }
-
-    if hops.is_empty() {
-        bail!(
-            "procurement.sequence needs `on` ({}) and/or `sequence[]`",
-            event_names().join(", ")
-        );
-    }
-
-    let next = on.as_deref().and_then(next_event).map(str::to_string);
-    Ok(ResolvedSequence { on, next, hops })
+    let catalog = default_catalog();
+    SequenceResolver::new(&catalog).resolve(payload)
 }
 
-#[derive(Clone, Debug)]
-pub struct ResolvedSequence {
-    pub on: Option<String>,
-    pub next: Option<String>,
-    pub hops: Vec<SequenceHop>,
+pub fn build_tool_args(
+    schema: Option<&ToolSchema>,
+    shared: &Value,
+    item: Option<&Value>,
+) -> Result<Value, String> {
+    build_tool_args_with_rules(schema, shared, item, &procurement::rules::arg_rules())
 }
 
-fn parse_injected(arr: &[Value]) -> Result<Vec<SequenceHop>> {
-    let mut out = Vec::new();
-    for (i, row) in arr.iter().enumerate() {
-        let id = row
-            .get("id")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("inject.{}", i + 1));
-        let target = row
-            .get("target_agent")
-            .or_else(|| row.get("target"))
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| anyhow::anyhow!("sequence[{i}] missing target_agent"))?
-            .to_string();
-        let skill = row
-            .get("skill")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| anyhow::anyhow!("sequence[{i}] missing skill"))?
-            .to_string();
-        let human_gate = row
-            .get("human_gate")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-        let write = row.get("write").and_then(|v| v.as_bool()).unwrap_or(false);
-        let foreach = row.get("foreach").and_then(|f| {
-            let prior = f.get("prior_hop")?.as_str()?.to_string();
-            let item_arg = f
-                .get("item_arg")
-                .and_then(|v| v.as_str())
-                .unwrap_or("id")
-                .to_string();
-            let item_field = f
-                .get("item_field")
-                .and_then(|v| v.as_str())
-                .unwrap_or(item_arg.as_str())
-                .to_string();
-            let max = f
-                .get("max")
-                .and_then(|v| v.as_u64())
-                .map(|n| n as usize)
-                .unwrap_or(FOREACH_CAP)
-                .min(FOREACH_CAP);
-            Some(ForeachSpec {
-                prior_hop: prior,
-                item_arg,
-                item_field,
-                max,
-            })
-        });
-        out.push(SequenceHop {
-            id,
-            target_agent: target,
-            skill,
-            human_gate,
-            foreach,
-            write,
-        });
-    }
-    Ok(out)
+pub fn apply_prior_briefing(keys: &[String], args: &mut Value, prior: &[Value]) {
+    default_briefing().apply(keys, args, prior);
+}
+
+pub fn tender_query_from_prior(prior: &[Value]) -> Option<String> {
+    default_briefing().join_names_from_prior(prior)
+}
+
+pub fn dominant_country_from_prior(prior: &[Value]) -> Option<String> {
+    default_briefing().dominant_country_from_prior(prior)
+}
+
+pub fn industry_from_prior(prior: &[Value]) -> Option<String> {
+    default_briefing().primary_category_from_prior(prior)
+}
+
+pub fn covered_country_name(country: &str, prior: &[Value]) -> Option<String> {
+    default_briefing().covered_country_name(country, prior)
+}
+
+pub fn country_for_supplier(name: &str, prior: &[Value]) -> Option<String> {
+    default_briefing().country_for_entity(name, prior)
+}
+
+pub fn industry_for_supplier(name: &str, prior: &[Value]) -> Option<String> {
+    default_briefing().category_for_entity(name, prior)
+}
+
+pub fn industry_fallback_query(
+    item: Option<&Value>,
+    prior: &[Value],
+    current_query: Option<&str>,
+) -> Option<String> {
+    default_briefing().fallback_category_query(item, prior, current_query)
+}
+
+pub fn short_supplier_query(name: &str) -> Option<String> {
+    SuffixNameNormalizer::default().short_name(name)
 }
 
 #[cfg(test)]
@@ -509,8 +134,26 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn keys(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    fn hop(id: &str, rows: Value) -> Value {
+        json!({
+            "id": id,
+            "status": "ok",
+            "result": {
+                "artifact": {
+                    "data": {
+                        "content": [{"type":"text","text": serde_json::to_string(&json!({"tool":"x","data": rows})).unwrap()}]
+                    }
+                }
+            }
+        })
+    }
+
     #[test]
-    fn capability_matches_todo_hop_table() {
+    fn capability_matches_hop_table() {
         let h = stage_for(events::CAPABILITY_JOURNEY).unwrap();
         assert_eq!(h[0].id, "1.signal.suppliers");
         assert_eq!(h[0].target_agent, "mcp-lindle");
@@ -581,28 +224,24 @@ mod tests {
     }
 
     #[test]
-    fn draft_matches_todo_json_and_next() {
+    fn draft_matches_pipeline_and_next() {
         let h = stage_for(events::CONTRACT_PIPELINE_DRAFT).unwrap();
         assert_eq!(h.len(), 4);
         assert!(h[3].human_gate);
         assert_eq!(h[3].skill, "human.review_drafts");
         assert_eq!(
-            next_event(events::CONTRACT_PIPELINE_DRAFT),
+            next_event(events::CONTRACT_PIPELINE_DRAFT).as_deref(),
             Some(events::CONTRACT_PIPELINE_NEGOTIATE)
         );
     }
 
     #[test]
-    fn resolve_on_pipeline_draft() {
+    fn resolve_on_pipeline_draft_carries_domain_and_category() {
         let r = resolve_sequence(&json!({"on": "contract.pipeline.draft"})).unwrap();
         assert_eq!(r.on.as_deref(), Some("contract.pipeline.draft"));
+        assert_eq!(r.domain.as_deref(), Some("procurement"));
+        assert_eq!(r.category.as_deref(), Some("contract_pipeline"));
         assert_eq!(r.next.as_deref(), Some(events::CONTRACT_PIPELINE_NEGOTIATE));
-    }
-
-    #[test]
-    fn no_flow_aliases() {
-        assert!(stage_for("flow1").is_none());
-        assert!(stage_for("flow2a").is_none());
     }
 
     #[test]
@@ -614,5 +253,211 @@ mod tests {
         .unwrap();
         assert_eq!(r.hops.len(), 4);
         assert_eq!(r.hops.last().unwrap().skill, "vote");
+    }
+
+    #[test]
+    fn query_from_risk_names() {
+        let prior = vec![hop(
+            "1.signal.risk",
+            json!([
+                {"name":"EuroSeal Parts","country":"DE","industry":"Manufacturing"},
+                {"name":"Maverick MRO LLC","country":"DE"}
+            ]),
+        )];
+        assert_eq!(
+            tender_query_from_prior(&prior).as_deref(),
+            Some("EuroSeal Parts Maverick MRO LLC")
+        );
+        assert_eq!(
+            dominant_country_from_prior(&prior).as_deref(),
+            Some("Germany")
+        );
+    }
+
+    #[test]
+    fn query_does_not_fall_back_to_industry() {
+        let prior = vec![hop(
+            "1.signal.risk",
+            json!([{"industry":"Manufacturing","country":"DE"}]),
+        )];
+        assert_eq!(tender_query_from_prior(&prior), None);
+        let mut args = json!({});
+        apply_prior_briefing(
+            &keys(&["query", "country", "status", "category", "days", "limit"]),
+            &mut args,
+            &prior,
+        );
+        assert!(args.get("query").is_none());
+        assert_eq!(args["country"], "Germany");
+    }
+
+    #[test]
+    fn oc_tender_gets_supplier_query_and_country() {
+        let prior = vec![hop(
+            "1.signal.risk",
+            json!([{"supplier_name":"Acme Components GmbH","country":"UR"}]),
+        )];
+        let mut args = json!({"limit": 5});
+        apply_prior_briefing(
+            &keys(&["query", "country", "status", "category", "days", "limit"]),
+            &mut args,
+            &prior,
+        );
+        assert_eq!(args["query"], "Acme Components GmbH");
+        assert_eq!(args["country"], "Uruguay");
+        assert_eq!(
+            industry_fallback_query(
+                Some(&json!({"industry":"Manufacturing"})),
+                &prior,
+                Some("Acme Components GmbH"),
+            )
+            .as_deref(),
+            Some("Manufacturing")
+        );
+        assert_eq!(
+            short_supplier_query("Decathlon Sp. z o.o.").as_deref(),
+            Some("Decathlon")
+        );
+    }
+
+    #[test]
+    fn maps_country_onto_coverage_name() {
+        let prior = vec![json!({
+            "id": "2.market.coverage",
+            "status": "ok",
+            "result": {"artifact": {"data": {"structuredContent": {
+                "sources": [{"country":"Uruguay"},{"country":"Italy"}]
+            }}}}
+        })];
+        assert_eq!(
+            covered_country_name("UR", &prior).as_deref(),
+            Some("Uruguay")
+        );
+        assert_eq!(covered_country_name("Poland", &prior), None);
+    }
+
+    #[test]
+    fn does_not_override_explicit_query() {
+        let prior = vec![hop("1.signal.risk", json!([{"name":"Other"}]))];
+        let mut args = json!({"query": "steel bearings"});
+        apply_prior_briefing(
+            &keys(&["query", "country", "status", "category", "days", "limit"]),
+            &mut args,
+            &prior,
+        );
+        assert_eq!(args["query"], "steel bearings");
+    }
+
+    #[test]
+    fn assess_risk_uses_full_supplier_name() {
+        let prior = vec![hop(
+            "2.top_risk",
+            json!([{"supplier_name":"Acme Components GmbH"}]),
+        )];
+        let mut args = json!({});
+        apply_prior_briefing(
+            &keys(&["supplier_id", "supplier_name", "name", "query"]),
+            &mut args,
+            &prior,
+        );
+        assert_eq!(args["supplier_name"], "Acme Components GmbH");
+        assert_eq!(args["query"], "Acme Components GmbH");
+    }
+
+    #[test]
+    fn spend_fills_category_from_industry() {
+        let prior = vec![hop(
+            "1.suppliers",
+            json!([{"supplier_name":"Acme","industry":"Manufacturing"}]),
+        )];
+        let mut args = json!({});
+        apply_prior_briefing(&keys(&["category", "period", "limit"]), &mut args, &prior);
+        assert_eq!(args["category"], "Manufacturing");
+    }
+
+    #[test]
+    fn spend_keeps_explicit_query() {
+        let prior = vec![hop("1.suppliers", json!([{"industry":"Manufacturing"}]))];
+        let mut args = json!({"query": "steel"});
+        apply_prior_briefing(&keys(&["category", "period", "limit"]), &mut args, &prior);
+        assert!(args.get("category").is_none());
+        assert_eq!(args["query"], "steel");
+    }
+
+    #[test]
+    fn item_sources_query_from_industry() {
+        let prior = vec![hop(
+            "1.suppliers",
+            json!([{"supplier_name":"Acme","industry":"Manufacturing"}]),
+        )];
+        let mut args = json!({});
+        apply_prior_briefing(
+            &keys(&["item_id", "required_qty", "sku", "query"]),
+            &mut args,
+            &prior,
+        );
+        assert_eq!(args["query"], "Manufacturing");
+    }
+
+    #[test]
+    fn missing_schema_is_not_briefed() {
+        let prior = vec![hop("1.suppliers", json!([{"name":"Acme","country":"DE"}]))];
+        let mut args = json!({});
+        apply_prior_briefing(&[], &mut args, &prior);
+        assert_eq!(args, json!({}));
+    }
+
+    #[test]
+    fn procurement_arg_rules_rename_days_ahead() {
+        let s = ToolSchema {
+            properties: vec!["days".into(), "query".into()],
+            required: vec![],
+            write: false,
+        };
+        let args = build_tool_args(
+            Some(&s),
+            &json!({"tenant_id": "acme", "days_ahead": 90, "query": "it", "extra": 1}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(args["days"], 90);
+        assert!(args.get("tenant_id").is_none());
+        assert!(args.get("extra").is_none());
+    }
+
+    #[test]
+    fn dynamic_and_composite_catalogs_support_new_workflows() {
+        let custom = DynamicCatalog::from_json(&json!([
+            {
+                "event": "compliance.kyc.check",
+                "aliases": ["kyc"],
+                "domain": "compliance",
+                "category": "onboarding",
+                "next_event": "compliance.kyc.review",
+                "hops": [
+                    {"id": "1.screen", "target_agent": "kyc-svc", "skill": "sanctions.screen"},
+                    {"id": "2.gate", "target_agent": "human", "skill": "compliance.approve", "human_gate": true}
+                ]
+            }
+        ]))
+        .unwrap();
+
+        let proc_cat = procurement::catalog();
+        let composite = CompositeCatalog::new(vec![&proc_cat, &custom]);
+        let resolver = SequenceResolver::new(&composite);
+
+        let kyc = resolver.resolve(&json!({"on": "kyc"})).unwrap();
+        assert_eq!(kyc.domain.as_deref(), Some("compliance"));
+        assert_eq!(kyc.category.as_deref(), Some("onboarding"));
+        assert_eq!(kyc.next.as_deref(), Some("compliance.kyc.review"));
+        assert_eq!(kyc.hops.len(), 2);
+        assert!(kyc.hops[1].human_gate);
+
+        let proc_seq = resolver
+            .resolve(&json!({"on": events::TENANT_RENEWAL_WATCH}))
+            .unwrap();
+        assert_eq!(proc_seq.domain.as_deref(), Some("procurement"));
+        assert_eq!(composite.by_domain("compliance").len(), 1);
+        assert_eq!(composite.by_domain("procurement").len(), 9);
     }
 }

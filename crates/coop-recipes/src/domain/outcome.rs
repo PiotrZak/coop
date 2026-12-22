@@ -1,4 +1,4 @@
-//! Typed hop / run outcomes for sequence honesty.
+//! Typed hop / run outcomes for honest execution reporting.
 
 use serde_json::{json, Value};
 
@@ -13,7 +13,7 @@ pub enum HopStatus {
 }
 
 impl HopStatus {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Ok => "ok",
             Self::Stubbed => "stubbed",
@@ -52,7 +52,7 @@ pub enum HopQuality {
 }
 
 impl HopQuality {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Real => "real",
             Self::Stubbed => "stubbed",
@@ -77,7 +77,7 @@ impl HopQuality {
             .and_then(Self::parse)
     }
 
-    pub fn to_hop_status(self) -> HopStatus {
+    pub const fn to_hop_status(self) -> HopStatus {
         match self {
             Self::Stubbed => HopStatus::Stubbed,
             Self::Failed => HopStatus::Error,
@@ -97,7 +97,7 @@ pub enum RunState {
 }
 
 impl RunState {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Completed => "completed",
             Self::CompletedWithWarnings => "completed_with_warnings",
@@ -118,15 +118,15 @@ impl RunState {
         })
     }
 
-    pub fn ok(self) -> bool {
+    pub const fn ok(self) -> bool {
         matches!(self, Self::Completed | Self::CompletedWithWarnings)
     }
 
-    pub fn partial(self) -> bool {
+    pub const fn partial(self) -> bool {
         matches!(self, Self::Partial)
     }
 
-    pub fn persist_status(self) -> &'static str {
+    pub const fn persist_status(self) -> &'static str {
         match self {
             Self::AwaitingHuman => "awaiting_human",
             Self::Partial => "partial",
@@ -136,73 +136,78 @@ impl RunState {
     }
 }
 
-fn tally(
-    h: &Value,
-    real: &mut u32,
-    stubbed: &mut u32,
-    failed: &mut u32,
-    awaiting: &mut u32,
-    skipped: &mut u32,
-) {
-    if let Some(q) = HopQuality::from_value(h) {
-        match q {
-            HopQuality::Real => *real += 1,
-            HopQuality::Stubbed => *stubbed += 1,
-            HopQuality::Failed => *failed += 1,
-            HopQuality::AwaitingApproval => *awaiting += 1,
+/// Value object accumulating hop quality counts without mutable out-params.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QualityCounts {
+    pub real: u32,
+    pub stubbed: u32,
+    pub failed: u32,
+    pub awaiting_approval: u32,
+    pub skipped: u32,
+}
+
+impl QualityCounts {
+    pub fn record(&mut self, hop: &Value) {
+        if HopStatus::from_value(hop) == Some(HopStatus::Skipped) {
+            self.skipped += 1;
+            return;
         }
-        return;
+        if let Some(q) = HopQuality::from_value(hop) {
+            match q {
+                HopQuality::Real => self.real += 1,
+                HopQuality::Stubbed => self.stubbed += 1,
+                HopQuality::Failed => self.failed += 1,
+                HopQuality::AwaitingApproval => self.awaiting_approval += 1,
+            }
+            return;
+        }
+        match HopStatus::from_value(hop) {
+            Some(HopStatus::Ok) => self.real += 1,
+            Some(HopStatus::Stubbed) => self.stubbed += 1,
+            Some(HopStatus::Skipped) => self.skipped += 1,
+            Some(HopStatus::AwaitingHuman) => self.awaiting_approval += 1,
+            Some(HopStatus::Error | HopStatus::Partial) => self.failed += 1,
+            None => {}
+        }
     }
-    match HopStatus::from_value(h) {
-        Some(HopStatus::Ok) => *real += 1,
-        Some(HopStatus::Stubbed) => *stubbed += 1,
-        Some(HopStatus::Skipped) => *skipped += 1,
-        Some(HopStatus::AwaitingHuman) => *awaiting += 1,
-        Some(HopStatus::Error | HopStatus::Partial) => *failed += 1,
-        _ => {}
+
+    pub const fn accounted(self) -> u32 {
+        self.real + self.stubbed + self.failed + self.awaiting_approval + self.skipped
+    }
+
+    pub const fn fully_real(self) -> bool {
+        self.stubbed == 0 && self.failed == 0 && self.awaiting_approval == 0 && self.real > 0
+    }
+
+    pub fn from_hops(hops: &[Value]) -> Self {
+        let mut counts = Self::default();
+        for hop in hops {
+            if let Some(children) = hop.get("results").and_then(|v| v.as_array()) {
+                for child in children {
+                    counts.record(child);
+                }
+            } else {
+                counts.record(hop);
+            }
+        }
+        counts
     }
 }
 
 pub fn quality_report(hops: &[Value]) -> Value {
-    let mut real = 0u32;
-    let mut stubbed = 0u32;
-    let mut failed = 0u32;
-    let mut awaiting_approval = 0u32;
-    let mut skipped = 0u32;
-    for h in hops {
-        if let Some(children) = h.get("results").and_then(|v| v.as_array()) {
-            for c in children {
-                tally(
-                    c,
-                    &mut real,
-                    &mut stubbed,
-                    &mut failed,
-                    &mut awaiting_approval,
-                    &mut skipped,
-                );
-            }
-        } else {
-            tally(
-                h,
-                &mut real,
-                &mut stubbed,
-                &mut failed,
-                &mut awaiting_approval,
-                &mut skipped,
-            );
-        }
-    }
-    let accounted = real + stubbed + failed + awaiting_approval + skipped;
+    let counts = QualityCounts::from_hops(hops);
+    let accounted = counts.accounted();
     json!({
-        "real": real,
+        "real": counts.real,
         "empty": 0,
-        "stubbed": stubbed,
-        "failed": failed,
-        "awaiting_approval": awaiting_approval,
-        "skipped": skipped,
-        "fully_real": stubbed == 0 && failed == 0 && awaiting_approval == 0 && real > 0,
+        "stubbed": counts.stubbed,
+        "failed": counts.failed,
+        "awaiting_approval": counts.awaiting_approval,
+        "skipped": counts.skipped,
+        "fully_real": counts.fully_real(),
         "summary": format!(
-            "{real} of {accounted} hops real, {stubbed} stubbed, {failed} failed, {awaiting_approval} awaiting approval"
+            "{} of {accounted} hops real, {} stubbed, {} failed, {} awaiting approval",
+            counts.real, counts.stubbed, counts.failed, counts.awaiting_approval
         ),
         "total_hops": hops.len(),
     })
@@ -254,33 +259,9 @@ pub fn summarize_hops(hops: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// Compact hop table from a sequence artifact JSON string (for Redis `hops_json`).
-pub fn hops_summary_json(artifact_json: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(artifact_json).ok()?;
-    let hops = v
-        .pointer("/artifact/data/hops")
-        .or_else(|| v.pointer("/data/hops"))
-        .or_else(|| v.get("hops"))?
-        .as_array()?;
-    serde_json::to_string(&summarize_hops(hops)).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hops_summary_from_sequence_artifact() {
-        let raw = r#"{"artifact":{"data":{"hops":[
-          {"id":"0.pull.suppliers","target_agent":"mcp-lindle","skill":"list-all-suppliers","status":"ok"},
-          {"id":"0.push.ocds","target_agent":"pipeworx","skill":"oc_tender_search","status":"ok"}
-        ]}}}"#;
-        let s = hops_summary_json(raw).expect("summary");
-        let v: Value = serde_json::from_str(&s).unwrap();
-        assert_eq!(v.as_array().unwrap().len(), 2);
-        assert_eq!(v[0]["target_agent"], "mcp-lindle");
-        assert_eq!(v[1]["target_agent"], "pipeworx");
-    }
 
     #[test]
     fn stub_only_run_is_completed_with_warnings() {
@@ -289,6 +270,20 @@ mod tests {
             derive_run_state(&hops, &[], None),
             RunState::CompletedWithWarnings
         );
+    }
+
+    #[test]
+    fn skipped_status_counts_as_skipped_even_with_quality_field() {
+        let hops = vec![
+            json!({"id":"a","status":"skipped","quality":"real"}),
+            json!({"id":"b","status":"skipped","quality":"failed"}),
+            json!({"id":"c","status":"ok","quality":"real"}),
+        ];
+        let report = quality_report(&hops);
+        assert_eq!(report["skipped"], 2);
+        assert_eq!(report["real"], 1);
+        assert_eq!(report["failed"], 0);
+        assert_eq!(report["fully_real"], true);
     }
 
     #[test]

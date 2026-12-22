@@ -48,7 +48,7 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA]
 - [ ] SP-4: Lindle Contract Agent beyond stub (persist to Neo4j, validate `requestRef`, NDA + dates, negotiate term pack handoff)
 - [ ] SP-5: hardening (no vendor secrets in Agent Cards, Langfuse spans, Invoice agent post-SP-4)
 - [ ] Build `tenant.renewal_rfq` first slice through `human.approve_rfq_inputs` (name matching, `id_map`, `po_id = rfq_id` test; do **not** run `rfq_create`)
-- [ ] Fix orchestrator/MCP tool defects (Issues [#46](https://github.com/PiotrZak/coop/issues/46)–[#61](https://github.com/PiotrZak/coop/issues/61)): Lindle `vendor-risk-analysis` JSON serializer, pagination, currency-aware totals, obligation buckets; Coop normalized envelope, `quality.skipped`, country inheritance fix, OCDS scoping/cache
+- [ ] Fix orchestrator/MCP tool defects (Issues [#46](https://github.com/PiotrZak/coop/issues/46)–[#61](https://github.com/PiotrZak/coop/issues/61)): Lindle `vendor-risk-analysis` JSON serializer, pagination, currency-aware totals, obligation buckets; Coop normalized envelope, country inheritance fix, OCDS scoping/cache *(fixed: `quality.skipped` accounting + catalog injection)*
 - [ ] **Open decisions:** single caller vs per-hop re-auth · shared vs per-tenant hub · dual negotiate vs MAS-only · which pilot gates stay mandatory human (signature always human) · FX base currency · per-item vs per-proposal write approval
 
 ## 5. DevOps (prod cutover)
