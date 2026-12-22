@@ -1,7 +1,7 @@
 //! Shared hop recipes — journey *what* (not *when*).
 //!
 //! Used by Process (`coop-temporal`) and the demo in-hub sequencer (`coop-a2a`).
-//! Source of truth: [TODO_PROCUREMENT.md](../../docs/TODO_PROCUREMENT.md).
+//! Source of truth: [WORKFLOWS.md](../../docs/WORKFLOWS.md).
 //!
 //! 1. **Capability journey** (`capability.journey`)
 //! 2. **Contract pipeline** (`contract.pipeline.draft` → `.negotiate` → `.close`)
