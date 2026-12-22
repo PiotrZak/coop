@@ -59,7 +59,7 @@ Language: connect-first Registry (not env seed). **Redis hub store** (not “Iri
 - [ ] Default Lindle outbound `tenantId` from `principal.tenant_id`
 - [x] Capability journey MCP pipe: `mcp-lindle` pull → `pipeworx` push (+ connect defaults; anonymous MCP secret OK)
 - [ ] Include stdio MCP bridges (Kendrickjr / Zavora) when HTTP façade exists
-- [ ] Align or drop unrouted hops (`clutch.read`, Exa Discover) → [TODO_PLATFORM.md](./TODO_PLATFORM.md)
+- [x] Align unrouted hops — `1.discover` now routes to Exa `web_search_exa` (`clutch.read` was never routed); dry-run flags unsupported skills → [TODO_PLATFORM.md](./TODO_PLATFORM.md)
 
 ### BC migration (from plan)
 

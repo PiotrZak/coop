@@ -1,6 +1,6 @@
 # TODO — Platform (store · MCP adapters · observability)
 
-**Status:** result store Option A (writes + read HTTP) on current `schema=2` store; Exa / SO / Langfuse still open  
+**Status:** result store Option A (writes + read HTTP) on current `schema=2` store; Exa MCP connect-first v0 done; SO / Langfuse still open  
 
 **Workstream index:** [TODO_ARCHITECTURE.md](./TODO_ARCHITECTURE.md)  
 **Deep links:** [TODO_RESULT_STORE.md](./TODO_RESULT_STORE.md) · [PLAN_EXA.md](./PLAN_EXA.md) · [TODO_STACKOVERFLOW_MCP.md](./TODO_STACKOVERFLOW_MCP.md) · [REDIS_IRIS.md](./REDIS_IRIS.md) · [STORE.md](./STORE.md)
@@ -29,9 +29,11 @@ flowchart TB
 
 ### Exa MCP
 
-- [ ] `AuthStyle::ApiKeyHeader` + `exa` backend from env — [PLAN_EXA.md](./PLAN_EXA.md)
-- [ ] Skills + Agent Card; demo fleet when env set; smoke test
-- [ ] Optional Discover hop / RBAC
+- [x] Connect-first `id=exa` via `POST /agents/connect` (`kind=mcp`, `auth_style=bearer`, keyless or `EXA_API_KEY`) — [PLAN_EXA.md](./PLAN_EXA.md)
+- [x] Skills `web_search_exa` / `web_fetch_exa` on connect; Agent Card MCP ads; `fleet_id=procurement`; mock smoke
+- [x] RBAC: Exa search/fetch → `tool:invoke`
+- [x] `capability.journey` `1.discover` → `exa` / `web_search_exa` (replaces unrouted `mas` `clutch.read`); sequencer allowlist + required `query`; dry-run reports `planned_unsupported_skill`
+- [ ] Per-supplier Discover fan-out (`foreach`) — deferred: sends vendor names to a third party (needs a data-egress decision)
 
 ### Stack Overflow MCP
 

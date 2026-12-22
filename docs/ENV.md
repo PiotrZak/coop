@@ -34,10 +34,16 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" \
   -H "Content-Type: application/json" \
   -d '{"kind":"mcp","id":"pipeworx","base_url":"https://gateway.pipeworx.io/open-contracting/mcp","auth_secret":"","fleet_id":"procurement","skills":["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]}'
+
+# 5) Exa MCP — web search / fetch. Keyless OK; optional EXA_API_KEY as Bearer.
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer gateway-service-key" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"mcp","id":"exa","base_url":"https://mcp.exa.ai/mcp","auth_secret":"'"${EXA_API_KEY:-}"'","auth_style":"bearer","fleet_id":"procurement","skills":["web_search_exa","web_fetch_exa"]}'
 ```
 
 Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.  
-MCP `auth_secret` may be empty (anonymous hosts). MCP `skills` are required and persisted to Redis.
+MCP `auth_secret` may be empty (anonymous hosts, including Exa keyless search/fetch). MCP `skills` are required and persisted to Redis.
 
 Auth for `/a2a` hops: `Authorization: Bearer gateway-service-key` (Service, fleet-scoped) or `operator-demo-key` (Operator — needs fleet membership or open fleets). Permission gates skills; co-membership / fleet scope gates fleet.
 
@@ -57,6 +63,8 @@ Auth for `/a2a` hops: `Authorization: Bearer gateway-service-key` (Service, flee
 | `COOP_ALLOW_IMPLICIT_FLEET_CREATE` | on | `0` require `POST /fleets` before connect-join; default allows deprecated create-on-connect |
 | `COOP_ALLOW_DIRECT_TEMPORAL` | off | `1` break-glass only — allow `coop-temporal-start` / `coop-temporal-signal` CLIs (otherwise use Hub) |
 | `PIPEWORX_API_KEY` | unset | Optional Bearer for Open Contracting MCP (`anonymous` if unset) — [PLAN_MCP_PROCUREMENT](./PLAN_MCP_PROCUREMENT.md) |
+| `EXA_API_KEY` | unset | Optional Exa API key for `POST /agents/connect` (`auth_style=bearer`). Empty = keyless Exa search/fetch (free tier rate-limits within ~2 calls — use a key for real runs). **Never** connect Exa with the placeholder `anonymous` (Pipeworx tolerates it; Exa answers 401 Invalid API key). Gateway does **not** boot-seed Exa. [PLAN_EXA](./PLAN_EXA.md) |
+| `EXA_MCP_URL` | `https://mcp.exa.ai/mcp` | Optional override for the Exa connect `base_url` (docs / live smoke). Not read at gateway boot. |
 | `MCP_ENTERPRISE_PROC_URL` / `MCP_ZAVORA_PROC_URL` / `MCP_ZAVORA_SUPPLIER_URL` | unset | Streamable-HTTP bridge bases for `scripts/connect-procurement-mcps.sh` |
 
 Empty Redis seeds **demo Identity principals only** — never agents/fleets from env.
@@ -83,7 +91,7 @@ Empty Redis seeds **demo Identity principals only** — never agents/fleets from
 | `TEMPORAL_NAMESPACE` | `default` | Local default; prod sets full Cloud `HANDLE` |
 | `TEMPORAL_API_KEY` | none | **Prod Cloud only** — TLS + Bearer |
 | `TEMPORAL_TASK_QUEUE` | `procurement` | Worker / fleet start task queue |
-| `EXA_MCP_URL` + `EXA_API_KEY` | none | **Planned** — Exa system backend ([PLAN_EXA.md](./PLAN_EXA.md)) |
+| `EXA_MCP_URL` / `EXA_API_KEY` | unset | Connect-time only — register `id=exa` via `POST /agents/connect` ([PLAN_EXA.md](./PLAN_EXA.md)) |
 
 Skill→route maps are **fixed in code** (`agents_http_config`, `mas_config`) and applied on connect. Journey recipes: Process BC `coop-temporal` / `journey.rs`.
 

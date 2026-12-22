@@ -162,7 +162,7 @@ Ideas we want to keep open — not committed designs. Challenge them; pick when 
 |-------------|----------------|---------------|
 | **Systems-only fleets** | Drop `role: agent` speakers; gates = authenticated membership | When to break demo keys vs real peers? |
 | **Connect → Iris persistence** | `POST /agents/connect` should mint durable `coop:agent:*` | API-key mint UX + rotation? |
-| **Exa / SO as MCP systems** | Web research without stuffing tools into Lindle | Auth style (`x-api-key`) + Discover hop or separate skill? |
+| **Exa / SO as MCP systems** | Web research without stuffing tools into Lindle | Exa shipped (connect-first, `bearer`, keyless OK) and backs `1.discover`; SO still needs OAuth |
 | **Result store** | Audit hop/stage artifacts across Temporal + `/a2a` | `coop:result:*` vs Iris vs hybrid? |
 | **Langfuse / traces** | Hub-level observability without owning LLM spans | Gateway spans only, or deep into adapters? |
 | **CapabilityJourney** | First “signals” product path before contracts | After ContractPipeline draft, or parallel MVP? |
@@ -197,10 +197,10 @@ Canonical checklists live in the TODO docs (six workstreams, two per person). Th
 - [ ] CapabilityJourney workflow #2  
 - [x] Temporal Cloud client TLS/`TEMPORAL_API_KEY` ([DEPLOY](docs/DEPLOY.md)) — ops cutover still open  
 - [ ] Cloud Run gateway + worker via Coop Terraform / Actions  
-- [ ] Exa MCP system backend + optional Discover  
+- [x] Exa MCP system backend (connect-first) + `1.discover` hop  
 - [ ] Result store decision + first write path  
 - [ ] Default outbound Lindle `tenantId` from principal  
-- [ ] Align or drop unrouted hops (`clutch.read`, Exa Discover)
+- [x] Align unrouted hops — `1.discover` now routes to Exa (`clutch.read` was never routed)
 
 ---
 

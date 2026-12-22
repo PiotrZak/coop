@@ -155,7 +155,7 @@ Building blocks via `procurement.sequence` + `on: capability.journey` (or Tempor
 
 ```mermaid
 flowchart TB
-  P[0 MCP pipe<br/>mcp-lindle pull → pipeworx push] --> D[1 Discover<br/>MAS clutch / linkedin]
+  P[0 MCP pipe<br/>mcp-lindle pull → pipeworx push] --> D[1 Discover<br/>Exa web_search_exa]
   D --> AN[2 Analyze<br/>MAS finance/data<br/>+ Lindle investigate / correlate / portfolio]
   AN --> DE[3 Decide<br/>MAS vote / group_chat]
   DE --> N[4 Negotiate<br/>MAS negotiate.execute<br/>and/or Lindle lindle.negotiate]
@@ -176,7 +176,7 @@ flowchart TB
 | Stage | Backends |
 |-------|----------|
 | 0. MCP pipe | **mcp-lindle** pull (tenant graph) → **pipeworx** push (OCDS); prior hop results forwarded as `prior_hops` |
-| 1. Discover | MAS `clutch.read` / `linkedin.search` |
+| 1. Discover | **exa** `web_search_exa` (live web research; caller supplies `query`) — replaced the unrouted MAS `clutch.read` |
 | 2. Analyze | agents-http investigate/correlate/portfolio · MAS finance/data |
 | 3. Decide | MAS `vote` / `group_chat.execute` |
 | 4. Negotiate | agents-http `lindle.negotiate` · MAS `negotiate.execute` |
@@ -191,7 +191,7 @@ flowchart TB
 | `0.pull.renewals` | `mcp-lindle` | `renewal-impact-analysis` |
 | `0.pull.concentration` | `mcp-lindle` | `supplier-concentration-analysis` |
 | `0.push.ocds` | `pipeworx` | `oc_tender_search` |
-| `1.discover` | `mas` | `clutch.read` |
+| `1.discover` | `exa` | `web_search_exa` |
 | `2.analyze.investigate` | `agents-http` | `investigate.execute` |
 | `2.analyze.correlate` | `agents-http` | `correlate.execute` |
 | `2.analyze.finance` | `mas` | `finance.read` |
@@ -205,7 +205,16 @@ flowchart TB
 { "on": "capability.journey", "dry_run": true, "data": { "tenant_id": "acme" } }
 ```
 
-Connect MCP systems on the same fleet first (`id=mcp-lindle` · `id=pipeworx`). Stdio sinks (Kendrickjr / Zavora) need an HTTP bridge before connect — not a third Temporal workflow.
+`1.discover` needs a search query — Exa rejects a call without one, so the hop fails early with `missing required argument \`query\``. Pass it per hop (preferred) or shared:
+
+```json
+{ "on": "capability.journey", "data": { "tenant_id": "acme" },
+  "steps": { "1.discover": { "query": "Acme Corp company overview", "numResults": 5 } } }
+```
+
+Keyless Exa has a low free rate limit (a 429 shows up as a failed hop); connect with `EXA_API_KEY` for real runs. `dry_run: true` now reports `planned_unsupported_skill` when an agent is connected but lacks the hop's skill.
+
+Connect MCP systems on the same fleet first (`id=mcp-lindle` · `id=pipeworx` · `id=exa`). Stdio sinks (Kendrickjr / Zavora) need an HTTP bridge before connect — not a third Temporal workflow.
 
 ---
 

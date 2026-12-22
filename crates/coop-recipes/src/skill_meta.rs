@@ -66,6 +66,9 @@ fn allowed_keys(skill: &str) -> Option<&'static [&'static str]> {
         "scorecard" | "get_supplier" | "supplier_get" => &["supplier_id", "id"],
         "find_item_sources" => &["item_id", "required_qty", "sku", "query"],
         "list_suppliers" | "supplier_list" => &["limit", "offset"],
+        // Exa hosted MCP (https://mcp.exa.ai/mcp) tool inputs.
+        "web_search_exa" => &["query", "numResults", "objective"],
+        "web_fetch_exa" => &["urls", "maxCharacters", "offset"],
         _ => return None, // unknown → pass through filtered common keys only
     })
 }
@@ -76,6 +79,8 @@ fn required_keys(skill: &str) -> &'static [&'static str] {
         "contract-dependency-lookup" => &["contract_id"],
         "oc_process_history" => &["ocid"],
         "supplier-lookup" => &["supplier_id"],
+        // Exa rejects a missing `query` with a validation error; fail early and clearly.
+        "web_search_exa" => &["query"],
         _ => &[],
     }
 }
@@ -196,6 +201,40 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ok["vendor_name"], "Acme");
+    }
+
+    #[test]
+    fn exa_search_keeps_its_args_and_requires_query() {
+        let args = build_tool_args(
+            "web_search_exa",
+            &json!({"tenant_id":"acme","query":"Acme Corp","numResults":3,"objective":"profile","foo":1}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(args["query"], "Acme Corp");
+        assert_eq!(args["numResults"], 3);
+        assert_eq!(args["objective"], "profile");
+        assert!(args.get("foo").is_none());
+        assert!(args.get("tenant_id").is_none());
+
+        let err =
+            build_tool_args("web_search_exa", &json!({"tenant_id":"acme"}), None).unwrap_err();
+        assert!(err.contains("query"), "{err}");
+    }
+
+    #[test]
+    fn exa_fetch_keeps_urls_and_is_read_only() {
+        let args = build_tool_args(
+            "web_fetch_exa",
+            &json!({"urls":["https://example.com"],"maxCharacters":2000,"foo":1}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(args["urls"][0], "https://example.com");
+        assert_eq!(args["maxCharacters"], 2000);
+        assert!(args.get("foo").is_none());
+        assert!(!is_write_skill("web_search_exa"));
+        assert!(!is_write_skill("web_fetch_exa"));
     }
 
     #[test]

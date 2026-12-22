@@ -30,15 +30,16 @@ TENANT="${LINDLE_TENANT_ID:-acme}"
 AUTH=( -H "Authorization: Bearer ${KEY}" -H "Content-Type: application/json" )
 
 connect_mcp() {
-  local id="$1" url="$2" style="$3" skills_json="$4" secret="${5:-anonymous}"
-  echo "→ connect ${id} @ ${url} (auth_style=${style}, for_agent=${FOR_AGENT})"
+  # 6th arg (optional): for_agent override; pass "" to omit it (e.g. Exa).
+  local id="$1" url="$2" style="$3" skills_json="$4" secret="${5-anonymous}" for_agent="${6-$FOR_AGENT}"
+  echo "→ connect ${id} @ ${url} (auth_style=${style}, for_agent=${for_agent:-none})"
   curl -sS -X POST "${COOP_URL}/agents/connect" "${AUTH[@]}" \
     -d "$(jq -n \
       --arg id "$id" \
       --arg url "$url" \
       --arg style "$style" \
       --arg secret "$secret" \
-      --arg for_agent "$FOR_AGENT" \
+      --arg for_agent "$for_agent" \
       --argjson skills "$skills_json" \
       '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",for_agent:$for_agent,skills:$skills}')"
   echo
@@ -63,6 +64,12 @@ PIPEWORX_URL="${MCP_OPEN_CONTRACTING_URL:-https://gateway.pipeworx.io/open-contr
 PIPEWORX_SKILLS='["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]'
 connect_mcp "pipeworx" "$PIPEWORX_URL" "bearer" "$PIPEWORX_SKILLS" "${PIPEWORX_API_KEY:-anonymous}"
 smoke_a2a "pipeworx" "oc_coverage"
+
+# Exa web search/fetch — keyless works (free rate limit); EXA_API_KEY = Bearer for real limits.
+# Backs capability.journey `1.discover`. No for_agent (not a Lindle-support MCP).
+EXA_URL="${EXA_MCP_URL:-https://mcp.exa.ai/mcp}"
+connect_mcp "exa" "$EXA_URL" "bearer" '["web_search_exa","web_fetch_exa"]' "${EXA_API_KEY:-}" ""
+smoke_a2a "exa" "web_search_exa" '{"query":"Open Contracting Data Standard overview","numResults":1}'
 
 if [[ -n "${MCP_ENTERPRISE_PROC_URL:-}" ]]; then
   connect_mcp "mcp-enterprise-proc" "$MCP_ENTERPRISE_PROC_URL" "mcp_secret" \

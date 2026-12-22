@@ -187,12 +187,16 @@ fn normalize(s: &str) -> String {
 
 /// Capability journey: Lindle MCP pull → Pipeworx push, then MAS/Orleans hops.
 ///
-/// MCP agents must be connected on fleet `procurement` (`mcp-lindle`, `pipeworx`).
+/// MCP agents must be connected on fleet `procurement` (`mcp-lindle`, `pipeworx`, `exa`).
 /// Sequencer forwards prior hop results into later `data.prior_hops` (see coop-a2a).
+///
+/// `1.discover` is live web research via Exa (`web_search_exa`). It needs a search `query`
+/// supplied by the caller — `steps["1.discover"].query` (or a shared `data.query`).
+/// It replaces the old `mas` / `clutch.read` hop, which MAS never exposed a route for.
 fn capability_journey() -> Vec<SequenceHop> {
     let mut hops = mcp_pull_push();
     hops.extend([
-        SequenceHop::cmd("1.discover", "mas", "clutch.read"),
+        SequenceHop::cmd("1.discover", "exa", "web_search_exa"),
         SequenceHop::cmd(
             "2.analyze.investigate",
             "agents-http",
@@ -485,7 +489,9 @@ mod tests {
         assert_eq!(h[3].id, "0.push.ocds");
         assert_eq!(h[3].target_agent, "pipeworx");
         assert_eq!(h[4].id, "1.discover");
-        assert_eq!(h[4].skill, "clutch.read");
+        assert_eq!(h[4].target_agent, "exa");
+        assert_eq!(h[4].skill, "web_search_exa");
+        assert!(!h[4].write, "web search is read-only");
         assert_eq!(h.last().unwrap().id, "6.audit.runs");
     }
 

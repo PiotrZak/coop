@@ -25,7 +25,6 @@ impl CoopStore {
     pub async fn seed_if_empty(&self) -> Result<()> {
         let auth = self.auth();
         if self.is_seeded().await? || auth.principal_count().await? > 0 {
-            tracing::info!("Redis already seeded — skipping");
             return Ok(());
         }
 
