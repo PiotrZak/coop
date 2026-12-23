@@ -39,7 +39,7 @@ impl AuthStore {
     ) -> Result<()> {
         let mut conn = self.manager();
         let key = keys::auth_cred_api(hash);
-        let now = super::now_millis();
+        let now = crate::now_millis();
         let cred_ref = keys::cred_ref_api(hash);
         redis::pipe()
             .hset(&key, "agent_id", agent_id)
@@ -88,7 +88,7 @@ impl AuthStore {
             .get("agent_id")
             .cloned()
             .ok_or_else(|| anyhow!("credential missing agent_id"))?;
-        let now = super::now_millis();
+        let now = crate::now_millis();
         redis::pipe()
             .hset(&key, "status", "revoked")
             .hset(&key, "revoked_at", &now)

@@ -9,10 +9,6 @@ description = "Coop A2A presentation — auth hub over registered agent adapters
 name = "coop-gateway"
 path = "src/bin/gateway.rs"
 
-[[bin]]
-name = "coop-demo"
-path = "src/bin/demo.rs"
-
 [dependencies]
 anyhow.workspace = true
 thiserror.workspace = true

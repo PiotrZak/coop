@@ -1,7 +1,7 @@
 //! Registry HTTP — Identity-gated agent connect (Registry BC).
 
 use super::super::scope_gate::require_scope;
-use super::super::AppState;
+use super::super::{json_error, AppState};
 use crate::auth_audit::audit_decision;
 use crate::connect::{self, ConnectRequest};
 use axum::extract::State;
@@ -104,7 +104,7 @@ pub async fn connect_agent(
             } else {
                 StatusCode::BAD_REQUEST
             };
-            (status, Json(serde_json::json!({ "error": msg }))).into_response()
+            json_error(status, msg)
         }
     }
 }
@@ -116,18 +116,10 @@ async fn authorize_connect_fleet(
     assurance: coop_domain::AssuranceLevel,
 ) -> Result<(), axum::response::Response> {
     if let Err(msg) = validate_fleet_id(fleet_id) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": msg })),
-        )
-            .into_response());
+        return Err(json_error(StatusCode::BAD_REQUEST, msg));
     }
     if let Err(e) = s.hub.sync_fleets().await {
-        return Err((
-            e.http_status(),
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response());
+        return Err(json_error(e.http_status(), e.to_string()));
     }
     let exists = s
         .fleets
@@ -145,11 +137,7 @@ async fn authorize_connect_fleet(
                 audit_decision("agent.connect.fleet", &d);
                 Ok(())
             }
-            Err(e) => Err((
-                e.http_status(),
-                Json(serde_json::json!({ "error": e.to_string() })),
-            )
-                .into_response()),
+            Err(e) => Err(json_error(e.http_status(), e.to_string())),
         }
     } else if implicit_fleet_create_allowed() {
         // Implicit create — need fleet:create; scoped Service/Admin must grant this fleet id.
@@ -159,11 +147,7 @@ async fn authorize_connect_fleet(
             "implicit fleet create on connect (deprecated; prefer POST /fleets)"
         );
         if principal.authorize(Scope::FleetCreate).is_err() {
-            return Err((
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({ "error": "fleet_create_denied" })),
-            )
-                .into_response());
+            return Err(json_error(StatusCode::FORBIDDEN, "fleet_create_denied"));
         }
         if principal.is_service_or_admin()
             && !principal.fleet_ids.is_empty()

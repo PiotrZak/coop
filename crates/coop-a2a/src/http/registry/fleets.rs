@@ -1,7 +1,7 @@
 //! Registry HTTP — fleet roster read + lifecycle (Registry BC).
 
 use super::super::scope_gate::require_scope;
-use super::super::AppState;
+use super::super::{json_error, AppState};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
@@ -57,19 +57,11 @@ pub async fn get_fleet(
         Ok(f) => f,
         Err(resp) => return resp,
     }) else {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({ "error": "fleet_not_found" })),
-        )
-            .into_response();
+        return json_error(StatusCode::FORBIDDEN, "fleet_not_found");
     };
 
     if !roster_visible(&principal, &fleet) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({ "error": "not_fleet_member" })),
-        )
-            .into_response();
+        return json_error(StatusCode::FORBIDDEN, "not_fleet_member");
     }
 
     Json(serde_json::json!(fleet)).into_response()
@@ -118,11 +110,7 @@ pub async fn create_fleet(
         };
     let id = body.id.trim().to_string();
     if let Err(msg) = validate_fleet_id(&id) {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": msg })),
-        )
-            .into_response();
+        return json_error(StatusCode::BAD_REQUEST, msg);
     }
     // Optional create-only precondition.
     if let Some(expected) = parse_if_match(&headers) {
@@ -195,24 +183,10 @@ pub async fn patch_fleet(
             Ok(v) => v,
             Err(resp) => return resp,
         };
-    if let Err(resp) = require_fleet_grant(&principal, &id) {
-        return resp;
-    }
-
-    let Some(mut fleet) = (match load_fleet(&s, &id).await {
+    let mut fleet = match load_fleet_for_mutation(&s, &principal, &headers, &id).await {
         Ok(f) => f,
         Err(resp) => return resp,
-    }) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "fleet_not_found" })),
-        )
-            .into_response();
     };
-
-    if let Err(resp) = require_if_match(&headers, fleet.revision) {
-        return resp;
-    }
 
     let mut changed = false;
     if let Some(name) = body.name {
@@ -275,32 +249,14 @@ pub async fn put_fleet_member(
             Err(resp) => return resp,
         };
 
-    if let Err(resp) = require_fleet_grant(&principal, &id) {
-        return resp;
-    }
-
-    let Some(mut fleet) = (match load_fleet(&s, &id).await {
+    let mut fleet = match load_fleet_for_mutation(&s, &principal, &headers, &id).await {
         Ok(f) => f,
         Err(resp) => return resp,
-    }) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "fleet_not_found" })),
-        )
-            .into_response();
     };
-
-    if let Err(resp) = require_if_match(&headers, fleet.revision) {
-        return resp;
-    }
 
     let agent = agent.trim();
     if agent.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "agent id required" })),
-        )
-            .into_response();
+        return json_error(StatusCode::BAD_REQUEST, "agent id required");
     }
     let tenant = body
         .and_then(|Json(b)| b.tenant)
@@ -346,24 +302,10 @@ pub async fn delete_fleet_member(
         Err(resp) => return resp,
     };
 
-    if let Err(resp) = require_fleet_grant(&principal, &id) {
-        return resp;
-    }
-
-    let Some(mut fleet) = (match load_fleet(&s, &id).await {
+    let mut fleet = match load_fleet_for_mutation(&s, &principal, &headers, &id).await {
         Ok(f) => f,
         Err(resp) => return resp,
-    }) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "fleet_not_found" })),
-        )
-            .into_response();
     };
-
-    if let Err(resp) = require_if_match(&headers, fleet.revision) {
-        return resp;
-    }
 
     let agent = agent.trim();
     let _ = fleet.suspend_member(agent);
@@ -379,6 +321,20 @@ pub async fn delete_fleet_member(
         "fleet.mutation"
     );
     Json(serde_json::json!(fleet)).into_response()
+}
+
+async fn load_fleet_for_mutation(
+    s: &AppState,
+    principal: &Principal,
+    headers: &HeaderMap,
+    id: &str,
+) -> Result<Fleet, axum::response::Response> {
+    require_fleet_grant(principal, id)?;
+    let fleet = load_fleet(s, id)
+        .await?
+        .ok_or_else(|| json_error(StatusCode::NOT_FOUND, "fleet_not_found"))?;
+    require_if_match(headers, fleet.revision)?;
+    Ok(fleet)
 }
 
 fn require_fleet_grant(
@@ -435,13 +391,10 @@ fn require_if_match(headers: &HeaderMap, current: u64) -> Result<(), axum::respo
 async fn load_fleets(s: &AppState) -> Result<Vec<Fleet>, axum::response::Response> {
     if let Some(store) = &s.store {
         store.fleets().list_fleets().await.map_err(|e| {
-            (
+            json_error(
                 StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({
-                    "error": format!("stale_authorization_state: {e}")
-                })),
+                format!("stale_authorization_state: {e}"),
             )
-                .into_response()
         })
     } else {
         Ok(s.fleets.read().expect("fleets").clone())
@@ -451,13 +404,10 @@ async fn load_fleets(s: &AppState) -> Result<Vec<Fleet>, axum::response::Respons
 async fn load_fleet(s: &AppState, id: &str) -> Result<Option<Fleet>, axum::response::Response> {
     if let Some(store) = &s.store {
         store.fleets().get_fleet(id).await.map_err(|e| {
-            (
+            json_error(
                 StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({
-                    "error": format!("stale_authorization_state: {e}")
-                })),
+                format!("stale_authorization_state: {e}"),
             )
-                .into_response()
         })
     } else {
         Ok(s.fleets
@@ -472,11 +422,10 @@ async fn load_fleet(s: &AppState, id: &str) -> Result<Option<Fleet>, axum::respo
 async fn persist_fleet(s: &AppState, fleet: &Fleet) -> Result<(), axum::response::Response> {
     if let Some(store) = &s.store {
         if let Err(e) = store.fleets().put_fleet(fleet).await {
-            return Err((
+            return Err(json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("persist_failed: {e}") })),
-            )
-                .into_response());
+                format!("persist_failed: {e}"),
+            ));
         }
     }
     let mut fleets = s.fleets.write().expect("fleets");

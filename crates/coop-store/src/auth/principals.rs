@@ -1,6 +1,6 @@
 //! Principal records under `coop:auth:principal:*`.
 
-use super::{now_millis, AuthStore};
+use super::AuthStore;
 use crate::audit::{AuditEvent, AuditStore};
 use crate::keys;
 use anyhow::{anyhow, bail, Context, Result};
@@ -47,7 +47,7 @@ impl AuthStore {
         let grants_key = keys::auth_principal_fleet_grants(&principal.agent_id);
         let roles = serde_json::to_string(&principal.roles)?;
         let fleet_ids = serde_json::to_string(&principal.fleet_ids)?;
-        let now = now_millis();
+        let now = crate::now_millis();
         let need_created = if set_created {
             let created: Option<String> = conn.hget(&key, "created_at").await.ok().flatten();
             created.is_none()

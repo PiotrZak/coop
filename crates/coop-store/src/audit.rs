@@ -47,7 +47,7 @@ impl AuditStore {
     pub async fn append(&self, event: &AuditEvent) -> Result<String> {
         let mut conn = self.manager();
         let event_id = Uuid::new_v4().to_string();
-        let ts = now_millis();
+        let ts = crate::now_millis();
         let mut cmd = redis::cmd("XADD");
         cmd.arg(keys::audit_events())
             .arg("MAXLEN")
@@ -92,12 +92,4 @@ impl AuditStore {
             .context("XADD coop:audit:events")?;
         Ok(stream_id)
     }
-}
-
-fn now_millis() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().to_string())
-        .unwrap_or_else(|_| "0".into())
 }

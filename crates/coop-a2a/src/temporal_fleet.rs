@@ -1,12 +1,12 @@
 //! Fleet Temporal control — start / signal / status (PLAN_ONBOARDING T5 MVP).
 
 use crate::auth_audit::audit_decision;
+use crate::http::AppState;
 use crate::hub::HubService;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use axum::Json;
-use coop_identity::IdentityAuth;
 use coop_temporal::{
     connect, AnswerBatch, ContractPipeline, ContractPipelineInput, DraftPackage, GateCommand,
     GateDecisionKind, PrePilotAnalysis, PrePilotAnalysisInput, TenantOnboarding,
@@ -14,24 +14,18 @@ use coop_temporal::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use temporalio_client::{
-    Client, WorkflowDescribeOptions, WorkflowSignalOptions, WorkflowStartOptions,
-};
+use temporalio_client::{WorkflowDescribeOptions, WorkflowSignalOptions, WorkflowStartOptions};
 
 #[derive(Clone)]
-pub struct TemporalFleetState {
-    pub auth: std::sync::Arc<IdentityAuth>,
-    pub hub: HubService,
+pub struct TemporalConfig {
     pub temporal_address: String,
     pub temporal_namespace: String,
     pub task_queue: String,
 }
 
-impl TemporalFleetState {
-    pub fn from_env(auth: std::sync::Arc<IdentityAuth>, hub: HubService) -> Self {
+impl TemporalConfig {
+    pub fn from_env() -> Self {
         Self {
-            auth,
-            hub,
             temporal_address: std::env::var("TEMPORAL_ADDRESS")
                 .unwrap_or_else(|_| "localhost:7233".into()),
             temporal_namespace: std::env::var("TEMPORAL_NAMESPACE")
@@ -40,13 +34,9 @@ impl TemporalFleetState {
         }
     }
 
-    async fn client(&self) -> anyhow::Result<Client> {
-        connect().await
-    }
-
     /// Process BC readiness: open a Temporal frontend connection.
     pub async fn ping(&self) -> anyhow::Result<()> {
-        let _ = self.client().await?;
+        let _ = connect().await?;
         Ok(())
     }
 }
@@ -121,22 +111,56 @@ fn parse_decision(raw: &str) -> anyhow::Result<GateDecisionKind> {
     }
 }
 
-fn infer_workflow(workflow_id: &str, explicit: Option<&str>) -> String {
-    if let Some(w) = explicit {
-        return w.to_string();
+#[derive(Clone, Copy)]
+enum WorkflowKind {
+    PrePilotAnalysis,
+    TenantOnboarding,
+    ContractPipeline,
+}
+
+impl WorkflowKind {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "prepilotanalysis" | "prepilot" | "prepilot.analysis" => Some(Self::PrePilotAnalysis),
+            "tenantonboarding" | "onboard" | "onboarding" => Some(Self::TenantOnboarding),
+            "contractpipeline" | "contract" => Some(Self::ContractPipeline),
+            _ => None,
+        }
     }
-    // Onboard run keys can embed "prepilot:…" — check onboard first.
-    if workflow_id.contains(":onboard:") {
-        "TenantOnboarding".into()
-    } else if workflow_id.contains(":prepilot:") {
-        "PrePilotAnalysis".into()
-    } else {
-        "ContractPipeline".into()
+
+    fn from_workflow_id(workflow_id: &str, explicit: Option<&str>) -> anyhow::Result<Self> {
+        if let Some(w) = explicit {
+            return Self::parse(w).ok_or_else(|| anyhow::anyhow!("unknown workflow `{w}`"));
+        }
+        // Onboard run keys can embed "prepilot:…" — check onboard first.
+        Ok(if workflow_id.contains(":onboard:") {
+            Self::TenantOnboarding
+        } else if workflow_id.contains(":prepilot:") {
+            Self::PrePilotAnalysis
+        } else {
+            Self::ContractPipeline
+        })
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::PrePilotAnalysis => "PrePilotAnalysis",
+            Self::TenantOnboarding => "TenantOnboarding",
+            Self::ContractPipeline => "ContractPipeline",
+        }
+    }
+
+    fn default_gate_id(self) -> &'static str {
+        match self {
+            Self::PrePilotAnalysis => "prepilot.review",
+            Self::TenantOnboarding => "onboard.review_tenant",
+            Self::ContractPipeline => "human.review_drafts",
+        }
     }
 }
 
 pub async fn fleet_start(
-    State(s): State<TemporalFleetState>,
+    State(s): State<AppState>,
     headers: HeaderMap,
     Path(fleet_id): Path<String>,
     Json(body): Json<FleetStartBody>,
@@ -146,7 +170,7 @@ pub async fn fleet_start(
             Ok(v) => v,
             Err(resp) => return *resp,
         };
-    let client = match s.client().await {
+    let client = match connect().await {
         Ok(c) => c,
         Err(e) => {
             return (
@@ -157,10 +181,19 @@ pub async fn fleet_start(
         }
     };
 
-    let wf = body.workflow.to_ascii_lowercase();
+    let Some(kind) = WorkflowKind::parse(&body.workflow) else {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": format!("unknown workflow `{}`", body.workflow),
+                "allowed": ["PrePilotAnalysis", "TenantOnboarding", "ContractPipeline"],
+            })),
+        )
+            .into_response();
+    };
     let security = run_security_metadata(&principal, &fleet_id, decision.fleet_revision);
-    let result = match wf.as_str() {
-        "prepilotanalysis" | "prepilot" | "prepilot.analysis" => {
+    let result = match kind {
+        WorkflowKind::PrePilotAnalysis => {
             let run_key = run_key_or_now("prepilot", body.run_key);
             let input = PrePilotAnalysisInput {
                 fleet_id: fleet_id.clone(),
@@ -179,12 +212,12 @@ pub async fn fleet_start(
                 .start_workflow(
                     PrePilotAnalysis::run,
                     input,
-                    WorkflowStartOptions::new(&s.task_queue, &workflow_id).build(),
+                    WorkflowStartOptions::new(&s.temporal.task_queue, &workflow_id).build(),
                 )
                 .await
                 .map(|_| workflow_id)
         }
-        "tenantonboarding" | "onboard" | "onboarding" => {
+        WorkflowKind::TenantOnboarding => {
             let run_key = run_key_or_now("onboard", body.run_key);
             let input = TenantOnboardingInput {
                 fleet_id: fleet_id.clone(),
@@ -201,12 +234,12 @@ pub async fn fleet_start(
                 .start_workflow(
                     TenantOnboarding::run,
                     input,
-                    WorkflowStartOptions::new(&s.task_queue, &workflow_id).build(),
+                    WorkflowStartOptions::new(&s.temporal.task_queue, &workflow_id).build(),
                 )
                 .await
                 .map(|_| workflow_id)
         }
-        "contractpipeline" | "contract" => {
+        WorkflowKind::ContractPipeline => {
             let run_key = run_key_or_now("ctr", body.run_key);
             let input = ContractPipelineInput {
                 fleet_id: fleet_id.clone(),
@@ -223,20 +256,10 @@ pub async fn fleet_start(
                 .start_workflow(
                     ContractPipeline::run,
                     input,
-                    WorkflowStartOptions::new(&s.task_queue, &workflow_id).build(),
+                    WorkflowStartOptions::new(&s.temporal.task_queue, &workflow_id).build(),
                 )
                 .await
                 .map(|_| workflow_id)
-        }
-        other => {
-            return (
-                axum::http::StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "error": format!("unknown workflow `{other}`"),
-                    "allowed": ["PrePilotAnalysis", "TenantOnboarding", "ContractPipeline"],
-                })),
-            )
-                .into_response();
         }
     };
 
@@ -298,7 +321,7 @@ fn persist_run_start(
 }
 
 pub async fn fleet_signal(
-    State(s): State<TemporalFleetState>,
+    State(s): State<AppState>,
     headers: HeaderMap,
     Path((fleet_id, workflow_id)): Path<(String, String)>,
     Json(body): Json<FleetSignalBody>,
@@ -309,25 +332,15 @@ pub async fn fleet_signal(
             Err(resp) => return *resp,
         };
     if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
-        return (
-            axum::http::StatusCode::FORBIDDEN,
-            Json(json!({ "error": msg })),
-        )
-            .into_response();
+        return crate::http::json_error(axum::http::StatusCode::FORBIDDEN, msg);
     }
     let actor = match bind_signal_actor(&principal, &fleet_id, &body.actor) {
         Ok(a) => a,
-        Err(msg) => {
-            return (
-                axum::http::StatusCode::FORBIDDEN,
-                Json(json!({ "error": msg })),
-            )
-                .into_response();
-        }
+        Err(msg) => return crate::http::json_error(axum::http::StatusCode::FORBIDDEN, msg),
     };
     let mut body = body;
     body.actor = actor;
-    let client = match s.client().await {
+    let client = match connect().await {
         Ok(c) => c,
         Err(e) => {
             return (
@@ -338,12 +351,12 @@ pub async fn fleet_signal(
         }
     };
 
-    let kind = infer_workflow(&workflow_id, body.workflow.as_deref());
     let signal = body.signal.to_ascii_lowercase();
 
     let outcome = async {
-        match (kind.as_str(), signal.as_str()) {
-            ("PrePilotAnalysis", "answerbatch" | "answer_batch" | "answers") => {
+        let kind = WorkflowKind::from_workflow_id(&workflow_id, body.workflow.as_deref())?;
+        match (kind, signal.as_str()) {
+            (WorkflowKind::PrePilotAnalysis, "answerbatch" | "answer_batch" | "answers") => {
                 let gate_id = body
                     .gate_id
                     .clone()
@@ -353,8 +366,8 @@ pub async fn fleet_signal(
                     actor: body.actor.clone(),
                     answers: body.answers.clone().unwrap_or(json!({})),
                 };
-                let handle = client.get_workflow_handle::<PrePilotAnalysis>(&workflow_id);
-                handle
+                client
+                    .get_workflow_handle::<PrePilotAnalysis>(&workflow_id)
                     .signal(
                         PrePilotAnalysis::answer_batch,
                         payload.clone(),
@@ -365,86 +378,53 @@ pub async fn fleet_signal(
                     json!({ "signaled": true, "signal": "AnswerBatch", "payload": payload }),
                 )
             }
-            ("PrePilotAnalysis", "gatedecision" | "gate_decision" | "gate") => {
+            (kind, "gatedecision" | "gate_decision" | "gate") => {
                 let decision = parse_decision(&body.decision)?;
                 let payload = GateCommand {
                     gate_id: body
                         .gate_id
                         .clone()
-                        .unwrap_or_else(|| "prepilot.review".into()),
+                        .unwrap_or_else(|| kind.default_gate_id().into()),
                     decision,
                     actor: body.actor.clone(),
                     comment: body.comment.clone(),
                 };
-                let handle = client.get_workflow_handle::<PrePilotAnalysis>(&workflow_id);
-                handle
-                    .signal(
-                        PrePilotAnalysis::gate_decision,
-                        payload.clone(),
-                        WorkflowSignalOptions::default(),
-                    )
-                    .await?;
+                let opts = WorkflowSignalOptions::default();
+                match kind {
+                    WorkflowKind::PrePilotAnalysis => {
+                        client
+                            .get_workflow_handle::<PrePilotAnalysis>(&workflow_id)
+                            .signal(PrePilotAnalysis::gate_decision, payload.clone(), opts)
+                            .await?;
+                    }
+                    WorkflowKind::TenantOnboarding => {
+                        client
+                            .get_workflow_handle::<TenantOnboarding>(&workflow_id)
+                            .signal(TenantOnboarding::gate_decision, payload.clone(), opts)
+                            .await?;
+                    }
+                    WorkflowKind::ContractPipeline => {
+                        client
+                            .get_workflow_handle::<ContractPipeline>(&workflow_id)
+                            .signal(ContractPipeline::gate_decision, payload.clone(), opts)
+                            .await?;
+                    }
+                }
                 Ok(json!({ "signaled": true, "signal": "GateDecision", "payload": payload }))
             }
-            ("TenantOnboarding", "gatedecision" | "gate_decision" | "gate") => {
-                let decision = parse_decision(&body.decision)?;
-                let payload = GateCommand {
-                    gate_id: body
-                        .gate_id
-                        .clone()
-                        .unwrap_or_else(|| "onboard.review_tenant".into()),
-                    decision,
-                    actor: body.actor.clone(),
-                    comment: body.comment.clone(),
-                };
-                let handle = client.get_workflow_handle::<TenantOnboarding>(&workflow_id);
-                handle
-                    .signal(
-                        TenantOnboarding::gate_decision,
-                        payload.clone(),
-                        WorkflowSignalOptions::default(),
-                    )
-                    .await?;
-                Ok(json!({ "signaled": true, "signal": "GateDecision", "payload": payload }))
-            }
-            ("ContractPipeline", "gatedecision" | "gate_decision" | "gate") => {
-                let decision = parse_decision(&body.decision)?;
-                let payload = GateCommand {
-                    gate_id: body
-                        .gate_id
-                        .clone()
-                        .unwrap_or_else(|| "human.review_drafts".into()),
-                    decision,
-                    actor: body.actor.clone(),
-                    comment: body.comment.clone(),
-                };
-                let handle = client.get_workflow_handle::<ContractPipeline>(&workflow_id);
-                handle
-                    .signal(
-                        ContractPipeline::gate_decision,
-                        payload.clone(),
-                        WorkflowSignalOptions::default(),
-                    )
-                    .await?;
-                Ok(json!({ "signaled": true, "signal": "GateDecision", "payload": payload }))
-            }
-            (w, sig) => anyhow::bail!("unsupported signal `{sig}` for workflow `{w}`"),
+            (w, sig) => anyhow::bail!("unsupported signal `{sig}` for workflow `{}`", w.as_str()),
         }
     }
     .await;
 
     match outcome {
         Ok(body) => Json(body).into_response(),
-        Err(e) => (
-            axum::http::StatusCode::BAD_GATEWAY,
-            Json(json!({ "error": format!("{e}") })),
-        )
-            .into_response(),
+        Err(e) => crate::http::json_error(axum::http::StatusCode::BAD_GATEWAY, format!("{e}")),
     }
 }
 
 pub async fn fleet_status(
-    State(s): State<TemporalFleetState>,
+    State(s): State<AppState>,
     headers: HeaderMap,
     Path((fleet_id, workflow_id)): Path<(String, String)>,
 ) -> impl IntoResponse {
@@ -454,72 +434,56 @@ pub async fn fleet_status(
         return *resp;
     }
     if let Err(msg) = ensure_workflow_in_fleet(&workflow_id, &fleet_id) {
-        return (
-            axum::http::StatusCode::FORBIDDEN,
-            Json(json!({ "error": msg })),
-        )
-            .into_response();
+        return crate::http::json_error(axum::http::StatusCode::FORBIDDEN, msg);
     }
-    let client = match s.client().await {
+    let client = match connect().await {
         Ok(c) => c,
         Err(e) => {
-            return (
+            return crate::http::json_error(
                 axum::http::StatusCode::BAD_GATEWAY,
-                Json(json!({ "error": format!("temporal connect: {e}") })),
-            )
-                .into_response();
+                format!("temporal connect: {e}"),
+            );
         }
     };
 
-    let kind = infer_workflow(&workflow_id, None);
-    let described = async {
-        match kind.as_str() {
-            "PrePilotAnalysis" => {
-                let handle = client.get_workflow_handle::<PrePilotAnalysis>(&workflow_id);
-                let desc = handle.describe(WorkflowDescribeOptions::default()).await?;
-                Ok::<_, anyhow::Error>(json!({
-                    "workflowId": workflow_id,
-                    "workflow": kind,
-                    "status": format!("{:?}", desc.status()),
-                    "runId": desc.run_id(),
-                }))
-            }
-            "TenantOnboarding" => {
-                let handle = client.get_workflow_handle::<TenantOnboarding>(&workflow_id);
-                let desc = handle.describe(WorkflowDescribeOptions::default()).await?;
-                Ok(json!({
-                    "workflowId": workflow_id,
-                    "workflow": kind,
-                    "status": format!("{:?}", desc.status()),
-                    "runId": desc.run_id(),
-                }))
-            }
-            _ => {
-                let handle = client.get_workflow_handle::<ContractPipeline>(&workflow_id);
-                let desc = handle.describe(WorkflowDescribeOptions::default()).await?;
-                Ok(json!({
-                    "workflowId": workflow_id,
-                    "workflow": kind,
-                    "status": format!("{:?}", desc.status()),
-                    "runId": desc.run_id(),
-                }))
-            }
+    let kind = WorkflowKind::from_workflow_id(&workflow_id, None)
+        .unwrap_or(WorkflowKind::ContractPipeline);
+    let opts = WorkflowDescribeOptions::default();
+    let described = match kind {
+        WorkflowKind::PrePilotAnalysis => {
+            client
+                .get_workflow_handle::<PrePilotAnalysis>(&workflow_id)
+                .describe(opts)
+                .await
         }
-    }
-    .await;
+        WorkflowKind::TenantOnboarding => {
+            client
+                .get_workflow_handle::<TenantOnboarding>(&workflow_id)
+                .describe(opts)
+                .await
+        }
+        WorkflowKind::ContractPipeline => {
+            client
+                .get_workflow_handle::<ContractPipeline>(&workflow_id)
+                .describe(opts)
+                .await
+        }
+    };
 
     match described {
-        Ok(body) => Json(body).into_response(),
-        Err(e) => (
-            axum::http::StatusCode::BAD_GATEWAY,
-            Json(json!({ "error": format!("{e}") })),
-        )
-            .into_response(),
+        Ok(desc) => Json(json!({
+            "workflowId": workflow_id,
+            "workflow": kind.as_str(),
+            "status": format!("{:?}", desc.status()),
+            "runId": desc.run_id(),
+        }))
+        .into_response(),
+        Err(e) => crate::http::json_error(axum::http::StatusCode::BAD_GATEWAY, format!("{e}")),
     }
 }
 
 async fn require_fleet_op(
-    s: &TemporalFleetState,
+    s: &AppState,
     headers: &HeaderMap,
     fleet_id: &str,
     scope: coop_domain::Scope,
@@ -527,28 +491,10 @@ async fn require_fleet_op(
     (coop_domain::Principal, coop_domain::AuthorizationDecision),
     Box<axum::response::Response>,
 > {
-    let (principal, evidence, decision) = match s.auth.authorize_decision(headers, scope).await {
-        Ok(v) => v,
-        Err(e) => {
-            let msg = e.to_string();
-            let (status, _) = crate::models::auth_failure(&msg);
-            return Err(Box::new(
-                (status, Json(json!({ "error": msg }))).into_response(),
-            ));
-        }
-    };
-    audit_decision("fleet.run.scope", &decision);
-    if !decision.allowed {
-        return Err(Box::new(
-            (
-                axum::http::StatusCode::FORBIDDEN,
-                Json(json!({
-                    "error": decision.reason.map(|r| r.as_str()).unwrap_or("denied")
-                })),
-            )
-                .into_response(),
-        ));
-    }
+    let (principal, evidence, _decision) =
+        crate::http::scope_gate::authorize_scope(&s.auth, headers, scope, "fleet.run.scope")
+            .await
+            .map_err(Box::new)?;
     match s
         .hub
         .check_fleet_member(&principal, fleet_id, evidence.assurance)
@@ -558,13 +504,10 @@ async fn require_fleet_op(
             audit_decision("fleet.run", &decision);
             Ok((principal, decision))
         }
-        Err(e) => {
-            let msg = e.to_string();
-            let status = e.http_status();
-            Err(Box::new(
-                (status, Json(json!({ "error": msg }))).into_response(),
-            ))
-        }
+        Err(e) => Err(Box::new(crate::http::json_error(
+            e.http_status(),
+            e.to_string(),
+        ))),
     }
 }
 

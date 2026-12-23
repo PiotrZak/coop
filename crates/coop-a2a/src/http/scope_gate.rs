@@ -1,12 +1,11 @@
 //! Shared HTTP scope gate — Identity AuthZ for presentation handlers (SRP).
 
-use super::AppState;
+use super::{json_error, AppState};
 use crate::auth_audit::audit_decision;
 use crate::models::auth_failure;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::IntoResponse;
-use axum::Json;
 use coop_domain::{AuthenticationEvidence, AuthorizationDecision, Principal, Scope};
+use coop_identity::IdentityAuth;
 
 /// Authenticate + authorize `scope`; always audit; `Err` = ready HTTP response.
 pub async fn require_scope(
@@ -15,24 +14,27 @@ pub async fn require_scope(
     scope: Scope,
     audit_event: &str,
 ) -> Result<(Principal, AuthenticationEvidence, AuthorizationDecision), axum::response::Response> {
+    authorize_scope(&s.auth, headers, scope, audit_event).await
+}
+
+pub(crate) async fn authorize_scope(
+    auth: &IdentityAuth,
+    headers: &HeaderMap,
+    scope: Scope,
+    audit_event: &str,
+) -> Result<(Principal, AuthenticationEvidence, AuthorizationDecision), axum::response::Response> {
     let (principal, evidence, decision) =
-        s.auth
-            .authorize_decision(headers, scope)
-            .await
-            .map_err(|e| {
-                let msg = e.to_string();
-                let (status, _) = auth_failure(&msg);
-                (status, Json(serde_json::json!({ "error": msg }))).into_response()
-            })?;
+        auth.authorize_decision(headers, scope).await.map_err(|e| {
+            let msg = e.to_string();
+            let (status, _) = auth_failure(&msg);
+            json_error(status, msg)
+        })?;
     audit_decision(audit_event, &decision);
     if !decision.allowed {
-        return Err((
+        return Err(json_error(
             StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "error": decision.reason.map(|r| r.as_str()).unwrap_or("denied")
-            })),
-        )
-            .into_response());
+            decision.reason.map(|r| r.as_str()).unwrap_or("denied"),
+        ));
     }
     Ok((principal, evidence, decision))
 }

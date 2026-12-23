@@ -111,11 +111,7 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
     }
     registry.fleets = fleets;
 
-    if registry
-        .backends
-        .iter()
-        .all(|b| b.kind == coop_registry::AgentBackendKind::LocalOrchestrator)
-    {
+    if registry.backends.is_empty() {
         tracing::info!("no connected agents in Redis — POST /agents/connect (Identity-gated)");
     }
 

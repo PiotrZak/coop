@@ -1,9 +1,9 @@
-//! Application layer — workflow-agnostic use cases over domain ports.
+//! Application layer — sequence resolution, briefing, and static catalog.
 
 pub mod briefing;
 pub mod catalog;
 pub mod resolver;
 
 pub use briefing::{BriefingEngine, BriefingRules};
-pub use catalog::{CompositeCatalog, DynamicCatalog, StaticCatalog};
+pub use catalog::StaticCatalog;
 pub use resolver::{parse_hops, SequenceResolver};
