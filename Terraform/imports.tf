@@ -13,3 +13,8 @@ import {
   to = google_cloud_run_v2_service.coop
   id = "projects/${var.project_id}/locations/${var.region}/services/${var.service_name}"
 }
+# Adopt the Temporal worker created earlier by deploy.yml.
+import {
+  to = google_cloud_run_v2_service.temporal_worker[0]
+  id = "projects/${var.project_id}/locations/${var.region}/services/${var.temporal_worker_name}"
+}
