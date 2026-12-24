@@ -171,9 +171,9 @@ variable "deploy_temporal_worker" {
   default     = false
 }
 variable "worker_min_instances" {
-  description = "Temporal worker min instances. 1 = running (polls Temporal Cloud), 0 = parked (stopped, no cost)"
+  description = "Temporal worker min instances. 0 = parked (default, no cost), 1 = running (polls Temporal Cloud)"
   type        = number
-  default     = 1
+  default     = 0
 }
 
 variable "worker_max_instances" {
