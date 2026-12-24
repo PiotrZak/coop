@@ -276,6 +276,8 @@ resource "google_cloud_run_v2_service" "temporal_worker" {
           cpu    = var.service_cpu
           memory = var.service_memory
         }
+        cpu_idle          = true
+        startup_cpu_boost = true
       }
     }
     
