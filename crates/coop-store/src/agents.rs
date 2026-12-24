@@ -216,6 +216,10 @@ impl AgentStore {
         if map.get("enabled").map(|s| s.as_str()) == Some("0") {
             return Ok(None);
         }
+        if map.get("kind").map(|s| s.as_str()) == Some("local_orchestrator") {
+            tracing::info!(agent_id = %id, "skipping retired local_orchestrator agent in Redis");
+            return Ok(None);
+        }
 
         let routes_map: std::collections::HashMap<String, String> =
             conn.hgetall(keys::agent_routes(id)).await?;
