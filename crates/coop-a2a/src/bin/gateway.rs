@@ -10,8 +10,9 @@ use axum::Router;
 use clap::Parser;
 use coop_a2a::http::{
     a2a_rpc, agent_card, connect_agent, create_fleet, create_principal, delete_fleet_member,
-    get_fleet, get_principal, health, list_fleets, mint_api_credential, patch_fleet,
-    patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState, ReadyState,
+    get_fleet, get_principal, get_result, get_run, health, list_fleets, mint_api_credential,
+    patch_fleet, patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState,
+    ReadyState,
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::observability::{observe_root_if, SpanAttrs};
@@ -180,6 +181,8 @@ async fn main() -> Result<()> {
         )
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
+        .route("/results/{task_id}", get(get_result))
+        .route("/runs/{workflow_id}", get(get_run))
         .merge(ready_routes)
         .merge(temporal_routes)
         .with_state(state)
@@ -224,6 +227,9 @@ mod tests {
     }
 
     fn state() -> AppState {
+        // In-memory hub (no Redis store). A shell/.env with COOP_REQUIRE_REDIS=1 would make
+        // fleet AuthZ fail closed with 503; keep these unit/smoke tests hermetic.
+        std::env::remove_var("COOP_REQUIRE_REDIS");
         let auth = Arc::new(IdentityAuth::new(
             ApiKeyDirectory::demo(),
             None,
@@ -566,43 +572,43 @@ mod tests {
         assert!(body["error"].as_str().unwrap().contains("fleet id"));
     }
 
-    /// Mock Streamable-HTTP MCP: `initialize` + `tools/call` on POST `/mcp/`.
+    /// Mock Streamable-HTTP MCP: `initialize` + `tools/call` on POST `/mcp` and `/mcp/`.
     async fn spawn_mock_mcp() -> (String, tokio::task::JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let app = Router::new().route(
-            "/mcp/",
-            axum::routing::post(|Json(body): Json<serde_json::Value>| async move {
-                let method = body.get("method").and_then(|m| m.as_str()).unwrap_or("");
-                let id = body.get("id").cloned().unwrap_or(serde_json::json!(1));
-                let result = match method {
-                    "initialize" => serde_json::json!({
-                        "protocolVersion": "2024-11-05",
-                        "capabilities": {},
-                        "serverInfo": { "name": "mock-mcp", "version": "0" }
-                    }),
-                    "tools/list" => serde_json::json!({
-                        "tools": [
-                            { "name": "oc_coverage", "inputSchema": { "type": "object", "properties": {} } },
-                            { "name": "search_policy", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } } },
-                            { "name": "supplier_list", "inputSchema": { "type": "object", "properties": {} } },
-                            { "name": "list_suppliers", "inputSchema": { "type": "object", "properties": {} } }
-                        ]
-                    }),
-                    "tools/call" => {
-                        let name = body
-                            .pointer("/params/name")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("unknown");
-                        serde_json::json!({
-                            "content": [{ "type": "text", "text": format!("ok:{name}") }]
-                        })
-                    }
-                    _ => serde_json::json!({ "ok": true, "method": method }),
-                };
-                Json(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }))
-            }),
-        );
+        let mcp = axum::routing::post(|Json(body): Json<serde_json::Value>| async move {
+            let method = body.get("method").and_then(|m| m.as_str()).unwrap_or("");
+            let id = body.get("id").cloned().unwrap_or(serde_json::json!(1));
+            let result = match method {
+                "initialize" => serde_json::json!({
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "serverInfo": { "name": "mock-mcp", "version": "0" }
+                }),
+                "tools/list" => serde_json::json!({
+                    "tools": [
+                        { "name": "oc_coverage", "inputSchema": { "type": "object", "properties": {} } },
+                        { "name": "search_policy", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } } },
+                        { "name": "supplier_list", "inputSchema": { "type": "object", "properties": {} } },
+                        { "name": "list_suppliers", "inputSchema": { "type": "object", "properties": {} } },
+                        { "name": "web_search_exa", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "numResults": { "type": "integer" } }, "required": ["query"] }, "annotations": { "readOnlyHint": true } },
+                        { "name": "web_fetch_exa", "inputSchema": { "type": "object", "properties": { "urls": { "type": "array" } } }, "annotations": { "readOnlyHint": true } }
+                    ]
+                }),
+                "tools/call" => {
+                    let name = body
+                        .pointer("/params/name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("unknown");
+                    serde_json::json!({
+                        "content": [{ "type": "text", "text": format!("ok:{name}") }]
+                    })
+                }
+                _ => serde_json::json!({ "ok": true, "method": method }),
+            };
+            Json(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+        });
+        let app = Router::new().route("/mcp", mcp.clone()).route("/mcp/", mcp);
         let server = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
@@ -610,6 +616,16 @@ mod tests {
     }
 
     async fn smoke_mcp_connect_and_call(agent_id: &str, skill: &str, auth_style: Option<&str>) {
+        smoke_mcp_connect_and_call_secret(agent_id, skill, auth_style, "anonymous", &[skill]).await;
+    }
+
+    async fn smoke_mcp_connect_and_call_secret(
+        agent_id: &str,
+        skill: &str,
+        auth_style: Option<&str>,
+        auth_secret: &str,
+        skills: &[&str],
+    ) {
         std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
         let (mcp_base, server) = spawn_mock_mcp().await;
         let s = state();
@@ -623,9 +639,9 @@ mod tests {
                 Json(ConnectRequest {
                     id: Some(agent_id.into()),
                     base_url: mcp_base,
-                    auth_secret: "anonymous".into(),
+                    auth_secret: auth_secret.into(),
                     kind: Some("mcp".into()),
-                    skills: None,
+                    skills: Some(skills.iter().map(|s| (*s).to_string()).collect()),
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: auth_style.map(str::to_string),
@@ -703,6 +719,30 @@ mod tests {
     #[tokio::test]
     async fn smoke_mcp_zavora_supplier() {
         smoke_mcp_connect_and_call("mcp-zavora-supplier", "list_suppliers", Some("bearer")).await;
+    }
+
+    #[tokio::test]
+    async fn smoke_mcp_exa() {
+        smoke_mcp_connect_and_call_secret(
+            "exa",
+            "web_search_exa",
+            Some("bearer"),
+            "",
+            &["web_search_exa", "web_fetch_exa"],
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn smoke_mcp_exa_bearer_key() {
+        smoke_mcp_connect_and_call_secret(
+            "exa",
+            "web_fetch_exa",
+            Some("bearer"),
+            "test-exa-key",
+            &["web_search_exa", "web_fetch_exa"],
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -822,5 +862,67 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK, "live a2a: {a2a}");
         assert!(a2a.get("error").is_none(), "live a2a error: {a2a}");
+    }
+
+    /// Live Exa MCP — needs network. Keyless search/fetch works; `EXA_API_KEY` is optional.
+    /// `cargo test -p coop-a2a --bin coop-gateway live_mcp_exa -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "live Exa HTTP; needs network"]
+    async fn live_mcp_exa() {
+        std::env::set_var("COOP_DEV_ASSURANCE_RELAX", "1");
+        let s = state();
+        let svc = bearer("gateway-service-key");
+        let secret = std::env::var("EXA_API_KEY").unwrap_or_default();
+        let base = std::env::var("EXA_MCP_URL").unwrap_or_else(|_| "https://mcp.exa.ai/mcp".into());
+
+        let (st, body) = json_of(
+            connect_agent(
+                State(s.clone()),
+                svc.clone(),
+                Json(ConnectRequest {
+                    id: Some("exa".into()),
+                    base_url: base,
+                    auth_secret: secret,
+                    kind: Some("mcp".into()),
+                    skills: Some(vec!["web_search_exa".into(), "web_fetch_exa".into()]),
+                    fleet_id: Some("procurement".into()),
+                    for_agent: None,
+                    auth_style: Some("bearer".into()),
+                    default_tenant_id: None,
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "live exa connect: {body}");
+
+        let (st, a2a) = json_of(
+            a2a_rpc(
+                State(s),
+                svc,
+                Json(coop_a2a::models::JsonRpcRequest {
+                    jsonrpc: "2.0".into(),
+                    id: "live-exa".into(),
+                    method: "message/send".into(),
+                    params: serde_json::json!({
+                        "skill": "web_search_exa",
+                        "target_agent": "exa",
+                        "message": {
+                            "role": "user",
+                            "parts": [{ "kind": "data", "data": {
+                                "query": "Exa MCP hosted server",
+                                "numResults": 1
+                            }}]
+                        }
+                    }),
+                }),
+            )
+            .await
+            .into_response(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "live exa a2a: {a2a}");
+        assert!(a2a.get("error").is_none(), "live exa a2a error: {a2a}");
     }
 }

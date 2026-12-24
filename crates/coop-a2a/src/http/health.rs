@@ -280,21 +280,21 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let mock = tokio::spawn(async move {
-            let app = axum::Router::new().route(
-                "/mcp/",
-                axum::routing::post(|Json(body): Json<Value>| async move {
-                    let id = body.get("id").cloned().unwrap_or(json!(1));
-                    Json(json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "result": {
-                            "protocolVersion": "2024-11-05",
-                            "capabilities": {},
-                            "serverInfo": { "name": "mock", "version": "0" }
-                        }
-                    }))
-                }),
-            );
+            let mcp = axum::routing::post(|Json(body): Json<Value>| async move {
+                let id = body.get("id").cloned().unwrap_or(json!(1));
+                Json(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "serverInfo": { "name": "mock", "version": "0" }
+                    }
+                }))
+            });
+            let app = axum::Router::new()
+                .route("/mcp", mcp.clone())
+                .route("/mcp/", mcp);
             axum::serve(listener, app).await.ok();
         });
 

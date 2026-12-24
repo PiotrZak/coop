@@ -33,7 +33,8 @@ Empty Redis seeds demo Identity principals only (`admin-demo-key`, `gateway-serv
 | `TEMPORAL_TASK_QUEUE` | `procurement` | Worker & workflow task queue |
 | `PIPEWORX_API_KEY` | unset | Optional Bearer for Pipeworx OCDS MCP (anonymous OK) |
 | `MCP_ENTERPRISE_PROC_URL` / `MCP_ZAVORA_PROC_URL` / `MCP_ZAVORA_SUPPLIER_URL` | unset | Bridge base URLs for `scripts/connect-procurement-mcps.sh` |
-| `EXA_MCP_URL` / `EXA_API_KEY` | unset | **Planned** — Exa backend ([ROADMAP.md](./ROADMAP.md)) |
+| `EXA_MCP_URL` | `https://mcp.exa.ai/mcp` | Connect-time only — `base_url` for `POST /agents/connect` `id=exa`. Not read at gateway boot. |
+| `EXA_API_KEY` | unset | Optional Bearer secret for Exa connect. Empty means keyless search/fetch. Do not send the placeholder `anonymous` — Exa answers 401. |
 | `LANGFUSE_SECRET_KEY` | unset | Optional Langfuse v4 OTEL export; required to enable |
 | `LANGFUSE_PROJECT_ID` or `LANGFUSE_PUBLIC_KEY` | unset | Langfuse project id; required with the secret key |
 | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | Optional Langfuse host override |
@@ -66,6 +67,18 @@ curl -sS -X POST "$COOP_URL/agents/connect" \
 curl -sS -X POST "$COOP_URL/agents/connect" \
   -H "Authorization: Bearer gateway-service-key" -H "Content-Type: application/json" \
   -d '{"kind":"mcp","id":"pipeworx","base_url":"https://gateway.pipeworx.io/open-contracting","auth_secret":"'"${PIPEWORX_API_KEY:-anonymous}"'","auth_style":"bearer","fleet_id":"procurement"}'
+
+# Exa MCP (keyless, or EXA_API_KEY as Bearer). Skills are pinned; tools/list must advertise them.
+curl -sS -X POST "$COOP_URL/agents/connect" \
+  -H "Authorization: Bearer gateway-service-key" -H "Content-Type: application/json" \
+  -d '{"kind":"mcp","id":"exa","base_url":"'"${EXA_MCP_URL:-https://mcp.exa.ai/mcp}"'","auth_secret":"'"${EXA_API_KEY:-}"'","auth_style":"bearer","fleet_id":"procurement","skills":["web_search_exa","web_fetch_exa"]}'
+```
+
+Read a stored result or run (Redis required):
+
+```bash
+curl -sS "$COOP_URL/results/$TASK_ID" -H "Authorization: Bearer $COOP_API_KEY"
+curl -sS "$COOP_URL/runs/$WORKFLOW_ID" -H "Authorization: Bearer $COOP_API_KEY"
 ```
 
 ### Identity admin examples (Redis required, Admin + High assurance)

@@ -30,16 +30,32 @@ TENANT="${LINDLE_TENANT_ID:-acme}"
 AUTH=( -H "Authorization: Bearer ${KEY}" -H "Content-Type: application/json" )
 
 connect_mcp() {
-  local id="$1" url="$2" style="$3" secret="${4:-anonymous}"
-  echo "→ connect ${id} @ ${url} (auth_style=${style}, for_agent=${FOR_AGENT})"
-  curl -sS -X POST "${COOP_URL}/agents/connect" "${AUTH[@]}" \
-    -d "$(jq -n \
+  # Skills are optional: connect discovers them with MCP tools/list when omitted.
+  # 5th arg pins the skill list (Exa). 6th arg overrides for_agent; pass "" to omit it.
+  local id="$1" url="$2" style="$3" secret="${4-anonymous}" skills_json="${5:-}" for_agent="${6-$FOR_AGENT}"
+  echo "→ connect ${id} @ ${url} (auth_style=${style}, for_agent=${for_agent:-none})"
+  local body
+  if [[ -n "$skills_json" ]]; then
+    body="$(jq -n \
       --arg id "$id" \
       --arg url "$url" \
       --arg style "$style" \
       --arg secret "$secret" \
-      --arg for_agent "$FOR_AGENT" \
-      '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",for_agent:$for_agent}')"
+      --arg for_agent "$for_agent" \
+      --argjson skills "$skills_json" \
+      '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",for_agent:$for_agent,skills:$skills}
+       | if $for_agent == "" then del(.for_agent) else . end')"
+  else
+    body="$(jq -n \
+      --arg id "$id" \
+      --arg url "$url" \
+      --arg style "$style" \
+      --arg secret "$secret" \
+      --arg for_agent "$for_agent" \
+      '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",for_agent:$for_agent}
+       | if $for_agent == "" then del(.for_agent) else . end')"
+  fi
+  curl -sS -X POST "${COOP_URL}/agents/connect" "${AUTH[@]}" -d "$body"
   echo
 }
 
@@ -61,6 +77,12 @@ command -v jq >/dev/null || { echo "jq required"; exit 1; }
 PIPEWORX_URL="${MCP_OPEN_CONTRACTING_URL:-https://gateway.pipeworx.io/open-contracting}"
 connect_mcp "pipeworx" "$PIPEWORX_URL" "bearer" "${PIPEWORX_API_KEY:-anonymous}"
 smoke_a2a "pipeworx" "oc_coverage"
+
+# Exa web search/fetch — keyless works (free rate limit); EXA_API_KEY = Bearer for real limits.
+# Backs capability.journey `1.discover`. No for_agent (not a Lindle-support MCP).
+EXA_URL="${EXA_MCP_URL:-https://mcp.exa.ai/mcp}"
+connect_mcp "exa" "$EXA_URL" "bearer" "${EXA_API_KEY-}" '["web_search_exa","web_fetch_exa"]' ""
+smoke_a2a "exa" "web_search_exa" '{"query":"Open Contracting Data Standard overview","numResults":1}'
 
 if [[ -n "${MCP_ENTERPRISE_PROC_URL:-}" ]]; then
   connect_mcp "mcp-enterprise-proc" "$MCP_ENTERPRISE_PROC_URL" "mcp_secret" \

@@ -85,9 +85,12 @@ echo "$RESP" | jq '{
 
 if [[ "${DRY_RUN_FULL:-0}" == "1" ]]; then
   echo "==> Dry-run full capability.journey"
+  # 1.discover (Exa) needs a caller-supplied query — scoped to that hop via `steps`.
+  # Dry-run shows planned / planned_missing_agent / planned_unsupported_skill per hop.
   curl -sS -X POST "${COOP_URL}/a2a" "${AUTH[@]}" \
     -d "$(jq -n \
       --arg tenant "$TENANT" \
+      --arg q "${DISCOVER_QUERY:-Open Contracting Data Standard overview}" \
       '{
         jsonrpc:"2.0", id:"acme-full-dry", method:"message/send",
         params:{
@@ -95,12 +98,16 @@ if [[ "${DRY_RUN_FULL:-0}" == "1" ]]; then
           target_agent:"procurement-orchestrator",
           message:{
             role:"user",
-            parts:[{kind:"data", data:{ on:"capability.journey", dry_run:true, data:{ tenant_id:$tenant }}}]
+            parts:[{kind:"data", data:{
+              on:"capability.journey", dry_run:true,
+              data:{ tenant_id:$tenant },
+              steps:{ "1.discover":{ query:$q, numResults:3 } }
+            }}]
           }
         }
       }')" | jq '{
         on: .result.artifact.data.on,
-        hops: [.result.artifact.data.hops[]? | {id, target_agent, skill, status}]
+        hops: [.result.artifact.data.hops[]? | {id, target_agent, skill, status, error}]
       }'
 fi
 

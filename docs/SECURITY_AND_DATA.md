@@ -154,7 +154,7 @@ coop:meta:schema                                 STRING   "2"
 - **AuthN:** Bearer → SHA-256 → credential HASH → principal HASH + `SMEMBERS fleet_grants` → assurance from proof method only.
 - **Fleet AuthZ:** `sync_fleets` reads edges from Redis; cache keyed by `(fleet_id, revision)`.
 - **Atomic writes:** Fleet/member mutations check `If-Match`, bump `revision`, update edge + reverse index, and `XADD coop:audit:events` in the same pipeline/Lua. Principal/credential mutations bump `identity_revision` + `XADD`.
-- **Results/runs:** Hub writes `coop:result:*` after `/a2a` (optional TTL via `COOP_RESULT_TTL_SECS`); gateway writes `coop:run:*` on run start. Read HTTP endpoints (`GET /results*`, `GET /runs*`) are open backlog — see [ROADMAP.md](./ROADMAP.md).
+- **Results/runs:** Hub writes `coop:result:*` after `/a2a` (optional TTL via `COOP_RESULT_TTL_SECS`); gateway writes `coop:run:*` on run start. `GET /results/{task_id}` requires `task:read` and allows the storing principal, the mapped agent, a fleet grant, or active membership of the stored fleet. `GET /runs/{workflow_id}` requires `fleet_run:read` and a grant or active membership of the run's fleet. Missing Redis returns 503.
 - **Bootstrap order:** `StoreConfig::from_env` → Redis connect → `migrate_to_schema_2` → `seed_if_empty` (Identity demo principals only) → migrate agent `skills_json` → load `IdentityAuth`, agents, and fleets.
 
 ---

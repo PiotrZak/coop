@@ -63,7 +63,8 @@ impl ConnectRequest {
             .unwrap_or("agents_http")
             .trim()
             .to_ascii_lowercase();
-        // MCP may be anonymous (e.g. Pipeworx OCDS); other kinds need a secret.
+        // MCP may be anonymous (Pipeworx OCDS, Exa keyless search/fetch).
+        // Other kinds need a secret.
         if secret.is_empty() && kind != "mcp" {
             return Err("auth_secret required".into());
         }

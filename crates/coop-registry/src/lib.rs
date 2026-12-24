@@ -16,7 +16,7 @@ pub use backends::{
     peer_config,
 };
 pub use registry::RegistryConfig;
-pub use skill_scope::for_skill;
+pub use skill_scope::{for_skill, is_exa_read_skill};
 
 #[cfg(test)]
 pub use backends::demo_procurement_fleet;

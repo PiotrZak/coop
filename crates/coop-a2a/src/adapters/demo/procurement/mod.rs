@@ -568,15 +568,32 @@ impl ProcurementOrchestrator {
             }
 
             if dry_run {
-                let present = self.siblings.get(&hop.target_agent).is_some();
-                results.push(json!({
+                // Plan honestly: agent connected AND it advertises the skill
+                // (a connected agent without the skill fails the same way a live run does).
+                let agent = self.siblings.get(&hop.target_agent);
+                let (status, error) = match &agent {
+                    None => ("planned_missing_agent", None),
+                    Some(a) if !a.config().supports(&hop.skill) => (
+                        "planned_unsupported_skill",
+                        Some(format!(
+                            "agent `{}` does not support skill `{}`",
+                            hop.target_agent, hop.skill
+                        )),
+                    ),
+                    Some(_) => ("planned", None),
+                };
+                let mut row = json!({
                     "id": hop.id,
                     "target_agent": hop.target_agent,
                     "skill": hop.skill,
                     "write": is_write,
                     "foreach": hop.foreach.is_some(),
-                    "status": if present { "planned" } else { "planned_missing_agent" },
-                }));
+                    "status": status,
+                });
+                if let Some(e) = error {
+                    row["error"] = json!(e);
+                }
+                results.push(row);
                 continue;
             }
 
@@ -888,6 +905,9 @@ mod tests {
                 &[],
                 true,
             ),
+            // Live Exa schemas come from tools/list; mocks stand in for that shape.
+            "web_search_exa" => (&["query", "numResults", "objective"], &["query"], false),
+            "web_fetch_exa" => (&["urls", "maxCharacters", "offset"], &[], false),
             _ => return None,
         };
         Some(ToolSchema {
@@ -1149,6 +1169,104 @@ mod tests {
         assert_eq!(data["days"], 90);
         assert!(data.get("junk").is_none());
         assert_eq!(data["prior_hops"][0]["id"], "0.pull.suppliers");
+    }
+
+    #[tokio::test]
+    async fn discover_hop_sends_exa_args_only() {
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        let siblings = AgentRegistry::new(vec![mock(
+            "exa",
+            &["web_search_exa", "web_fetch_exa"],
+            MockKind::Capture(slot.clone()),
+        )]);
+        let (_, data) = run(
+            siblings,
+            json!({
+                "data": {"tenant_id": "acme", "query": "Acme Corp company", "numResults": 3, "junk": true},
+                "sequence": [{"id":"1.discover","target_agent":"exa","skill":"web_search_exa"}]
+            }),
+        )
+        .await;
+        assert_eq!(data["hops"][0]["status"], "ok", "{data}");
+        let sent = slot.lock().unwrap().clone().unwrap();
+        assert_eq!(sent["query"], "Acme Corp company");
+        assert_eq!(sent["numResults"], 3);
+        assert!(sent.get("junk").is_none());
+    }
+
+    #[tokio::test]
+    async fn discover_query_can_come_from_per_hop_steps() {
+        // Documented usage: shared `data` has only the tenant; the query is scoped to
+        // `1.discover` via `steps`, so other hops (e.g. Pipeworx) never see it.
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        let siblings = AgentRegistry::new(vec![mock(
+            "exa",
+            &["web_search_exa"],
+            MockKind::Capture(slot.clone()),
+        )]);
+        let (_, data) = run(
+            siblings,
+            json!({
+                "data": {"tenant_id": "acme"},
+                "steps": {"1.discover": {"query": "Acme Corp overview", "numResults": 5}},
+                "sequence": [{"id":"1.discover","target_agent":"exa","skill":"web_search_exa"}]
+            }),
+        )
+        .await;
+        assert_eq!(data["hops"][0]["status"], "ok", "{data}");
+        let sent = slot.lock().unwrap().clone().unwrap();
+        assert_eq!(sent["query"], "Acme Corp overview");
+        assert_eq!(sent["numResults"], 5);
+    }
+
+    #[tokio::test]
+    async fn discover_hop_without_query_fails_before_call() {
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        let siblings = AgentRegistry::new(vec![mock(
+            "exa",
+            &["web_search_exa"],
+            MockKind::Capture(slot.clone()),
+        )]);
+        let (_, data) = run(
+            siblings,
+            json!({
+                "data": {"tenant_id": "acme"},
+                "sequence": [{"id":"1.discover","target_agent":"exa","skill":"web_search_exa"}]
+            }),
+        )
+        .await;
+        assert_eq!(data["hops"][0]["status"], "error");
+        assert!(data["hops"][0]["error"].as_str().unwrap().contains("query"));
+        assert!(slot.lock().unwrap().is_none(), "Exa must not be called");
+    }
+
+    #[tokio::test]
+    async fn dry_run_flags_connected_agent_missing_the_skill() {
+        // Regression: `mas` is connected but has no `clutch.read` route. Dry-run used to
+        // report `planned` because it only checked that the agent existed.
+        let siblings = AgentRegistry::new(vec![
+            mock("mas", &["vote"], MockKind::Echo),
+            mock("exa", &["web_search_exa"], MockKind::Echo),
+        ]);
+        let (_, data) = run(
+            siblings,
+            json!({
+                "dry_run": true,
+                "sequence": [
+                    {"id":"1.discover","target_agent":"exa","skill":"web_search_exa"},
+                    {"id":"bad","target_agent":"mas","skill":"clutch.read"},
+                    {"id":"gone","target_agent":"nobody","skill":"x"}
+                ]
+            }),
+        )
+        .await;
+        assert_eq!(data["hops"][0]["status"], "planned");
+        assert_eq!(data["hops"][1]["status"], "planned_unsupported_skill");
+        assert!(data["hops"][1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("clutch.read"));
+        assert_eq!(data["hops"][2]["status"], "planned_missing_agent");
     }
 
     #[tokio::test]
