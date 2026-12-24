@@ -79,7 +79,7 @@ jobs:
         with:
           credentials_json: ${{ secrets.GCP_TF_SA_KEY }}
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.9.8"
           terraform_wrapper: false
@@ -141,7 +141,7 @@ jobs:
         with:
           credentials_json: ${{ secrets.GCP_TF_SA_KEY }}
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.9.8"
           terraform_wrapper: false
@@ -186,7 +186,7 @@ jobs:
   #       with:
   #         credentials_json: ${{ secrets.GCP_TF_SA_KEY }}
 
-  #     - uses: hashicorp/setup-terraform@v3
+  #     - uses: hashicorp/setup-terraform@v4
   #       with:
   #         terraform_version: "1.9.8"
   #         terraform_wrapper: false
@@ -220,7 +220,7 @@ jobs:
   #       with:
   #         credentials_json: ${{ secrets.GCP_TF_SA_KEY }}
 
-  #     - uses: hashicorp/setup-terraform@v3
+  #     - uses: hashicorp/setup-terraform@v4
   #       with:
   #         terraform_version: "1.9.8"
   #         terraform_wrapper: false
