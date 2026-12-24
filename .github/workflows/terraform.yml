@@ -58,7 +58,7 @@ env:
   TF_VAR_temporal_namespace: ${{ vars.TEMPORAL_NAMESPACE || 'default' }}
   TF_VAR_temporal_task_queue: ${{ vars.TEMPORAL_TASK_QUEUE || 'procurement' }}
   TF_VAR_temporal_worker_image_tag: ${{ vars.TF_IMAGE_TAG || 'placeholder' }}
-  TF_VAR_worker_min_instances: ${{ vars.WORKER_MIN_INSTANCES || '1' }}
+  TF_VAR_worker_min_instances: ${{ vars.WORKER_MIN_INSTANCES || '0' }}
   TF_VAR_coop_dry_run: ${{ vars.COOP_DRY_RUN || '0' }}
 jobs:
   plan:
