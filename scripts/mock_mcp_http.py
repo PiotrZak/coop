@@ -55,6 +55,29 @@ class Handler(BaseHTTPRequestHandler):
                 "capabilities": {},
                 "serverInfo": {"name": NAME, "version": "0"},
             }
+        elif method == "tools/list":
+            # Stand-in catalog so connect can discover tools without a handwritten Coop list.
+            result = {
+                "tools": [
+                    {"name": n, "inputSchema": {"type": "object", "properties": {}}}
+                    for n in (
+                        "oc_coverage",
+                        "oc_tender_search",
+                        "oc_recent",
+                        "search_policy",
+                        "assess_supplier_risk",
+                        "spend_by_category",
+                        "generate_rfq",
+                        "supplier_list",
+                        "spend_analysis",
+                        "rfq_create",
+                        "list_suppliers",
+                        "find_item_sources",
+                        "scorecard",
+                        "get_supplier",
+                    )
+                ]
+            }
         elif method == "tools/call":
             name = (body.get("params") or {}).get("name") or "unknown"
             # Explicit stub marker so Coop can set hop status:stubbed (not ok).

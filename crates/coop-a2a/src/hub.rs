@@ -3,6 +3,7 @@
 use crate::agent_backend::{AgentBackend, AgentRegistry};
 use crate::auth_audit::audit_decision;
 use crate::models::{auth_failure, JsonRpcRequest, JsonRpcResponse};
+use crate::observability::{observe_root, SpanAttrs};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -10,6 +11,7 @@ use coop_domain::{
     AssuranceLevel, AuthorizationDecision, DenialReason, Fleet, IdentityProof, Principal,
 };
 use coop_identity::IdentityAuth;
+use serde_json::json;
 use std::sync::{Arc, RwLock};
 
 /// Authenticated + skill-authorized caller (built once per `message/send`).
@@ -202,12 +204,58 @@ impl HubService {
             "hub message/send"
         );
 
-        let mut resp = self
-            .dispatch_with_fallback(auth, primary, target.is_some(), skill, &req)
-            .await?;
-        attach_trust(&mut resp, auth, &target_id, &req);
-        self.persist_result(auth, skill, &target_id, &fleet_decision, &resp);
-        Ok(resp)
+        let backend_kind = format!("{:?}", primary.config().kind);
+        let attrs = SpanAttrs {
+            metadata: json!({
+                "trust.band": auth.trust.as_str(),
+                "skill": skill,
+                "backend.kind": backend_kind,
+                "agent_id": auth.principal.agent_id,
+                "tenant_id": auth.principal.tenant_id,
+                "target_agent": target_id,
+                "proof": auth.proof.as_str(),
+            }),
+            input: Some(json!({
+                "skill": skill,
+                "target_agent": &target_id,
+                "params": &req.params,
+            })),
+            tags: vec!["coop".into(), "a2a".into()],
+            user_id: Some(auth.principal.agent_id.clone()),
+            session_id: message_data_tenant(&req),
+            ..Default::default()
+        };
+        let explicit = target.is_some();
+        let result = observe_root("a2a.message_send", attrs, |sink| async move {
+            match self
+                .dispatch_with_fallback(auth, primary, explicit, skill, &req)
+                .await
+            {
+                Ok(mut resp) => {
+                    attach_trust(&mut resp, auth, &target_id, &req);
+                    self.persist_result(auth, skill, &target_id, &fleet_decision, &resp);
+                    if let Some(err) = &resp.error {
+                        sink.set_error(err.message.clone());
+                        sink.set_output(json!({
+                            "error": { "code": err.code, "message": err.message },
+                            "target_agent": target_id,
+                        }));
+                    } else {
+                        sink.set_output(json!({
+                            "target_agent": target_id,
+                            "result": resp.result.clone().unwrap_or(json!(null)),
+                        }));
+                    }
+                    Ok(resp)
+                }
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    Err(e)
+                }
+            }
+        })
+        .await?;
+        Ok(result)
     }
 
     /// Best-effort hop persistence (`coop:result:*`). Soft-fail unless Redis is required.

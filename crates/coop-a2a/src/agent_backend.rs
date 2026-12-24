@@ -2,6 +2,7 @@
 
 use crate::models::{JsonRpcRequest, JsonRpcResponse};
 use anyhow::Result;
+use coop_recipes::ToolSchema;
 use coop_registry::AgentBackendConfig;
 use std::future::Future;
 use std::pin::Pin;
@@ -20,6 +21,14 @@ pub trait AgentBackend: Send + Sync {
         skill: &'a str,
         req: &'a JsonRpcRequest,
     ) -> BoxFut<'a, Result<JsonRpcResponse>>;
+    /// MCP `tools/list` schema for this skill, when the backend can discover it.
+    fn tool_schema<'a>(&'a self, _skill: &'a str) -> BoxFut<'a, Option<ToolSchema>> {
+        Box::pin(async { None })
+    }
+    /// MCP tool names from `tools/list`. Non-MCP backends return `None`.
+    fn list_mcp_tools(&self) -> BoxFut<'_, Result<Option<Vec<String>>>> {
+        Box::pin(async { Ok(None) })
+    }
 }
 
 /// Shared mutable registry — env seed + `POST /agents/connect`.

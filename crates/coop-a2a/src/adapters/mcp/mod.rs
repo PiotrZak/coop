@@ -5,15 +5,20 @@ use crate::http_base::HttpBackendBase;
 use crate::models::{
     completed_task, message_from_params, Artifact, JsonRpcRequest, JsonRpcResponse, Message, Task,
 };
+use crate::observability::{observe_child, SpanAttrs};
 use anyhow::{anyhow, bail, Context, Result};
+use coop_recipes::ToolSchema;
 use coop_registry::{is_exa_read_skill, AgentBackendConfig};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use tokio::sync::Mutex;
 
 #[derive(Clone)]
 pub struct McpClient {
     base: HttpBackendBase,
+    tools: Arc<Mutex<Option<HashMap<String, ToolSchema>>>>,
     /// Which URL form last worked: `true` = `…/mcp`, `false` = `…/mcp/`.
     /// Hosts disagree (Lindle 307s `/mcp` to `http://…/mcp/`; hosted Exa 404s `/mcp/`),
     /// so we start with the legacy `/mcp/` and fall back on 404 — see [`Self::post_mcp`].
@@ -31,6 +36,7 @@ impl McpClient {
     pub fn new(cfg: AgentBackendConfig) -> Self {
         Self {
             base: HttpBackendBase::new(cfg),
+            tools: Arc::new(Mutex::new(None)),
             plain_path: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -60,7 +66,9 @@ impl McpClient {
         let mut args = message.data_value().unwrap_or_else(|| json!({}));
         if let Some(obj) = args.as_object_mut() {
             obj.remove("tenant_id");
+            obj.remove("tenantId");
             obj.remove("tenant");
+            obj.remove("prior_hops");
         }
         args
     }
@@ -85,17 +93,95 @@ impl McpClient {
     }
 
     async fn tools_call(&self, name: &str, arguments: Value, tenant: &str) -> Result<Value> {
+        let attrs = SpanAttrs {
+            metadata: json!({
+                "backend.kind": "mcp",
+                "agent_id": self.base.cfg.id,
+                "skill": name,
+                "tenant_id": tenant,
+                "tool": name,
+            }),
+            input: Some(json!({
+                "tool": name,
+                "arguments": arguments,
+                "tenant_id": tenant,
+            })),
+            tags: vec!["mcp".into(), "tools/call".into()],
+            ..Default::default()
+        };
+        observe_child("mcp.tools_call", attrs, |sink| async move {
+            let body = json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": name, "arguments": arguments }
+            });
+            match self.post_mcp(&body, tenant).await {
+                Ok(resp) => {
+                    if let Some(err) = resp.get("error") {
+                        sink.set_error(err.to_string());
+                        return Err(anyhow!("MCP tools/call error: {err}"));
+                    }
+                    let result = resp.get("result").cloned().unwrap_or(resp);
+                    sink.set_output(json!({
+                        "tool": name,
+                        "tenant_id": tenant,
+                        "result": result.clone(),
+                    }));
+                    Ok(result)
+                }
+                Err(e) => {
+                    sink.set_error(e.to_string());
+                    Err(e)
+                }
+            }
+        })
+        .await
+    }
+
+    async fn tools_list(&self, tenant: &str) -> Result<HashMap<String, ToolSchema>> {
         let body = json!({
             "jsonrpc": "2.0",
             "id": 1,
-            "method": "tools/call",
-            "params": { "name": name, "arguments": arguments }
+            "method": "tools/list",
+            "params": {}
         });
         let resp = self.post_mcp(&body, tenant).await?;
         if let Some(err) = resp.get("error") {
-            return Err(anyhow!("MCP tools/call error: {err}"));
+            return Err(anyhow!("MCP tools/list error: {err}"));
         }
-        Ok(resp.get("result").cloned().unwrap_or(resp))
+        let tools = resp
+            .pointer("/result/tools")
+            .or_else(|| resp.get("tools"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut out = HashMap::new();
+        for tool in tools {
+            if let (Some(name), Some(schema)) = (
+                tool.get("name").and_then(|v| v.as_str()),
+                ToolSchema::from_mcp_tool(&tool),
+            ) {
+                out.insert(name.to_string(), schema);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn cached_schema(&self, skill: &str) -> Option<ToolSchema> {
+        {
+            let guard = self.tools.lock().await;
+            if let Some(map) = guard.as_ref() {
+                return map.get(skill).cloned();
+            }
+        }
+        let listed = self
+            .tools_list(&self.base.cfg.default_tenant_id)
+            .await
+            .ok()?;
+        let schema = listed.get(skill).cloned();
+        *self.tools.lock().await = Some(listed);
+        schema
     }
 
     /// `{base}/mcp` or `{base}/mcp/`. A registered `base_url` may or may not already end in `/mcp`.
@@ -221,6 +307,26 @@ impl AgentBackend for McpClient {
             Ok(JsonRpcResponse::ok(req.id.clone(), json!(task)))
         })
     }
+
+    fn tool_schema<'a>(
+        &'a self,
+        skill: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<ToolSchema>> + Send + 'a>> {
+        Box::pin(async move { self.cached_schema(skill).await })
+    }
+
+    fn list_mcp_tools(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Vec<String>>>> + Send + '_>>
+    {
+        Box::pin(async move {
+            let listed = self.tools_list(&self.base.cfg.default_tenant_id).await?;
+            let mut names: Vec<String> = listed.keys().cloned().collect();
+            names.sort();
+            *self.tools.lock().await = Some(listed);
+            Ok(Some(names))
+        })
+    }
 }
 
 #[cfg(test)]
@@ -300,7 +406,6 @@ mod tests {
                 Json(json!({"jsonrpc":"2.0","id":id,"result":{"ok":true}})),
             )
         }
-        // Unmatched paths still get recorded, then 404 like a real host.
         async fn missing(
             State((seen, _)): State<(Arc<Mutex<Seen>>, Option<u16>)>,
             uri: axum::http::Uri,
@@ -338,7 +443,6 @@ mod tests {
 
     #[tokio::test]
     async fn slash_only_host_like_lindle_works_first_try() {
-        // Lindle 307-downgrades `/mcp`; only `/mcp/` works. Legacy form must stay first.
         let (base, seen) = host(&["/mcp/"], None).await;
         let c = client(format!("{base}/mcp"), &["list-all-suppliers"]);
         c.post_mcp(&call(), "acme").await.unwrap();
@@ -348,7 +452,6 @@ mod tests {
 
     #[tokio::test]
     async fn plain_only_host_like_exa_falls_back_once_then_remembers() {
-        // Hosted Exa 404s `/mcp/`. First call pays one extra request; later calls don't.
         let (base, seen) = host(&["/mcp"], None).await;
         let c = client(format!("{base}/mcp"), &["web_search_exa"]);
         c.post_mcp(&call(), "acme").await.unwrap();
@@ -362,7 +465,6 @@ mod tests {
 
     #[tokio::test]
     async fn only_404_triggers_the_fallback() {
-        // A 500 means the host processed (or crashed on) the call: never replay it.
         let (base, seen) = host(&["/mcp/", "/mcp"], Some(500)).await;
         let c = client(base, &["list-all-suppliers"]);
         let err = c.post_mcp(&call(), "acme").await.unwrap_err().to_string();
@@ -386,12 +488,10 @@ mod tests {
             .post_mcp(&call(), "acme")
             .await
             .unwrap();
-        // Exa-only backend: no tenant identifiers to a third party (also on initialize).
         client(base.clone(), &["web_search_exa", "web_fetch_exa"])
             .post_mcp(&call(), "acme")
             .await
             .unwrap();
-        // Mixed / unknown skill sets keep the pre-Exa behaviour.
         client(base, &["web_search_exa", "other_tool"])
             .post_mcp(&call(), "acme")
             .await

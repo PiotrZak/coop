@@ -1,4 +1,4 @@
-//! Redis key layout — single source of truth ([PLAN_REDIS](../../../docs/PLAN_REDIS.md) cheat sheet).
+//! Redis key layout — single source of truth ([SECURITY_AND_DATA](../../../docs/SECURITY_AND_DATA.md) §3).
 
 // ── Identity — `coop:auth:*` ──────────────────────────────────────────
 

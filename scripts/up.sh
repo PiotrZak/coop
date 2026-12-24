@@ -66,7 +66,7 @@ Stack is up.
   Temporal UI    http://127.0.0.1:8088/namespaces/default/workflows
   Temporal gRPC  127.0.0.1:7233
 
-  (agents-http stub connected via POST /agents/connect — see docs/ENV.md)
+  (agents-http stub connected via POST /agents/connect — see docs/OPERATIONS.md)
   (Coop has no HTML homepage — / is 404 by design.)
 
 Demo ContractPipeline draft (dry-run worker):

@@ -30,18 +30,32 @@ TENANT="${LINDLE_TENANT_ID:-acme}"
 AUTH=( -H "Authorization: Bearer ${KEY}" -H "Content-Type: application/json" )
 
 connect_mcp() {
-  # 6th arg (optional): for_agent override; pass "" to omit it (e.g. Exa).
-  local id="$1" url="$2" style="$3" skills_json="$4" secret="${5-anonymous}" for_agent="${6-$FOR_AGENT}"
+  # Skills are optional: connect discovers them with MCP tools/list when omitted.
+  # 5th arg pins the skill list (Exa). 6th arg overrides for_agent; pass "" to omit it.
+  local id="$1" url="$2" style="$3" secret="${4-anonymous}" skills_json="${5:-}" for_agent="${6-$FOR_AGENT}"
   echo "→ connect ${id} @ ${url} (auth_style=${style}, for_agent=${for_agent:-none})"
-  curl -sS -X POST "${COOP_URL}/agents/connect" "${AUTH[@]}" \
-    -d "$(jq -n \
+  local body
+  if [[ -n "$skills_json" ]]; then
+    body="$(jq -n \
       --arg id "$id" \
       --arg url "$url" \
       --arg style "$style" \
       --arg secret "$secret" \
       --arg for_agent "$for_agent" \
       --argjson skills "$skills_json" \
-      '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",for_agent:$for_agent,skills:$skills}')"
+      '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",for_agent:$for_agent,skills:$skills}
+       | if $for_agent == "" then del(.for_agent) else . end')"
+  else
+    body="$(jq -n \
+      --arg id "$id" \
+      --arg url "$url" \
+      --arg style "$style" \
+      --arg secret "$secret" \
+      --arg for_agent "$for_agent" \
+      '{kind:"mcp",id:$id,base_url:$url,auth_secret:$secret,auth_style:$style,fleet_id:"procurement",for_agent:$for_agent}
+       | if $for_agent == "" then del(.for_agent) else . end')"
+  fi
+  curl -sS -X POST "${COOP_URL}/agents/connect" "${AUTH[@]}" -d "$body"
   echo
 }
 
@@ -59,21 +73,19 @@ smoke_a2a() {
 
 command -v jq >/dev/null || { echo "jq required"; exit 1; }
 
-# Recipe id: pipeworx — skills passed explicitly (stored in Redis on connect).
+# Recipe id: pipeworx — skills discovered via MCP tools/list on connect.
 PIPEWORX_URL="${MCP_OPEN_CONTRACTING_URL:-https://gateway.pipeworx.io/open-contracting}"
-PIPEWORX_SKILLS='["oc_coverage","oc_tender_search","oc_recent","oc_process_history"]'
-connect_mcp "pipeworx" "$PIPEWORX_URL" "bearer" "$PIPEWORX_SKILLS" "${PIPEWORX_API_KEY:-anonymous}"
+connect_mcp "pipeworx" "$PIPEWORX_URL" "bearer" "${PIPEWORX_API_KEY:-anonymous}"
 smoke_a2a "pipeworx" "oc_coverage"
 
 # Exa web search/fetch — keyless works (free rate limit); EXA_API_KEY = Bearer for real limits.
 # Backs capability.journey `1.discover`. No for_agent (not a Lindle-support MCP).
 EXA_URL="${EXA_MCP_URL:-https://mcp.exa.ai/mcp}"
-connect_mcp "exa" "$EXA_URL" "bearer" '["web_search_exa","web_fetch_exa"]' "${EXA_API_KEY:-}" ""
+connect_mcp "exa" "$EXA_URL" "bearer" "${EXA_API_KEY-}" '["web_search_exa","web_fetch_exa"]' ""
 smoke_a2a "exa" "web_search_exa" '{"query":"Open Contracting Data Standard overview","numResults":1}'
 
 if [[ -n "${MCP_ENTERPRISE_PROC_URL:-}" ]]; then
   connect_mcp "mcp-enterprise-proc" "$MCP_ENTERPRISE_PROC_URL" "mcp_secret" \
-    '["search_policy","assess_supplier_risk","check_budget_availability","generate_rfq","spend_by_category"]' \
     "${MCP_ENTERPRISE_PROC_SECRET:-dev-key}"
   smoke_a2a "mcp-enterprise-proc" "search_policy"
 else
@@ -82,7 +94,6 @@ fi
 
 if [[ -n "${MCP_ZAVORA_PROC_URL:-}" ]]; then
   connect_mcp "mcp-zavora-proc" "$MCP_ZAVORA_PROC_URL" "bearer" \
-    '["supplier_list","supplier_get","rfq_create","spend_analysis"]' \
     "${MCP_ZAVORA_PROC_SECRET:-anonymous}"
   smoke_a2a "mcp-zavora-proc" "supplier_list"
 else
@@ -91,7 +102,6 @@ fi
 
 if [[ -n "${MCP_ZAVORA_SUPPLIER_URL:-}" ]]; then
   connect_mcp "mcp-zavora-supplier" "$MCP_ZAVORA_SUPPLIER_URL" "bearer" \
-    '["list_suppliers","get_supplier","find_item_sources","scorecard"]' \
     "${MCP_ZAVORA_SUPPLIER_SECRET:-anonymous}"
   smoke_a2a "mcp-zavora-supplier" "list_suppliers"
 else

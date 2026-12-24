@@ -1,6 +1,10 @@
 //! Coop auth hub — thin HTTP router over Identity / Registry / Routing handlers.
 
 use anyhow::Result;
+use axum::extract::{MatchedPath, Request};
+use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::Router;
 use clap::Parser;
@@ -11,15 +15,58 @@ use coop_a2a::http::{
     ReadyState,
 };
 use coop_a2a::hub::HubService;
+use coop_a2a::observability::{observe_root_if, SpanAttrs};
 use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
 use coop_a2a::temporal_fleet::{self, TemporalFleetState};
 use coop_store::bootstrap;
+use serde_json::json;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
+
+fn is_authorization_denial(status: StatusCode) -> bool {
+    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+}
+
+async fn trace_authorization_denials(request: Request, next: Next) -> Response {
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(MatchedPath::as_str)
+        .unwrap_or("unmatched");
+    let attrs = SpanAttrs {
+        metadata: json!({
+            "http.method": request.method().as_str(),
+            "http.route": route,
+        }),
+        tags: vec!["authorization".into()],
+        ..Default::default()
+    };
+    observe_root_if(
+        "http.authorization_denied",
+        attrs,
+        |sink| async move {
+            let response = next.run(request).await;
+            let status = response.status();
+            let denied = is_authorization_denial(status);
+            if denied {
+                sink.merge_metadata(json!({"http.status_code": status.as_u16()}));
+                sink.set_error(format!("HTTP {status} authorization denied"));
+                sink.set_output(json!({
+                    "status": status.as_u16(),
+                    "outcome": "denied",
+                }));
+            }
+            (response, denied)
+        },
+        |(_, denied)| *denied,
+    )
+    .await
+    .0
+}
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -138,7 +185,8 @@ async fn main() -> Result<()> {
         .route("/runs/{workflow_id}", get(get_run))
         .merge(ready_routes)
         .merge(temporal_routes)
-        .with_state(state);
+        .with_state(state)
+        .layer(middleware::from_fn(trace_authorization_denials));
 
     // WAW MVP: same origin serves portable network + browser runtime + hub API.
     let app = if let Some(root) = resolve_waw_root(args.waw_root.clone()) {
@@ -169,6 +217,14 @@ mod tests {
     use coop_a2a::connect::ConnectRequest;
     use coop_domain::Fleet;
     use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory};
+
+    #[test]
+    fn authorization_denial_tracing_only_selects_401_and_403() {
+        assert!(is_authorization_denial(StatusCode::UNAUTHORIZED));
+        assert!(is_authorization_denial(StatusCode::FORBIDDEN));
+        assert!(!is_authorization_denial(StatusCode::BAD_REQUEST));
+        assert!(!is_authorization_denial(StatusCode::INTERNAL_SERVER_ERROR));
+    }
 
     fn state() -> AppState {
         // In-memory hub (no Redis store). A shell/.env with COOP_REQUIRE_REDIS=1 would make
@@ -529,6 +585,16 @@ mod tests {
                     "capabilities": {},
                     "serverInfo": { "name": "mock-mcp", "version": "0" }
                 }),
+                "tools/list" => serde_json::json!({
+                    "tools": [
+                        { "name": "oc_coverage", "inputSchema": { "type": "object", "properties": {} } },
+                        { "name": "search_policy", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } } },
+                        { "name": "supplier_list", "inputSchema": { "type": "object", "properties": {} } },
+                        { "name": "list_suppliers", "inputSchema": { "type": "object", "properties": {} } },
+                        { "name": "web_search_exa", "inputSchema": { "type": "object", "properties": { "query": { "type": "string" }, "numResults": { "type": "integer" } }, "required": ["query"] }, "annotations": { "readOnlyHint": true } },
+                        { "name": "web_fetch_exa", "inputSchema": { "type": "object", "properties": { "urls": { "type": "array" } } }, "annotations": { "readOnlyHint": true } }
+                    ]
+                }),
                 "tools/call" => {
                     let name = body
                         .pointer("/params/name")
@@ -695,7 +761,7 @@ mod tests {
                     base_url: mcp_base,
                     auth_secret: "anonymous".into(),
                     kind: Some("mcp".into()),
-                    skills: Some(vec!["oc_coverage".into()]),
+                    skills: None,
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: Some("bearer".into()),
@@ -759,7 +825,7 @@ mod tests {
                     base_url: base,
                     auth_secret: secret,
                     kind: Some("mcp".into()),
-                    skills: Some(vec!["oc_coverage".into()]),
+                    skills: None,
                     fleet_id: Some("procurement".into()),
                     for_agent: None,
                     auth_style: Some("bearer".into()),

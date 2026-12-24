@@ -37,7 +37,7 @@ Caller / Temporal
 
 ### Not a new Temporal workflow
 
-Coop keeps **two** procurement Temporal workflows only ([PLAN_TEMPORAL](../../../docs/PLAN_TEMPORAL.md)):
+Coop keeps **two** procurement Temporal workflows only ([WORKFLOWS](../../../docs/WORKFLOWS.md)):
 
 | Workflow | Role |
 |----------|------|
@@ -69,7 +69,7 @@ Principals (`operator` / Service) AuthN separately; membership / fleet scope gat
 | **kendrickjr** | stdio → bridge | DB/RAG (demo unless loaded) | Bridge URL then connect |
 | **zavora** | stdio → bridge | Empty HashMap until tools write | Bridge URL then connect |
 
-Docs: [FLEET](../../../docs/FLEET.md) · [ORCHESTRATOR](../../../docs/ORCHESTRATOR.md) · [TODO_PROCUREMENT](../../../docs/TODO_PROCUREMENT.md) · Lindle [MCP_TOOL_HOST](../../../../Lindle/ProcureIQ/docs/MCP_TOOL_HOST.md)
+Docs: [SECURITY_AND_DATA](../../../docs/SECURITY_AND_DATA.md) · [ARCHITECTURE](../../../docs/ARCHITECTURE.md) · [WORKFLOWS](../../../docs/WORKFLOWS.md) · Lindle [MCP_TOOL_HOST](../../../../Lindle/ProcureIQ/docs/MCP_TOOL_HOST.md)
 
 ## When invoked
 
@@ -156,7 +156,7 @@ Bridge non-goals v0: no in-gateway stdio; no Coop-owned Postgres for these apps.
 - [ ] Fleet `procurement` lists `mcp-lindle` + at least `pipeworx`
 - [ ] One full **read → push** demo (Lindle → Pipeworx) via orchestrator or explicit sequence
 - [ ] Stdio sinks: connected behind bridge **or** deferred explicitly
-- [ ] Gaps → `docs/TODO_PROCUREMENT.md` / `TODO_PLATFORM.md` (esp. artifact→next-hop data)
+- [ ] Gaps → `docs/ROADMAP.md` (esp. artifact→next-hop data)
 
 ## Rules
 
