@@ -170,3 +170,38 @@ variable "deploy_temporal_worker" {
   type        = bool
   default     = false
 }
+variable "worker_min_instances" {
+  description = "Temporal worker min instances. 1 = running (polls Temporal Cloud), 0 = parked (stopped, no cost)"
+  type        = number
+  default     = 1
+}
+
+variable "worker_max_instances" {
+  description = "Temporal worker max instances (cost cap under load)"
+  type        = number
+  default     = 3
+}
+
+variable "gateway_min_instances" {
+  description = "Gateway min instances. 0 = scale to zero when idle (cold start on first request)"
+  type        = number
+  default     = 0
+}
+
+variable "gateway_max_instances" {
+  description = "Gateway max instances (cost cap under load)"
+  type        = number
+  default     = 3
+}
+
+variable "service_cpu" {
+  description = "CPU limit per instance for the gateway and worker Cloud Run services"
+  type        = string
+  default     = "1"
+}
+
+variable "service_memory" {
+  description = "Memory limit per instance for the gateway and worker Cloud Run services"
+  type        = string
+  default     = "512Mi"
+}
