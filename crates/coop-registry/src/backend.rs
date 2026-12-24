@@ -10,8 +10,6 @@ pub enum AgentBackendKind {
     A2aPeer,
     /// Opaque HTTP skill→route map (`MAS_BASE_URL`, etc.).
     MasHttp,
-    /// In-hub sequencer (`procurement-orchestrator`) — calls sibling agents only.
-    LocalOrchestrator,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

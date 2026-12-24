@@ -1,48 +1,24 @@
-//! MCP `tools/call` payload extraction and stub/error classification adapters.
+//! MCP `tools/call` payload extraction and stub/error classification.
 
-use crate::domain::{summarize_hops, HopQuality, PayloadClassifier, PayloadExtractor};
+use crate::domain::{summarize_hops, HopQuality};
 use serde_json::Value;
 
-/// Default [`PayloadExtractor`] understanding Coop's MCP / A2A envelope shape.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct McpPayloadExtractor;
-
-impl PayloadExtractor for McpPayloadExtractor {
-    fn tool_payload(&self, hop: &Value) -> Option<Value> {
-        mcp_tool_payload(hop)
-    }
-
-    fn data_items(&self, payload: &Value) -> Vec<Value> {
-        extract_data_items(payload)
-    }
-
-    fn coverage_countries(&self, payload: &Value) -> Vec<String> {
-        payload
-            .get("sources")
-            .or_else(|| payload.pointer("/structuredContent/sources"))
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|row| {
-                row.get("country")
-                    .and_then(|v| v.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-            })
-            .collect()
-    }
-}
-
-/// Default [`PayloadClassifier`] detecting MCP errors and stub/mock markers.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct McpPayloadClassifier;
-
-impl PayloadClassifier for McpPayloadClassifier {
-    fn classify(&self, skill: &str, payload: &Value) -> HopQuality {
-        classify_payload(skill, payload)
-    }
+pub fn coverage_countries(payload: &Value) -> Vec<String> {
+    payload
+        .get("sources")
+        .or_else(|| payload.pointer("/structuredContent/sources"))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|row| {
+            row.get("country")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .collect()
 }
 
 pub fn mcp_tool_payload(hop: &Value) -> Option<Value> {

@@ -4,9 +4,9 @@ mod health;
 pub mod identity;
 mod registry;
 mod routing;
-mod scope_gate;
+pub(crate) mod scope_gate;
 
-pub use health::{health, ready, ReadyState};
+pub use health::{health, ready};
 pub use identity::{
     create_principal, get_principal, mint_api_credential, patch_principal, revoke_api_credential,
     whoami, CreatePrincipalBody, MintApiKeyBody, PatchPrincipalBody,
@@ -19,6 +19,7 @@ pub use routing::a2a_rpc;
 
 use crate::card::McpBinding;
 use crate::hub::HubService;
+use crate::temporal_fleet::TemporalConfig;
 use coop_domain::Fleet;
 use coop_identity::IdentityAuth;
 use coop_store::CoopStore;
@@ -33,4 +34,17 @@ pub struct AppState {
     pub mcp: Arc<RwLock<Vec<McpBinding>>>,
     pub store: Option<Arc<CoopStore>>,
     pub connect_lock: Arc<tokio::sync::Mutex<()>>,
+    pub temporal: TemporalConfig,
+}
+
+pub(crate) fn json_error(
+    status: axum::http::StatusCode,
+    error: impl Into<String>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    (
+        status,
+        axum::Json(serde_json::json!({ "error": error.into() })),
+    )
+        .into_response()
 }

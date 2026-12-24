@@ -1,7 +1,7 @@
 //! Identity HTTP — whoami + admin principal / API-key provisioning.
 
 use super::scope_gate::require_scope;
-use super::AppState;
+use super::{json_error, AppState};
 use crate::models::auth_failure;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -16,7 +16,7 @@ pub async fn whoami(State(s): State<AppState>, headers: HeaderMap) -> impl IntoR
         Err(e) => {
             let msg = e.to_string();
             let (status, _) = auth_failure(&msg);
-            return (status, Json(serde_json::json!({ "error": msg }))).into_response();
+            return json_error(status, msg);
         }
     };
     let assurance = principal.assurance(proof);
@@ -127,17 +127,11 @@ pub async fn create_principal(
     }
     let store = match require_store(&s) {
         Ok(st) => st,
-        Err((status, msg)) => {
-            return (status, Json(serde_json::json!({ "error": msg }))).into_response();
-        }
+        Err((status, msg)) => return json_error(status, msg),
     };
     let agent_id = body.agent_id.trim().to_string();
     if agent_id.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "agent_id required" })),
-        )
-            .into_response();
+        return json_error(StatusCode::BAD_REQUEST, "agent_id required");
     }
     let principal = Principal {
         agent_id: agent_id.clone(),
@@ -169,7 +163,7 @@ pub async fn create_principal(
             } else {
                 StatusCode::INTERNAL_SERVER_ERROR
             };
-            (status, Json(serde_json::json!({ "error": msg }))).into_response()
+            json_error(status, msg)
         }
     }
 }
@@ -184,9 +178,7 @@ pub async fn get_principal(
     }
     let store = match require_store(&s) {
         Ok(st) => st,
-        Err((status, msg)) => {
-            return (status, Json(serde_json::json!({ "error": msg }))).into_response();
-        }
+        Err((status, msg)) => return json_error(status, msg),
     };
     match store.auth().get_principal(&id).await {
         Ok(Some(p)) => {
@@ -196,16 +188,8 @@ pub async fn get_principal(
             }
             Json(body).into_response()
         }
-        Ok(None) => (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({ "error": "principal_not_found" })),
-        )
-            .into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response(),
+        Ok(None) => json_error(StatusCode::NOT_FOUND, "principal_not_found"),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
@@ -220,26 +204,12 @@ pub async fn patch_principal(
     }
     let store = match require_store(&s) {
         Ok(st) => st,
-        Err((status, msg)) => {
-            return (status, Json(serde_json::json!({ "error": msg }))).into_response();
-        }
+        Err((status, msg)) => return json_error(status, msg),
     };
     let existing = match store.auth().get_principal(&id).await {
         Ok(Some(p)) => p,
-        Ok(None) => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(serde_json::json!({ "error": "principal_not_found" })),
-            )
-                .into_response();
-        }
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": e.to_string() })),
-            )
-                .into_response();
-        }
+        Ok(None) => return json_error(StatusCode::NOT_FOUND, "principal_not_found"),
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
     let status = status_str(body.status.as_deref(), existing.status);
     let principal = Principal {

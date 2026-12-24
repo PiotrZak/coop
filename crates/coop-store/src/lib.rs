@@ -32,3 +32,11 @@ pub use migrate::{migrate_to_schema_2, MigrateReport};
 pub use results::{ResultStore, StoredResult};
 pub use runs::{RunStore, StoredRun};
 pub use store::CoopStore;
+
+pub(crate) fn now_millis() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis().to_string())
+        .unwrap_or_else(|_| "0".into())
+}

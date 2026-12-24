@@ -19,21 +19,17 @@ pub mod domain;
 pub mod infrastructure;
 pub mod procurement;
 
-pub use application::{
-    parse_hops, BriefingEngine, BriefingRules, CompositeCatalog, DynamicCatalog, SequenceResolver,
-    StaticCatalog,
-};
+pub use application::{parse_hops, BriefingEngine, BriefingRules, SequenceResolver, StaticCatalog};
 pub use domain::{
     build_tool_args_with_rules, derive_run_state, quality_report, summarize_hops, ArgRules,
-    CountryResolver, FieldAliasRule, FieldRename, ForeachSpec, HopQuality, HopStatus,
-    NameNormalizer, PayloadClassifier, PayloadExtractor, QualityCounts, RecipeCatalog,
+    FieldAliasRule, FieldRename, ForeachSpec, HopQuality, HopStatus, QualityCounts,
     RecipeDefinition, RecipeMeta, RecipeSpec, ResolvedSequence, RunState, SequenceHop, ToolSchema,
     FOREACH_CAP,
 };
 pub use infrastructure::{
     classify_payload, extract_data_items, hop_is_error, hops_summary_json, item_arg_value,
     item_arg_value_with_aliases, mcp_tool_payload, search_result_empty, tenant_from_data,
-    McpPayloadClassifier, McpPayloadExtractor, SuffixNameNormalizer, TableCountryResolver,
+    SuffixNameNormalizer, TableCountryResolver,
 };
 pub use procurement::{
     capability_journey, contract_pipeline_close, contract_pipeline_draft,
@@ -46,12 +42,8 @@ fn default_catalog() -> StaticCatalog<'static> {
     procurement::catalog()
 }
 
-fn default_briefing() -> BriefingEngine<'static, McpPayloadExtractor, TableCountryResolver<'static>>
-{
-    static EXTRACTOR: McpPayloadExtractor = McpPayloadExtractor;
-    static COUNTRIES: TableCountryResolver<'static> =
-        TableCountryResolver::new(infrastructure::DEFAULT_COUNTRIES);
-    BriefingEngine::with_rules(&EXTRACTOR, &COUNTRIES, procurement::rules::briefing_rules())
+fn default_briefing() -> BriefingEngine {
+    BriefingEngine::with_rules(procurement::rules::briefing_rules())
 }
 
 // ── Default-wired facade functions (procurement backward compatibility) ──────
@@ -423,41 +415,5 @@ mod tests {
         assert_eq!(args["days"], 90);
         assert!(args.get("tenant_id").is_none());
         assert!(args.get("extra").is_none());
-    }
-
-    #[test]
-    fn dynamic_and_composite_catalogs_support_new_workflows() {
-        let custom = DynamicCatalog::from_json(&json!([
-            {
-                "event": "compliance.kyc.check",
-                "aliases": ["kyc"],
-                "domain": "compliance",
-                "category": "onboarding",
-                "next_event": "compliance.kyc.review",
-                "hops": [
-                    {"id": "1.screen", "target_agent": "kyc-svc", "skill": "sanctions.screen"},
-                    {"id": "2.gate", "target_agent": "human", "skill": "compliance.approve", "human_gate": true}
-                ]
-            }
-        ]))
-        .unwrap();
-
-        let proc_cat = procurement::catalog();
-        let composite = CompositeCatalog::new(vec![&proc_cat, &custom]);
-        let resolver = SequenceResolver::new(&composite);
-
-        let kyc = resolver.resolve(&json!({"on": "kyc"})).unwrap();
-        assert_eq!(kyc.domain.as_deref(), Some("compliance"));
-        assert_eq!(kyc.category.as_deref(), Some("onboarding"));
-        assert_eq!(kyc.next.as_deref(), Some("compliance.kyc.review"));
-        assert_eq!(kyc.hops.len(), 2);
-        assert!(kyc.hops[1].human_gate);
-
-        let proc_seq = resolver
-            .resolve(&json!({"on": events::TENANT_RENEWAL_WATCH}))
-            .unwrap();
-        assert_eq!(proc_seq.domain.as_deref(), Some("procurement"));
-        assert_eq!(composite.by_domain("compliance").len(), 1);
-        assert_eq!(composite.by_domain("procurement").len(), 9);
     }
 }

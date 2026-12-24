@@ -3,6 +3,10 @@
 /// Default upper bound for `foreach` fan-out expansion.
 pub const FOREACH_CAP: usize = 10;
 
+pub fn normalize_event(raw: &str) -> String {
+    raw.trim().to_ascii_lowercase()
+}
+
 /// Fan-out specification: execute a hop once per item extracted from a prior hop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForeachSpec {

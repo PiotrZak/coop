@@ -1,6 +1,5 @@
-//! Upstream agent adapters (HTTP / MCP) + demo sequencer.
+//! Upstream agent adapters (HTTP / MCP).
 
-pub mod demo;
 pub mod lindle;
 pub mod mas;
 pub mod mcp;

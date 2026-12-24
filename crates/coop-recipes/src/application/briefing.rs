@@ -1,9 +1,8 @@
-//! Workflow-agnostic prior-hop briefing engine.
-//!
-//! Uses [`BriefingRules`] and domain ports ([`PayloadExtractor`], [`CountryResolver`])
-//! so any workflow domain can configure its own field names and target keys.
+//! Prior-hop briefing engine.
 
-use crate::domain::{CountryResolver, PayloadExtractor};
+use crate::infrastructure::{
+    coverage_countries, extract_data_items, mcp_tool_payload, TableCountryResolver,
+};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -43,22 +42,26 @@ struct PriorFacts {
     industry: Option<String>,
 }
 
-/// Application service depending solely on [`PayloadExtractor`] and [`CountryResolver`].
-pub struct BriefingEngine<'a, E: PayloadExtractor, C: CountryResolver> {
-    extractor: &'a E,
-    countries: &'a C,
+/// Prior-hop briefing engine.
+pub struct BriefingEngine {
+    countries: TableCountryResolver<'static>,
     rules: BriefingRules,
 }
 
-impl<'a, E: PayloadExtractor, C: CountryResolver> BriefingEngine<'a, E, C> {
-    pub fn new(extractor: &'a E, countries: &'a C) -> Self {
-        Self::with_rules(extractor, countries, BriefingRules::default())
+impl Default for BriefingEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BriefingEngine {
+    pub fn new() -> Self {
+        Self::with_rules(BriefingRules::default())
     }
 
-    pub const fn with_rules(extractor: &'a E, countries: &'a C, rules: BriefingRules) -> Self {
+    pub const fn with_rules(rules: BriefingRules) -> Self {
         Self {
-            extractor,
-            countries,
+            countries: TableCountryResolver::new(crate::infrastructure::DEFAULT_COUNTRIES),
             rules,
         }
     }
@@ -66,8 +69,8 @@ impl<'a, E: PayloadExtractor, C: CountryResolver> BriefingEngine<'a, E, C> {
     pub fn prior_items(&self, prior: &[Value]) -> Vec<Value> {
         prior
             .iter()
-            .filter_map(|hop| self.extractor.tool_payload(hop))
-            .flat_map(|payload| self.extractor.data_items(&payload))
+            .filter_map(mcp_tool_payload)
+            .flat_map(|payload| extract_data_items(&payload))
             .collect()
     }
 
@@ -86,8 +89,8 @@ impl<'a, E: PayloadExtractor, C: CountryResolver> BriefingEngine<'a, E, C> {
     pub fn covered_country_name(&self, country: &str, prior: &[Value]) -> Option<String> {
         let covered: Vec<String> = prior
             .iter()
-            .filter_map(|hop| self.extractor.tool_payload(hop))
-            .flat_map(|payload| self.extractor.coverage_countries(&payload))
+            .filter_map(mcp_tool_payload)
+            .flat_map(|payload| coverage_countries(&payload))
             .collect();
         let candidates = [
             nonempty(country).map(str::to_string),

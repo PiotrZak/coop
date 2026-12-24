@@ -34,7 +34,7 @@ pub const PROCUREMENT_RECIPES: &[RecipeDefinition] = &[
     // ── Signals ────────────────────────────────────────────────────────────
     RecipeDefinition {
         event: events::RISK_RENEWAL_MARKET_SCAN,
-        aliases: &["capability.journey.basic"],
+        aliases: &[],
         domain: DOMAIN,
         category: categories::SIGNALS,
         next_event: None,
@@ -117,7 +117,6 @@ pub const fn catalog() -> StaticCatalog<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::RecipeCatalog;
 
     #[test]
     fn recipes_are_grouped_by_domain_and_category() {
@@ -130,12 +129,9 @@ mod tests {
     }
 
     #[test]
-    fn alias_and_transitions_resolve_declaratively() {
+    fn transitions_resolve_declaratively() {
         let cat = catalog();
-        assert_eq!(
-            cat.category_of("capability.journey.basic").as_deref(),
-            Some(categories::SIGNALS)
-        );
+        assert_eq!(cat.category_of("capability.journey.basic"), None);
         assert_eq!(
             cat.domain_of(events::CONTRACT_PIPELINE_DRAFT).as_deref(),
             Some(DOMAIN)

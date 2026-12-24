@@ -29,7 +29,7 @@ impl FleetStore {
         let mut conn = self.manager();
         let key = keys::fleet(&fleet.id);
         let member_ids_key = keys::fleet_member_ids(&fleet.id);
-        let now = now_millis();
+        let now = crate::now_millis();
         let existing_created: Option<String> = conn.hget(&key, "created_at").await.ok().flatten();
         let prev_rev: Option<u64> = conn
             .hget::<_, _, Option<String>>(&key, "revision")
@@ -222,12 +222,4 @@ fn fleet_from_hash(
         revision,
         agents,
     })
-}
-
-fn now_millis() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().to_string())
-        .unwrap_or_else(|_| "0".into())
 }

@@ -11,12 +11,12 @@ use clap::Parser;
 use coop_a2a::http::{
     a2a_rpc, agent_card, connect_agent, create_fleet, create_principal, delete_fleet_member,
     get_fleet, get_principal, health, list_fleets, mint_api_credential, patch_fleet,
-    patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState, ReadyState,
+    patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState,
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::observability::{observe_root_if, SpanAttrs};
 use coop_a2a::registry_http::{connect_backends, mcp_bindings_from_registry};
-use coop_a2a::temporal_fleet::{self, TemporalFleetState};
+use coop_a2a::temporal_fleet::{self, TemporalConfig};
 use coop_store::bootstrap;
 use serde_json::json;
 use std::net::SocketAddr;
@@ -133,31 +133,13 @@ async fn main() -> Result<()> {
         mcp: Arc::new(RwLock::new(mcp)),
         store: boot.store,
         connect_lock: Arc::new(tokio::sync::Mutex::new(())),
+        temporal: TemporalConfig::from_env(),
     };
-
-    let temporal = TemporalFleetState::from_env(state.auth.clone(), state.hub.clone());
-    let temporal_routes = Router::new()
-        .route("/fleets/{id}/runs", post(temporal_fleet::fleet_start))
-        .route(
-            "/fleets/{id}/runs/{workflow_id}/signal",
-            post(temporal_fleet::fleet_signal),
-        )
-        .route(
-            "/fleets/{id}/runs/{workflow_id}",
-            get(temporal_fleet::fleet_status),
-        )
-        .with_state(temporal.clone());
-
-    let ready_routes = Router::new()
-        .route("/ready", get(ready))
-        .with_state(ReadyState {
-            app: state.clone(),
-            temporal,
-        });
 
     let api = Router::new()
         .route("/.well-known/agent.json", get(agent_card))
         .route("/health", get(health))
+        .route("/ready", get(ready))
         .route("/whoami", get(whoami))
         .route("/identity/principals", post(create_principal))
         .route(
@@ -178,10 +160,17 @@ async fn main() -> Result<()> {
             "/fleets/{id}/members/{agent}",
             put(put_fleet_member).delete(delete_fleet_member),
         )
+        .route("/fleets/{id}/runs", post(temporal_fleet::fleet_start))
+        .route(
+            "/fleets/{id}/runs/{workflow_id}/signal",
+            post(temporal_fleet::fleet_signal),
+        )
+        .route(
+            "/fleets/{id}/runs/{workflow_id}",
+            get(temporal_fleet::fleet_status),
+        )
         .route("/agents/connect", post(connect_agent))
         .route("/a2a", post(a2a_rpc))
-        .merge(ready_routes)
-        .merge(temporal_routes)
         .with_state(state)
         .layer(middleware::from_fn(trace_authorization_denials));
 
@@ -238,6 +227,7 @@ mod tests {
             mcp: Arc::new(RwLock::new(vec![])),
             store: None,
             connect_lock: Arc::new(tokio::sync::Mutex::new(())),
+            temporal: TemporalConfig::from_env(),
         }
     }
 

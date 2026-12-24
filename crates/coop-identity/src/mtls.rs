@@ -47,8 +47,7 @@ impl MtlsDirectory {
     }
 
     pub fn from_env() -> Option<Self> {
-        let flag = env::var("COOP_MTLS_PROXY_HEADERS").ok()?;
-        matches!(flag.to_ascii_lowercase().as_str(), "1" | "true" | "yes").then(Self::demo)
+        Self::mtls_proxy_headers_enabled().then(Self::demo)
     }
 
     pub fn mtls_proxy_headers_enabled() -> bool {

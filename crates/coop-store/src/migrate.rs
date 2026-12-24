@@ -57,7 +57,7 @@ async fn migrate_fleet_edges(conn: &mut ConnectionManager) -> Result<usize> {
             continue;
         }
         let member_ids_key = keys::fleet_member_ids(&fleet_id);
-        let now = now_millis();
+        let now = crate::now_millis();
         let mut pipe = redis::pipe();
         for (agent_id, json) in &legacy {
             let v: serde_json::Value = serde_json::from_str(json).unwrap_or(serde_json::json!({}));
@@ -141,12 +141,4 @@ async fn migrate_drop_skill_index(conn: &mut ConnectionManager) -> Result<usize>
         }
     }
     Ok(n)
-}
-
-fn now_millis() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().to_string())
-        .unwrap_or_else(|_| "0".into())
 }

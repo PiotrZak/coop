@@ -1,9 +1,4 @@
-//! Data-driven reference adapters for country aliases and legal-form suffixes.
-//!
-//! Callers depend on [`CountryResolver`] / [`NameNormalizer`] traits and can
-//! inject custom tables without modifying application logic.
-
-use crate::domain::{CountryResolver, NameNormalizer};
+//! Table-backed country aliases and legal-form suffixes.
 
 /// Default ISO/code → display name mapping used by OCDS / procurement sinks.
 pub const DEFAULT_COUNTRIES: &[(&str, &str)] = &[
@@ -43,21 +38,35 @@ impl<'a> TableCountryResolver<'a> {
     pub const fn new(entries: &'a [(&'a str, &'a str)]) -> Self {
         Self { entries }
     }
-}
 
-impl Default for TableCountryResolver<'static> {
-    fn default() -> Self {
-        Self::new(DEFAULT_COUNTRIES)
-    }
-}
-
-impl CountryResolver for TableCountryResolver<'_> {
-    fn alias(&self, raw: &str) -> Option<String> {
+    pub fn alias(&self, raw: &str) -> Option<String> {
         let upper = raw.trim().to_ascii_uppercase();
         self.entries
             .iter()
             .find(|(code, _)| code.eq_ignore_ascii_case(&upper))
             .map(|(_, name)| (*name).to_string())
+    }
+
+    pub fn normalize(&self, raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        self.alias(trimmed).or_else(|| {
+            if trimmed.eq_ignore_ascii_case("XX") {
+                None
+            } else if trimmed.len() == 2 && trimmed.chars().all(|ch| ch.is_ascii_alphabetic()) {
+                Some(trimmed.to_ascii_uppercase())
+            } else {
+                Some(trimmed.to_string())
+            }
+        })
+    }
+}
+
+impl Default for TableCountryResolver<'static> {
+    fn default() -> Self {
+        Self::new(DEFAULT_COUNTRIES)
     }
 }
 
@@ -92,16 +101,8 @@ impl<'a> SuffixNameNormalizer<'a> {
     pub const fn new(suffixes: &'a [&'a str], min_len: usize) -> Self {
         Self { suffixes, min_len }
     }
-}
 
-impl Default for SuffixNameNormalizer<'static> {
-    fn default() -> Self {
-        Self::new(DEFAULT_LEGAL_SUFFIXES, 3)
-    }
-}
-
-impl NameNormalizer for SuffixNameNormalizer<'_> {
-    fn short_name(&self, name: &str) -> Option<String> {
+    pub fn short_name(&self, name: &str) -> Option<String> {
         let trimmed = name.trim();
         let lower = trimmed.to_ascii_lowercase();
         for suffix in self.suffixes {
@@ -113,5 +114,11 @@ impl NameNormalizer for SuffixNameNormalizer<'_> {
             }
         }
         None
+    }
+}
+
+impl Default for SuffixNameNormalizer<'static> {
+    fn default() -> Self {
+        Self::new(DEFAULT_LEGAL_SUFFIXES, 3)
     }
 }

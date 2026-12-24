@@ -288,7 +288,6 @@ fn kind_str(k: AgentBackendKind) -> &'static str {
         AgentBackendKind::Mcp => "mcp",
         AgentBackendKind::A2aPeer => "a2a_peer",
         AgentBackendKind::MasHttp => "mas_http",
-        AgentBackendKind::LocalOrchestrator => "local_orchestrator",
     }
 }
 
@@ -298,7 +297,6 @@ fn parse_kind(s: &str) -> Result<AgentBackendKind> {
         "mcp" => AgentBackendKind::Mcp,
         "a2a_peer" => AgentBackendKind::A2aPeer,
         "mas_http" => AgentBackendKind::MasHttp,
-        "local_orchestrator" => AgentBackendKind::LocalOrchestrator,
         other => bail!("unknown agent kind `{other}`"),
     })
 }

@@ -18,7 +18,6 @@ pub mod peer;
 pub mod registry_http;
 pub mod temporal_fleet;
 
-pub use adapters::demo::procurement;
 pub use adapters::lindle;
 pub use adapters::mas;
 pub use adapters::mcp;

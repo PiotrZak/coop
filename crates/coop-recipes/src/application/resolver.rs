@@ -1,15 +1,16 @@
-//! Sequence resolution use case over any [`RecipeCatalog`].
+//! Sequence resolution over [`StaticCatalog`].
 
-use crate::domain::{ForeachSpec, RecipeCatalog, ResolvedSequence, SequenceHop, FOREACH_CAP};
+use crate::application::StaticCatalog;
+use crate::domain::{ForeachSpec, ResolvedSequence, SequenceHop, FOREACH_CAP};
 use anyhow::{bail, Result};
 use serde_json::Value;
 
-pub struct SequenceResolver<'a, C: RecipeCatalog + ?Sized> {
-    catalog: &'a C,
+pub struct SequenceResolver<'a> {
+    catalog: &'a StaticCatalog<'a>,
 }
 
-impl<'a, C: RecipeCatalog + ?Sized> SequenceResolver<'a, C> {
-    pub const fn new(catalog: &'a C) -> Self {
+impl<'a> SequenceResolver<'a> {
+    pub const fn new(catalog: &'a StaticCatalog<'a>) -> Self {
         Self { catalog }
     }
 

@@ -1,19 +1,13 @@
 //! Liveness (`/health`) and readiness (`/ready`) — Redis, Temporal, outside agents, BCs.
 
 use super::AppState;
-use crate::temporal_fleet::TemporalFleetState;
+use crate::temporal_fleet::TemporalConfig;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use serde_json::{json, Value};
 use std::time::Duration;
-
-#[derive(Clone)]
-pub struct ReadyState {
-    pub app: AppState,
-    pub temporal: TemporalFleetState,
-}
 
 /// Cheap process liveness — used by Docker / Cloud Run probes.
 pub async fn health() -> impl IntoResponse {
@@ -22,7 +16,7 @@ pub async fn health() -> impl IntoResponse {
 
 /// Deep readiness: Redis, Temporal, registered outside agents, and BC summary.
 /// Returns 503 when any required dependency is down.
-pub async fn ready(State(s): State<ReadyState>) -> impl IntoResponse {
+pub async fn ready(State(s): State<AppState>) -> impl IntoResponse {
     let report = build_ready_report(&s).await;
     let status = if report["ok"].as_bool() == Some(true) {
         StatusCode::OK
@@ -32,13 +26,13 @@ pub async fn ready(State(s): State<ReadyState>) -> impl IntoResponse {
     (status, Json(report))
 }
 
-async fn build_ready_report(s: &ReadyState) -> Value {
-    let redis = check_redis(&s.app).await;
+async fn build_ready_report(s: &AppState) -> Value {
+    let redis = check_redis(s).await;
     let temporal = check_temporal(&s.temporal).await;
-    let agents = check_agents(&s.app).await;
+    let agents = check_agents(s).await;
     let connectors = connectors_from_agents(&agents);
 
-    let fleets_n = s.app.fleets.read().map(|g| g.len()).unwrap_or(0);
+    let fleets_n = s.fleets.read().map(|g| g.len()).unwrap_or(0);
     let agents_n = agents["items"].as_array().map(|a| a.len()).unwrap_or(0);
     let connectors_n = connectors["connected"].as_u64().unwrap_or(0);
     let agents_ok = agents["ok"].as_bool() == Some(true);
@@ -54,21 +48,14 @@ async fn build_ready_report(s: &ReadyState) -> Value {
         "agents": agents_n,
         "connectors": connectors_n,
         "fleets": fleets_n,
-        "store": if s.app.store.is_some() { "redis" } else { "memory" },
+        "store": if s.store.is_some() { "redis" } else { "memory" },
     });
     let process = json!({
         "ok": temporal_ok,
         "temporal": &temporal,
     });
 
-    let ok = redis_ok
-        && temporal_ok
-        && agents_ok
-        && connectors_ok
-        && identity["ok"].as_bool() == Some(true)
-        && registry["ok"].as_bool() == Some(true)
-        && routing["ok"].as_bool() == Some(true)
-        && process["ok"].as_bool() == Some(true);
+    let ok = redis_ok && temporal_ok && agents_ok && connectors_ok;
 
     json!({
         "ok": ok,
@@ -111,7 +98,7 @@ async fn check_redis(app: &AppState) -> Value {
     }
 }
 
-async fn check_temporal(temporal: &TemporalFleetState) -> Value {
+async fn check_temporal(temporal: &TemporalConfig) -> Value {
     let address = temporal.temporal_address.clone();
     let namespace = temporal.temporal_namespace.clone();
     match tokio::time::timeout(Duration::from_secs(3), temporal.ping()).await {
@@ -185,19 +172,15 @@ async fn check_agents(app: &AppState) -> Value {
 
 /// MCP system connectors (Pipeworx / bridged procurement MCPs, etc.) — subset of agents.
 fn connectors_from_agents(agents: &Value) -> Value {
-    let Some(all) = agents["items"].as_array() else {
-        return json!({
-            "ok": true,
-            "connected": 0,
-            "items": [],
-            "detail": "no MCP connectors connected yet (POST /agents/connect kind=mcp)",
-        });
-    };
-    let items: Vec<Value> = all
-        .iter()
-        .filter(|item| item["kind"] == "mcp")
-        .cloned()
-        .collect();
+    let items: Vec<Value> = agents["items"]
+        .as_array()
+        .map(|all| {
+            all.iter()
+                .filter(|item| item["kind"] == "mcp")
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
     if items.is_empty() {
         return json!({
             "ok": true,
@@ -223,7 +206,7 @@ mod tests {
     use coop_identity::{ApiKeyDirectory, IdentityAuth, MtlsDirectory};
     use std::sync::{Arc, RwLock};
 
-    fn ready_state(temporal_address: &str) -> ReadyState {
+    fn ready_state(temporal_address: &str) -> AppState {
         let auth = Arc::new(IdentityAuth::new(
             ApiKeyDirectory::demo(),
             None,
@@ -231,20 +214,15 @@ mod tests {
         ));
         let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
         let hub = HubService::new(auth.clone(), AgentRegistry::default(), fleets.clone());
-        let app = AppState {
+        AppState {
             public_url: "http://127.0.0.1:7090".into(),
-            hub: hub.clone(),
-            auth: auth.clone(),
+            hub,
+            auth,
             fleets,
             mcp: Arc::new(RwLock::new(vec![])),
             store: None,
             connect_lock: Arc::new(tokio::sync::Mutex::new(())),
-        };
-        ReadyState {
-            app,
-            temporal: TemporalFleetState {
-                auth,
-                hub,
+            temporal: TemporalConfig {
                 temporal_address: temporal_address.into(),
                 temporal_namespace: "default".into(),
                 task_queue: "procurement".into(),
@@ -314,20 +292,15 @@ mod tests {
         cfg.auth_style = AuthStyle::Bearer;
         registry.upsert(Arc::new(McpClient::new(cfg)));
         let hub = HubService::new(auth.clone(), registry, fleets.clone());
-        let app = AppState {
+        let s = AppState {
             public_url: "http://127.0.0.1:7090".into(),
-            hub: hub.clone(),
-            auth: auth.clone(),
+            hub,
+            auth,
             fleets,
             mcp: Arc::new(RwLock::new(vec![])),
             store: None,
             connect_lock: Arc::new(tokio::sync::Mutex::new(())),
-        };
-        let s = ReadyState {
-            app,
-            temporal: TemporalFleetState {
-                auth,
-                hub,
+            temporal: TemporalConfig {
                 temporal_address: "127.0.0.1:1".into(),
                 temporal_namespace: "default".into(),
                 task_queue: "procurement".into(),
