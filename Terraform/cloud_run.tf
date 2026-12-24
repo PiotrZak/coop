@@ -163,8 +163,8 @@ resource "google_cloud_run_v2_service" "coop" {
 
       resources {
         limits = {
-          cpu    = "1"
-          memory = "512Mi"
+          cpu    = var.gateway_min_instances
+          memory = var.gateway_max_instances
         }
       }
     }
@@ -273,15 +273,14 @@ resource "google_cloud_run_v2_service" "temporal_worker" {
 
       resources {
         limits = {
-          cpu    = "1"
-          memory = "512Mi"
+          cpu    = var.service_cpu
+          memory = var.service_memory
         }
       }
-    }
 
     scaling {
-      min_instance_count = 1
-      max_instance_count = 3
+      min_instance_count = var.worker_min_instances
+      max_instance_count = var.worker_max_instances
     }
   }
 
