@@ -119,7 +119,7 @@ jobs:
           region: ${{ env.REGION }}
           image: ${{ env.WORKER_IMAGE }}
           revision_traffic: LATEST=100
-          flags: "--service-account=${{ env.RUN_SA }} --port=8080 --no-allow-unauthenticated --min-instances=1 --cpu=1 --memory=512Mi --timeout=300"
+          flags: "--service-account=${{ env.RUN_SA }} --port=8080 --no-allow-unauthenticated --cpu=1 --memory=512Mi --timeout=300"
           env_vars: |
             RUST_LOG=info
             TEMPORAL_ADDRESS=${{ vars.TEMPORAL_ADDRESS }}
