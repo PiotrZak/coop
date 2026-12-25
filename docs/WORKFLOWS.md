@@ -66,9 +66,9 @@ CLI: `coop-temporal-worker` · `coop-temporal-start --fleet-id … --company …
 
 ---
 
-## 3. LangGraph Boundary (planned, outside Coop)
+## 3. LangGraph Integration (planned, in Coop crates)
 
-Zero LangGraph dependencies in Coop crates. Graphs sit behind Lindle/MAS HTTP so skill names never change (see [LANGGRAPH.md](./LANGGRAPH.md) for the full implementation & `GateDecision` HITL spec):
+LangGraph runs inside the Coop crates behind existing skill routes (see [LANGGRAPH.md](./LANGGRAPH.md) for the full implementation & `GateDecision` HITL spec):
 
 - **G1 — Contract draft (Lindle):** behind `contract.draft` / `contract.dpa` — `ingest_data_package → resolve_volume_band → select_clause_templates → draft_sections → consistency_check → optional clause_interrupt`. DPA must load prior MSA to prevent volume/category drift.
 - **G2 — Negotiate brief (Lindle):** behind `lindle.negotiate`.

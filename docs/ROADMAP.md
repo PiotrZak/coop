@@ -28,15 +28,13 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [SECURITY_AND_DATA]
 - [ ] Implement `CapabilityJourney` as workflow #2
 - [ ] Prod worker cutover to Temporal Cloud (see §5 DevOps)
 
-## 3. LangGraph (*how*, Lindle/MAS only)
+## 3. LangGraph (*how*, Coop crates)
 
-**Zero LangGraph deps in Coop crates.**
-
-- [ ] L1: G1 behind Lindle `contract.draft`/`contract.dpa` (ingest → band → templates → draft → check)
+- [ ] L1: G1 in Coop crates behind `contract.draft`/`contract.dpa` (ingest → band → templates → draft → check)
 - [ ] L2: DPA state loads prior MSA; flag mismatches
 - [ ] L3: Optional clause interrupt (`needs_clause_review`) feeding Temporal phase gate
 - [ ] L4: G2 (`lindle.negotiate`) + G3 (MAS risk/compliance options)
-- [ ] L5: Confirm `coop-gateway` has zero LangGraph deps
+- [ ] L5: Confirm `coop-temporal` still owns durable waits, timers, and `GateDecision` phase gates
 
 ## 4. Procurement (pilot hops & flows)
 

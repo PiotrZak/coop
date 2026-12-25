@@ -1,6 +1,6 @@
 # LangGraph Implementation & HITL Integration
 
-> **Rule:** **Zero LangGraph dependencies in Coop Rust crates.** LangGraph runs inside **Lindle** and **MAS** behind existing HTTP skills. **Temporal** (`coop-temporal`) owns all durable waits, timers, and human `GateDecision` phase gates.
+> **Rule:** **LangGraph runs inside the Coop crates.** LangGraph graphs are hosted/orchestrated from Coop crates behind Coop skills, while **Temporal** (`coop-temporal`) owns all durable waits, timers, and human `GateDecision` phase gates.
 
 ---
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **Auth Hub & Routing** | `coop-gateway` (`coop-a2a`) | AuthN (mTLS / JWT / API key), RBAC (`Scope`), fleet membership, tenant alignment, secret injection, and Langfuse OTEL spans. |
 | **Durable Orchestration & HITL** | `coop-temporal` | Workflow state, retries, `GATE_TIMEOUT` timers, `wait_condition`, `GateDecision` / `AnswerBatch` signals, and child-workflow handoffs. |
-| **In-Hop Reasoning** | **LangGraph** (Lindle / MAS) | Multi-step LLM drafting, consistency checks, and negotiation reasoning behind HTTP skills. Never holds durable HITL waits. |
+| **In-Hop Reasoning** | **LangGraph** (Coop crates) | Multi-step LLM drafting, consistency checks, and negotiation reasoning behind Coop skills (calling Lindle/Neo4j or MAS as needed). Never holds durable HITL waits. |
 
 ---
 
@@ -117,4 +117,4 @@ curl -sS -X POST "$COOP_URL/fleets/procurement/runs/$WORKFLOW_ID/signal" \
 - [ ] **L2**: `contract.dpa` loads prior MSA and surfaces mismatches in output.
 - [ ] **L3**: `needs_clause_review` output hands off to `ContractPipeline` `human.review_drafts` gate; `GateDecision(changes)` re-runs G1 with `review_comment`.
 - [ ] **L4**: `lindle.negotiate` (G2) and MAS `negotiate.execute` / `vote` (G3) wired behind existing skills.
-- [ ] **L5**: `Cargo.toml` / `Cargo.lock` across all Coop crates remain free of LangGraph dependencies.
+- [ ] **L5**: LangGraph is integrated in the Coop crates while `coop-temporal` retains all durable waits, timers, and `GateDecision` phase gates.
