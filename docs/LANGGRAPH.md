@@ -1,6 +1,6 @@
 # LangGraph Implementation & HITL Integration
 
-> **Rule:** **LangGraph is integrated within the Rust Coop crates.** LangGraph execution lives inside Rust Coop (e.g. a `coop-langgraph` crate / `coop-a2a` integration calling Lindle/Neo4j and MAS backends), while **Temporal** (`coop-temporal`) owns all durable waits, timers, and human `GateDecision` phase gates.
+> **Rule:** **LangGraph is integrated within the Rust Coop crates.** LangGraph execution lives inside Rust Coop (calling Lindle/Neo4j and MAS as backends). **Human/agent HITL gates are always enforced by `coop-gateway` (`coop-a2a`)** — backed either by **`coop-store` (Redis)** directly or, optionally, by **`coop-temporal`** when multi-day durable timers/escalations are needed.
 
 ---
 
@@ -8,13 +8,23 @@
 
 | Layer | Owner | Responsibility |
 | --- | --- | --- |
-| **Auth Hub & Routing** | `coop-gateway` (`coop-a2a`) | AuthN (mTLS / JWT / API key), RBAC (`Scope`), fleet membership, tenant alignment, secret injection, and Langfuse OTEL spans. |
-| **Durable Orchestration & HITL** | `coop-temporal` | Workflow state, retries, `GATE_TIMEOUT` timers, `wait_condition`, `GateDecision` / `AnswerBatch` signals, and child-workflow handoffs. |
-| **In-Hop Reasoning** | **LangGraph** (Coop crates) | Multi-step LLM drafting, consistency checks, and negotiation reasoning behind Coop skills (calling Lindle/Neo4j or MAS as needed). Never holds durable HITL waits. |
+| **Auth Hub, Gate & Routing** | `coop-gateway` (`coop-a2a`) | AuthN (mTLS / OIDC JWT / API key), RBAC (`Scope::FleetRunSignal`), `AssuranceLevel::Medium+`, fleet membership, `bind_signal_actor`, tenant alignment, and audit logging. |
+| **Gate State (Option A: No Temporal)** | `coop-a2a` + `coop-store` | Persists `awaiting_gate` checkpoint/result state in Redis (`coop:result:*` / `coop:run:*`) and resumes the Rust Coop LangGraph run when signaled. |
+| **Gate State (Option B: Optional Temporal)** | `coop-temporal` | Owns multi-day durable waits, `GATE_TIMEOUT` reminders/escalations, `wait_condition`, `GateDecision` / `AnswerBatch` signals, and child-workflow handoffs. |
+| **In-Hop Reasoning** | **LangGraph** (Rust Coop crates) | Multi-step LLM drafting, consistency checks, and negotiation reasoning behind Coop skills (calling Lindle/Neo4j or MAS as needed). |
 
 ---
 
-## 2. How LangGraph Connects to `ContractPipeline` & `GateDecision`
+## 2. Where the Gate Lives (Temporal Optional)
+
+HITL gating is always **authenticated and authorized by `coop-a2a`**, with two state backends depending on whether Temporal is enabled:
+
+| Mode | Where the Gate Waits | Signal / Resume Entrypoint | Best For |
+| --- | --- | --- | --- |
+| **Coop-native (No Temporal)** | `coop-a2a` + `coop-store` (Redis `coop:result:*` / `coop:run:*` with `awaiting_gate`) | `coop-a2a` HTTP gate/resume endpoint (same `Scope::FleetRunSignal` + `bind_signal_actor` check) | Stateless/short-lived approvals, single-service deployments without Temporal |
+| **Temporal (Optional)** | `coop-temporal` workflow (`ctx.wait_condition`, `GATE_TIMEOUT` timers) | `POST /fleets/{id}/runs/{workflow_id}/signal` (`fleet_signal` in `crates/coop-a2a/src/temporal_fleet.rs`) | Multi-day waits (2d remind / 5d escalate / 14d timeout), child-workflow handoffs |
+
+## 3. How LangGraph Connects to `ContractPipeline` & `GateDecision`
 
 ```mermaid
 sequenceDiagram
@@ -86,13 +96,21 @@ sequenceDiagram
 
 ---
 
-## 5. Approver Identity & `GateDecision` Signal Contract (HTTP → Temporal)
+## 5. Approver Identity (Human vs. Agent) & `GateDecision` Contract
 
-**The person allowing/signaling a LangGraph HITL gate must have a verified Coop identity:**
-1. **Registered active `Principal`**: The approver authenticates via Coop AuthN (OIDC/OAuth2 JWT, mTLS, or API key) and resolves to an active `Principal` in `coop-store` / `coop-identity` (`PrincipalStatus::Active`).
-2. **Minimum assurance (`Medium`) & RBAC scope**: `POST /fleets/{id}/runs/{workflow_id}/signal` requires `Scope::FleetRunSignal` (`fleet:run.signal`) with `AssuranceLevel::Medium` ([trust.rs](file:///Users/piotr/Documents/GitHub/coop/crates/coop-domain/src/trust.rs)) — OIDC/OAuth2 JWT or mTLS in production (`SharedSecret` only passes locally with `COOP_DEV_ASSURANCE_RELAX=1`).
-3. **Fleet membership & actor binding (`bind_signal_actor`)**: The approver must be an active member of `{id}` (`hub.check_fleet_member`), have a canonical `mapped_agent_id()` (`identity_mapping_missing` if unbound), and `body.actor` must equal their verified `agent_id` (unless a scoped `Service`/`Admin` holds an explicit `fleet_ids` grant for `{id}`).
-4. **Audited decision**: Coop records `fleet.run.scope` and `fleet.run` audit events with `principal_id`, `agent_id`, `identity_revision`, and `fleet_revision`.
+**Every human or agent allowing/signaling a LangGraph HITL gate must have a verified Coop `Principal`** (`crates/coop-domain/src/rbac.rs`, `crates/coop-domain/src/trust.rs`, `crates/coop-store/src/auth.rs`):
+
+| Caller Type | `Role` | Required `IdentityProof` / `AssuranceLevel` | Fleet & Actor Binding |
+| --- | --- | --- | --- |
+| **Human Approver** | `Role::Operator` (has `ACT` scopes including `Scope::FleetRunSignal`) | **OIDC / OAuth2 JWT** (`Medium`) or **mTLS** (`High`). `SharedSecret` (`Low`) is **rejected** in prod (`Scope::FleetRunSignal.min_assurance() == Medium`; dev only with `COOP_DEV_ASSURANCE_RELAX=1`). | Must be an active `FleetAgent` member of `{fleet_id}` (`coop:fleet:{id}:member:{agent_id}`), have a canonical `mapped_agent_id()`, and `body.actor == principal.agent_id`. |
+| **Service / Automation Agent** | `Role::Service` (has `ACT` scopes including `Scope::FleetRunSignal`) | **mTLS** (`High`) or **OIDC/OAuth2** (`Medium`); `SharedSecret` only with `COOP_DEV_ASSURANCE_RELAX=1`. | Requires an explicit `fleet_ids` grant for `{fleet_id}` in `coop:auth:principal:{id}:fleet_grants` (`service_without_fleet_scope_denied` otherwise). May signal for a target `actor` in that fleet. |
+| **Disallowed Roles** | `Role::Reader`, `Role::Consultant`, `Role::Admin` (without `Operator`/`Service`) | — | Denied (`Admin ≠ Act`: `Role::Admin` cannot execute `FleetRunSignal`). |
+
+### Enforcement Checklist (`coop-a2a`)
+1. **Active `Principal`**: Resolved by `IdentityAuth` (`PrincipalStatus::Active`; disabled/revoked credentials fail closed).
+2. **Assurance & RBAC**: `Scope::FleetRunSignal` (`fleet:run.signal`) requires `AssuranceLevel::Medium` (`trust.rs`).
+3. **Fleet & Actor Binding**: `require_fleet_op` + `bind_signal_actor` (`crates/coop-a2a/src/temporal_fleet.rs`) enforce `ensure_workflow_in_fleet`, active fleet membership (or scoped `Service` grant), and non-empty `mapped_agent_id()`.
+4. **Audit**: Records `fleet.run.scope` and `fleet.run` events with `principal_id`, `agent_id`, `identity_revision`, and `fleet_revision`.
 
 ```bash
 curl -sS -X POST "$COOP_URL/fleets/procurement/runs/$WORKFLOW_ID/signal" \
