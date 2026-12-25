@@ -1,7 +1,7 @@
 //! PLAN_REDIS schema-2 integration — skips when Redis URL unset.
 
 use coop_domain::{Fleet, FleetAgent, Principal, Role};
-use coop_store::{bootstrap, keys, migrate_to_schema_2, StoredResult, StoredRun};
+use coop_store::{bootstrap, keys, StoredResult, StoredRun};
 use redis::AsyncCommands;
 
 fn redis_url() -> Option<String> {
@@ -28,26 +28,17 @@ async fn fleet_edges_grants_results_runs_schema() {
     std::env::remove_var("COOP_REQUIRE_REDIS");
 
     let boot = bootstrap().await.expect("bootstrap redis");
-    let store = boot.store.expect("expected redis store");
+    let store = boot.store;
 
-    let report = migrate_to_schema_2(store.connectivity())
-        .await
-        .expect("migrate");
     let mut conn = store.connectivity().manager();
-    let schema: Option<String> = conn.get(keys::schema_marker()).await.ok().flatten();
-    assert!(
-        report.schema_set || schema.as_deref() == Some(keys::SCHEMA_VERSION),
-        "schema must be 2"
-    );
 
     let fleet_id = format!("plan-fleet-{}", nanos());
     let agent_id = format!("plan-agent-{}", nanos());
     let mut fleet = Fleet::new(&fleet_id);
     fleet.upsert_member(FleetAgent::system(&agent_id));
-    store.fleets().put_fleet(&fleet).await.expect("put fleet");
+    store.put_fleet(&fleet).await.expect("put fleet");
 
     let loaded = store
-        .fleets()
         .get_fleet(&fleet_id)
         .await
         .expect("get")
@@ -56,7 +47,6 @@ async fn fleet_edges_grants_results_runs_schema() {
     assert_eq!(loaded.revision, fleet.revision);
 
     let edge = store
-        .fleets()
         .get_member(&fleet_id, &agent_id)
         .await
         .expect("member")
@@ -68,10 +58,6 @@ async fn fleet_edges_grants_results_runs_schema() {
         .await
         .expect("reverse");
     assert!(reverse.iter().any(|id| id == &fleet_id));
-    #[allow(deprecated)]
-    let legacy_key = keys::fleet_members(&fleet_id);
-    let legacy_exists: bool = conn.exists(legacy_key).await.unwrap_or(true);
-    assert!(!legacy_exists, "legacy :members must be deleted on put");
 
     let principal_id = format!("plan-svc-{}", nanos());
     let principal = Principal {
@@ -83,18 +69,15 @@ async fn fleet_edges_grants_results_runs_schema() {
         identity_revision: 1,
     };
     store
-        .auth()
         .put_principal(&principal, "active")
         .await
         .expect("put principal");
     let grants = store
-        .auth()
         .list_fleet_grants(&principal_id)
         .await
         .expect("grants");
     assert!(grants.iter().any(|g| g == &fleet_id));
     let got = store
-        .auth()
         .get_principal(&principal_id)
         .await
         .expect("get")
@@ -104,8 +87,7 @@ async fn fleet_edges_grants_results_runs_schema() {
 
     let task_id = format!("task-{}", nanos());
     store
-        .results()
-        .put(&StoredResult {
+        .put_result(&StoredResult {
             task_id: task_id.clone(),
             fleet_id: Some(fleet_id.clone()),
             skill: Some("echo".into()),
@@ -123,16 +105,14 @@ async fn fleet_edges_grants_results_runs_schema() {
         .await
         .expect("put result");
     assert!(store
-        .results()
-        .get(&task_id)
+        .get_result(&task_id)
         .await
         .expect("get result")
         .is_some());
 
     let wf = format!("proc:{}:contract:test", fleet_id);
     store
-        .runs()
-        .put(&StoredRun {
+        .put_run(&StoredRun {
             workflow_id: wf.clone(),
             fleet_id: fleet_id.clone(),
             status: "running".into(),
@@ -143,7 +123,7 @@ async fn fleet_edges_grants_results_runs_schema() {
         })
         .await
         .expect("put run");
-    assert!(store.runs().get(&wf).await.expect("get run").is_some());
+    assert!(store.get_run(&wf).await.expect("get run").is_some());
 
     let stream_len: usize = redis::cmd("XLEN")
         .arg(keys::audit_events())

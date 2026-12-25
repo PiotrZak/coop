@@ -146,7 +146,7 @@ pub async fn create_principal(
         identity_revision: 0,
     };
     let status = status_str(body.status.as_deref(), PrincipalStatus::Active);
-    match store.auth().create_principal(&principal, status).await {
+    match store.create_principal(&principal, status).await {
         Ok(p) => {
             tracing::info!(
                 event = "identity.principal.create",
@@ -180,10 +180,10 @@ pub async fn get_principal(
         Ok(st) => st,
         Err((status, msg)) => return json_error(status, msg),
     };
-    match store.auth().get_principal(&id).await {
+    match store.get_principal(&id).await {
         Ok(Some(p)) => {
             let mut body = principal_json(&p);
-            if let Ok(refs) = store.auth().list_credential_refs(&id).await {
+            if let Ok(refs) = store.list_credential_refs(&id).await {
                 body["credential_refs"] = serde_json::json!(refs);
             }
             Json(body).into_response()
@@ -206,7 +206,7 @@ pub async fn patch_principal(
         Ok(st) => st,
         Err((status, msg)) => return json_error(status, msg),
     };
-    let existing = match store.auth().get_principal(&id).await {
+    let existing = match store.get_principal(&id).await {
         Ok(Some(p)) => p,
         Ok(None) => return json_error(StatusCode::NOT_FOUND, "principal_not_found"),
         Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -224,7 +224,7 @@ pub async fn patch_principal(
         },
         identity_revision: existing.identity_revision,
     };
-    match store.auth().update_principal(&principal, status).await {
+    match store.update_principal(&principal, status).await {
         Ok(p) => {
             tracing::info!(
                 event = "identity.principal.patch",
@@ -257,7 +257,7 @@ pub async fn mint_api_credential(
             return (status, Json(serde_json::json!({ "error": msg }))).into_response();
         }
     };
-    match store.auth().mint_api_credential(&id, &body.label).await {
+    match store.mint_api_credential(&id, &body.label).await {
         Ok(minted) => {
             tracing::info!(
                 event = "identity.credential.mint",
@@ -305,7 +305,7 @@ pub async fn revoke_api_credential(
             return (status, Json(serde_json::json!({ "error": msg }))).into_response();
         }
     };
-    match store.auth().revoke_api_credential(&hash).await {
+    match store.revoke_api_credential(&hash).await {
         Ok(agent_id) => {
             tracing::info!(
                 event = "identity.credential.revoke",

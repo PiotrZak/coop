@@ -126,7 +126,7 @@ impl HubService {
     /// Refresh in-memory fleets from Registry when a store is configured.
     pub async fn sync_fleets(&self) -> Result<(), HubError> {
         match &self.store {
-            Some(store) => match store.fleets().list_fleets().await {
+            Some(store) => match store.list_fleets().await {
                 Ok(fleets) => {
                     *self.fleets.write().expect("fleets") = fleets;
                     Ok(())
@@ -324,7 +324,7 @@ impl HubService {
         };
         let store = store.clone();
         tokio::spawn(async move {
-            if let Err(e) = store.results().put(&stored).await {
+            if let Err(e) = store.put_result(&stored).await {
                 if require_redis() {
                     tracing::error!(error = %e, "result persist failed (redis required)");
                 } else {
