@@ -1,6 +1,6 @@
 # LangGraph Implementation & HITL Integration
 
-> **Rule:** **LangGraph runs inside the Coop crates.** LangGraph graphs are hosted/orchestrated from Coop crates behind Coop skills, while **Temporal** (`coop-temporal`) owns all durable waits, timers, and human `GateDecision` phase gates.
+> **Rule:** **LangGraph is integrated within the Rust Coop crates.** LangGraph execution lives inside Rust Coop (e.g. a `coop-langgraph` crate / `coop-a2a` integration calling Lindle/Neo4j and MAS backends), while **Temporal** (`coop-temporal`) owns all durable waits, timers, and human `GateDecision` phase gates.
 
 ---
 
@@ -20,21 +20,21 @@
 sequenceDiagram
     participant Caller as Caller / UI
     participant Coop as coop-gateway
+    participant Graph as Rust Coop LangGraph (G1)
     participant Temp as Temporal (ContractPipeline)
-    participant Lindle as Lindle (LangGraph G1)
 
     Caller->>Coop: POST /fleets/{id}/runs (ContractPipeline)
     Coop->>Temp: start_workflow(ContractPipeline)
     Temp->>Coop: POST /a2a (contract.draft)
-    Coop->>Lindle: HTTP skill contract.draft (X-Tenant-ID)
-    Note over Lindle: ingest -> band -> templates -> draft -> check
-    Lindle-->>Temp: draft + optional status=needs_clause_review
+    Coop->>Graph: Run LangGraph G1 (X-Tenant-ID)
+    Note over Graph: ingest -> band -> templates -> draft -> check
+    Graph-->>Temp: draft + optional status=needs_clause_review
     Note over Temp: Suspends at human.review_drafts (GATE_TIMEOUT)
     Caller->>Coop: POST /fleets/{id}/runs/{wf}/signal (GateDecision)
     Coop->>Temp: signal GateDecision(approve | reject | changes)
     alt decision == changes (1 redo allowed)
         Temp->>Coop: POST /a2a (contract.draft + review_comment)
-        Coop->>Lindle: Re-run G1 with review_comment
+        Coop->>Graph: Re-run G1 with review_comment
         Temp-->>Temp: Return to human.review_drafts gate
     else decision == approve / reject
         Temp-->>Caller: Complete or Reject
@@ -42,7 +42,7 @@ sequenceDiagram
 ```
 
 ### Why LangGraph Interrupts Feed Temporal Gates
-1. **No long-lived Python state**: If G1 triggers an optional `clause_interrupt`, Lindle returns `status: "needs_clause_review"` with the drafted clauses and flagged mismatches in the HTTP response.
+1. **Stateless in-hop execution in Rust Coop**: If G1 triggers an optional `clause_interrupt`, the Rust Coop LangGraph runner returns `status: "needs_clause_review"` with the drafted clauses and flagged mismatches.
 2. **Temporal owns the wait**: `ContractPipeline` (`crates/coop-temporal/src/workflows.rs`) suspends durably at `pending_gate = "human.review_drafts"` via `ctx.wait_condition(|s| s.gate.is_some())` with `GATE_TIMEOUT`.
 3. **Coop gates the human signal**: `POST /fleets/{id}/runs/{workflow_id}/signal` (`fleet_signal` in `crates/coop-a2a/src/temporal_fleet.rs`) enforces `Scope::FleetRunSignal`, fleet membership, and `bind_signal_actor` (`actor == caller` unless scoped Service/Admin).
 4. **One redo on `changes`**: `GateDecisionKind::strategy()` (`crates/coop-temporal/src/domain.rs`) maps:
@@ -54,9 +54,9 @@ sequenceDiagram
 
 ## 3. Graph Specifications (L1–L4)
 
-### G1 — Contract & DPA Drafting (`Lindle`: `contract.draft` / `contract.dpa`)
+### G1 — Contract & DPA Drafting (Rust Coop: `contract.draft` / `contract.dpa`)
 - **Nodes**: `ingest_data_package` → `resolve_volume_band` → `select_clause_templates` → `draft_sections` → `consistency_check` → optional `clause_interrupt`.
-- **DPA requirement (L2)**: When `skill == "contract.dpa"`, `ingest_data_package` must load the prior MSA from Lindle/Neo4j and flag volume, tier, or category mismatches.
+- **DPA requirement (L2)**: When `skill == "contract.dpa"`, `ingest_data_package` loads the prior MSA from Lindle/Neo4j and flags volume, tier, or category mismatches.
 - **Interrupt contract (L3)**: When `consistency_check` or policy rules require human review, return:
   ```json
   {
@@ -68,11 +68,11 @@ sequenceDiagram
   ```
 - **Fallback**: Deterministic clause templates remain the fallback when LangGraph is disabled or dry-run.
 
-### G2 — Negotiate Brief (`Lindle`: `lindle.negotiate`)
-- Reads contract draft, counterparty history, and prior `review_comment` to produce negotiation term packs for `contract.pipeline.negotiate`.
+### G2 — Negotiate Brief (Rust Coop: `lindle.negotiate`)
+- Reads contract draft, counterparty history (from Lindle/Neo4j), and prior `review_comment` to produce negotiation term packs for `contract.pipeline.negotiate`.
 
-### G3 — Risk & Compliance Options (`MAS`: `negotiate.execute` / `vote`)
-- Evaluates risk/compliance options and candidate counter-proposals behind existing MAS HTTP routes (`crates/coop-registry/src/backends/mas.rs`).
+### G3 — Risk & Compliance Options (Rust Coop: `negotiate.execute` / `vote`)
+- Evaluates risk/compliance options and candidate counter-proposals, calling MAS HTTP routes (`crates/coop-registry/src/backends/mas.rs`) where needed.
 
 ---
 
@@ -82,7 +82,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `PrePilotAnalysis` | `prepilot.synthesize` (Lindle/MAS) | `prepilot.review` | `AnswerBatch`, `GateDecision` |
 | `TenantOnboarding` | `onboarding.provision` (Lindle) | `onboard.review_tenant` | `GateDecision` |
-| `ContractPipeline` | `contract.draft` (Lindle G1) | `human.review_drafts` | `GateDecision` |
+| `ContractPipeline` | `contract.draft` (Rust Coop G1) | `human.review_drafts` | `GateDecision` |
 
 ---
 
