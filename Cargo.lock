@@ -463,8 +463,6 @@ dependencies = [
  "anyhow",
  "coop-domain",
  "serde",
- "serde_json",
- "tracing",
 ]
 
 [[package]]

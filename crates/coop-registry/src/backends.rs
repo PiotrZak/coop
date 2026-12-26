@@ -1,7 +1,26 @@
-//! Lindle AgentsHttp + MCP factories.
+//! Backend factories for `POST /agents/connect` (Lindle AgentsHttp, MCP, MAS, A2A peers).
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
-use crate::backends::routes::{get, post};
+
+fn map_routes(method: &str, path: &str, query_only: bool, skills: &[&str]) -> Vec<SkillRoute> {
+    skills
+        .iter()
+        .map(|skill| SkillRoute::new(*skill, method, path, query_only))
+        .collect()
+}
+
+fn get(path: &str, skills: &[&str]) -> Vec<SkillRoute> {
+    map_routes("GET", path, false, skills)
+}
+
+fn post(path: &str, skills: &[&str]) -> Vec<SkillRoute> {
+    map_routes("POST", path, false, skills)
+}
+
+/// MAS FastAPI: POST with Query params and empty body.
+fn post_query(path: &str, skills: &[&str]) -> Vec<SkillRoute> {
+    map_routes("POST", path, true, skills)
+}
 
 /// Live Lindle Agents surface → Coop skills.
 /// Path `{params}` filled from message data (`tenantId` falls back to `default_tenant_id`).
@@ -49,7 +68,7 @@ pub fn agents_http_config(
     auth_secret: impl Into<String>,
 ) -> AgentBackendConfig {
     let routes = default_agent_routes();
-    let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
+    let skills = routes.iter().map(|r| r.skill.clone()).collect();
     AgentBackendConfig {
         id: id.into(),
         kind: AgentBackendKind::AgentsHttp,
@@ -60,15 +79,11 @@ pub fn agents_http_config(
         default_tenant_id: "demo-tenant".into(),
         skills,
         priority: 10,
-        required: false,
         routes,
     }
 }
 
 /// Build an MCP adapter config for `POST /agents/connect`.
-///
-/// Use [`AuthStyle::Bearer`] for hosted gateways (e.g. Pipeworx); [`AuthStyle::McpSecret`]
-/// when the upstream also expects `X-MCP-Secret` (Lindle-style).
 pub fn mcp_config(
     id: impl Into<String>,
     base_url: impl Into<String>,
@@ -86,18 +101,75 @@ pub fn mcp_config_with_auth(
     skills: Vec<String>,
     auth_style: AuthStyle,
 ) -> AgentBackendConfig {
-    let base_url = base_url.into().trim_end_matches('/').to_string();
     AgentBackendConfig {
         id: id.into(),
         kind: AgentBackendKind::Mcp,
-        base_url,
+        base_url: base_url.into().trim_end_matches('/').into(),
         auth_secret: auth_secret.into(),
         auth_style,
         health_path: "/mcp/".into(),
         default_tenant_id: "demo-tenant".into(),
         skills,
         priority: 0,
-        required: false,
+        routes: vec![],
+    }
+}
+
+fn mas_routes() -> Vec<SkillRoute> {
+    let mut r = Vec::new();
+    r.extend(get("/analysis/getAgents", &["agents.read"]));
+    r.extend(get("/analysis/financeAgent", &["finance.read"]));
+    r.extend(get("/analysis/dataScientistAgent", &["data.read"]));
+    r.extend(post("/decision/negotiate-agent/", &["negotiate.execute"]));
+    r.extend(get("/decision/negotiateAgent", &["negotiate.read"]));
+    r.extend(post_query("/decision/groupChat", &["group_chat.execute"]));
+    r.extend(post_query("/decision/vote", &["vote", "vote.execute"]));
+    r
+}
+
+/// Build a `mas` adapter config for `POST /agents/connect`.
+pub fn mas_config(
+    id: impl Into<String>,
+    base_url: impl Into<String>,
+    auth_secret: impl Into<String>,
+) -> AgentBackendConfig {
+    let routes = mas_routes();
+    let skills = routes.iter().map(|r| r.skill.clone()).collect();
+    AgentBackendConfig {
+        id: id.into(),
+        kind: AgentBackendKind::MasHttp,
+        base_url: base_url.into().trim_end_matches('/').into(),
+        auth_secret: auth_secret.into(),
+        auth_style: AuthStyle::Bearer,
+        health_path: "/docs".into(),
+        default_tenant_id: "demo-tenant".into(),
+        skills,
+        priority: 20,
+        routes,
+    }
+}
+
+/// Build an A2A peer adapter config for `POST /agents/connect`.
+pub fn peer_config(
+    id: impl Into<String>,
+    base_url: impl Into<String>,
+    auth_secret: impl Into<String>,
+    skills: Vec<String>,
+) -> AgentBackendConfig {
+    AgentBackendConfig {
+        id: id.into(),
+        kind: AgentBackendKind::A2aPeer,
+        base_url: base_url.into().trim_end_matches('/').into(),
+        auth_secret: auth_secret.into(),
+        auth_style: AuthStyle::Bearer,
+        health_path: "/.well-known/agent.json".into(),
+        default_tenant_id: "shared".into(),
+        skills: if skills.is_empty() {
+            vec!["peer.message".into()]
+        } else {
+            skills
+        },
+        priority: 50,
         routes: vec![],
     }
 }
@@ -129,5 +201,12 @@ mod tests {
         ] {
             assert!(r.iter().any(|x| x.skill == skill), "missing skill {skill}");
         }
+    }
+
+    #[test]
+    fn mas_default_has_vote_and_finance() {
+        let r = mas_routes();
+        assert!(r.iter().any(|x| x.skill == "vote" && x.query_only));
+        assert!(r.iter().any(|x| x.skill == "finance.read"));
     }
 }

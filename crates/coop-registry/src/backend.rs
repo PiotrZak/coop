@@ -1,5 +1,7 @@
-//! Shared config for one registered agent adapter.
+//! Shared backend config and runtime registry state.
 
+use anyhow::Result;
+use coop_domain::Fleet;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -20,7 +22,7 @@ pub enum AuthStyle {
     McpSecret,
 }
 
-/// Generic skill → upstream HTTP mapping (MasHttp + AgentsHttp).
+/// Generic skill → upstream HTTP mapping (`MasHttp` + `AgentsHttp`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillRoute {
     pub skill: String,
@@ -46,7 +48,7 @@ impl SkillRoute {
     }
 }
 
-/// `id` is the hub `target_agent`.
+/// Registered agent adapter (`id` is the hub `target_agent`).
 #[derive(Clone)]
 pub struct AgentBackendConfig {
     pub id: String,
@@ -58,8 +60,7 @@ pub struct AgentBackendConfig {
     pub default_tenant_id: String,
     pub skills: Vec<String>,
     pub priority: u32,
-    pub required: bool,
-    /// Skill→HTTP routes (MasHttp / AgentsHttp). Empty for MCP / peers.
+    /// Skill→HTTP routes (`MasHttp` / `AgentsHttp`). Empty for MCP / peers.
     pub routes: Vec<SkillRoute>,
 }
 
@@ -85,5 +86,35 @@ impl AgentBackendConfig {
 
     pub fn route_for(&self, skill: &str) -> Option<&SkillRoute> {
         self.routes.iter().find(|r| r.skill == skill)
+    }
+}
+
+/// Runtime registry: backends + fleets loaded from Redis or `POST /agents/connect`.
+#[derive(Debug, Clone, Default)]
+pub struct RegistryConfig {
+    pub backends: Vec<AgentBackendConfig>,
+    pub fleets: Vec<Fleet>,
+}
+
+impl RegistryConfig {
+    /// Empty boot seed; backends and fleets come from Redis or `POST /agents/connect`.
+    pub fn from_env() -> Result<Self> {
+        Ok(Self::default())
+    }
+
+    pub fn push(&mut self, backend: AgentBackendConfig) {
+        self.backends.push(backend);
+        self.backends.sort_by_key(|b| b.priority);
+    }
+
+    pub fn by_id(&self, agent_id: &str) -> Option<&AgentBackendConfig> {
+        self.backends.iter().find(|b| b.id == agent_id)
+    }
+
+    pub fn backend_for_skill(&self, skill: &str) -> Option<&AgentBackendConfig> {
+        self.backends
+            .iter()
+            .filter(|b| b.supports(skill))
+            .min_by_key(|b| b.priority)
     }
 }
