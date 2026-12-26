@@ -11,7 +11,7 @@ Registry bounded context for Coop: backend adapter configurations, skill→HTTP 
 flowchart LR
     Callers["coop-a2a / coop-store"] -->|"AgentBackendConfig, RegistryConfig,\nfor_skill, reconcile_backends"| Lib["lib.rs\nExports + for_skill()"]
     Lib --> Backend["backend.rs\nAgentBackendConfig, SkillRoute,\nAgentBackendKind, AuthStyle, RegistryConfig"]
-    Lib --> Backends["backends/\nmod.rs · domain.rs · mcp.rs"]
+    Lib --> Backends["backends/\nlindle.rs · mas.rs · mcp.rs · peers.rs"]
     Lib --> Catalog["agent_catalog.rs\nreconcile_agent_routes / reconcile_backends"]
     Backend & Lib --> Domain["coop-domain\nScope, Fleet"]
 ```
@@ -22,8 +22,10 @@ flowchart LR
 |---|---|
 | `lib.rs` | Public re-exports and `for_skill()` AuthZ scope mapping |
 | `backend.rs` | `AgentBackendKind`, `AuthStyle`, `SkillRoute`, `AgentBackendConfig`, and `RegistryConfig` |
-| `backends/domain.rs` | HTTP / domain route-based factories (`agents_http_config`, `default_agent_routes`, `mas_config`, `peer_config`) |
+| `backends/lindle.rs` | Lindle `AgentsHttp` route catalog & `agents_http_config` |
+| `backends/mas.rs` | MAS FastAPI `MasHttp` routes & `mas_config` |
 | `backends/mcp.rs` | MCP server factories (`mcp_config`, `mcp_config_with_auth`) |
+| `backends/peers.rs` | A2A peer factory (`peer_config`) |
 | `agent_catalog.rs` | Additive reconciliation of persisted `AgentsHttp` / `MasHttp` routes against code catalogs |
 
 ## Backend Kinds & Defaults
