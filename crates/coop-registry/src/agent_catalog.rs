@@ -12,7 +12,7 @@ use crate::backend::{AgentBackendConfig, AgentBackendKind, SkillRoute};
 pub fn reconcile_agent_routes(cfg: &mut AgentBackendConfig, catalog: &[SkillRoute]) -> bool {
     if !matches!(
         cfg.kind,
-        AgentBackendKind::AgentsHttp | AgentBackendKind::MasHttp
+        AgentBackendKind::Lindle | AgentBackendKind::MasHttp
     ) || catalog.is_empty()
     {
         return false;
@@ -32,7 +32,7 @@ pub fn reconcile_agent_routes(cfg: &mut AgentBackendConfig, catalog: &[SkillRout
     changed
 }
 
-/// Reconcile every AgentsHttp/MasHttp backend against `catalog`; return ids that changed.
+/// Reconcile every Lindle/MasHttp backend against `catalog`; return ids that changed.
 pub fn reconcile_backends(
     backends: &mut [AgentBackendConfig],
     catalog: &[SkillRoute],
@@ -55,7 +55,7 @@ mod tests {
     fn agents_http_stub(skills: Vec<&str>, routes: Vec<SkillRoute>) -> AgentBackendConfig {
         AgentBackendConfig {
             id: "agents-http".into(),
-            kind: AgentBackendKind::AgentsHttp,
+            kind: AgentBackendKind::Lindle,
             base_url: "http://localhost:5002".into(),
             auth_secret: String::new(),
             auth_style: AuthStyle::BearerAndLindleHeader,

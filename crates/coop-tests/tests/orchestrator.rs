@@ -5,7 +5,7 @@ use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle, RegistryCon
 fn agents_http() -> AgentBackendConfig {
     AgentBackendConfig {
         id: "agents-http".into(),
-        kind: AgentBackendKind::AgentsHttp,
+        kind: AgentBackendKind::Lindle,
         base_url: "http://127.0.0.1:8080".into(),
         auth_secret: "hunter2-do-not-leak".into(),
         auth_style: AuthStyle::BearerAndLindleHeader,
@@ -85,7 +85,7 @@ fn task_execute_uses_agents_http() {
     orch.push(mcp());
     assert_eq!(
         orch.backend_for_skill("task.execute").unwrap().kind,
-        AgentBackendKind::AgentsHttp
+        AgentBackendKind::Lindle
     );
 }
 

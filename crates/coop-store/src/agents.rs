@@ -284,7 +284,7 @@ fn agent_from_hash(
 
 fn kind_str(k: AgentBackendKind) -> &'static str {
     match k {
-        AgentBackendKind::AgentsHttp => "agents_http",
+        AgentBackendKind::Lindle => "lindle",
         AgentBackendKind::Mcp => "mcp",
         AgentBackendKind::A2aPeer => "a2a_peer",
         AgentBackendKind::MasHttp => "mas_http",
@@ -293,7 +293,7 @@ fn kind_str(k: AgentBackendKind) -> &'static str {
 
 fn parse_kind(s: &str) -> Result<AgentBackendKind> {
     Ok(match s {
-        "agents_http" => AgentBackendKind::AgentsHttp,
+        "lindle" | "agents_http" => AgentBackendKind::Lindle,
         "mcp" => AgentBackendKind::Mcp,
         "a2a_peer" => AgentBackendKind::A2aPeer,
         "mas_http" => AgentBackendKind::MasHttp,

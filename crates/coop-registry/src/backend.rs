@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentBackendKind {
-    AgentsHttp,
+    #[serde(alias = "agents_http")]
+    Lindle,
     Mcp,
     A2aPeer,
     /// Opaque HTTP skill→route map (`MAS_BASE_URL`, etc.).
@@ -18,19 +19,19 @@ pub enum AgentBackendKind {
 impl AgentBackendKind {
     pub fn parse(raw: &str) -> std::result::Result<Self, String> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "agents_http" | "agents-http" => Ok(Self::AgentsHttp),
+            "lindle" | "agents_http" | "agents-http" => Ok(Self::Lindle),
             "mas" | "mas_http" | "mas-http" => Ok(Self::MasHttp),
             "a2a_peer" | "peer" => Ok(Self::A2aPeer),
             "mcp" => Ok(Self::Mcp),
             other => Err(format!(
-                "unsupported kind `{other}` (use agents_http, mas, a2a_peer, or mcp)"
+                "unsupported kind `{other}` (use lindle, agents_http, mas, a2a_peer, or mcp)"
             )),
         }
     }
 
     pub fn default_id(self) -> &'static str {
         match self {
-            Self::AgentsHttp => "agents-http",
+            Self::Lindle => "agents-http",
             Self::MasHttp => "mas",
             Self::A2aPeer => "peer",
             Self::Mcp => "mcp",
@@ -39,7 +40,7 @@ impl AgentBackendKind {
 
     pub fn default_auth_style(self) -> AuthStyle {
         match self {
-            Self::AgentsHttp => AuthStyle::BearerAndLindleHeader,
+            Self::Lindle => AuthStyle::BearerAndLindleHeader,
             Self::Mcp => AuthStyle::McpSecret,
             Self::MasHttp | Self::A2aPeer => AuthStyle::Bearer,
         }
@@ -47,7 +48,7 @@ impl AgentBackendKind {
 
     pub fn default_health_path(self) -> &'static str {
         match self {
-            Self::AgentsHttp => "/health",
+            Self::Lindle => "/health",
             Self::MasHttp => "/docs",
             Self::Mcp => "/mcp/",
             Self::A2aPeer => "/.well-known/agent.json",
@@ -64,7 +65,7 @@ impl AgentBackendKind {
     pub fn default_priority(self) -> u32 {
         match self {
             Self::Mcp => 0,
-            Self::AgentsHttp => 10,
+            Self::Lindle => 10,
             Self::MasHttp => 20,
             Self::A2aPeer => 50,
         }
@@ -72,7 +73,7 @@ impl AgentBackendKind {
 
     pub fn default_routes(self) -> Vec<SkillRoute> {
         match self {
-            Self::AgentsHttp => backends::default_agent_routes(),
+            Self::Lindle => backends::default_agent_routes(),
             Self::MasHttp => backends::mas_routes(),
             Self::Mcp | Self::A2aPeer => Vec::new(),
         }

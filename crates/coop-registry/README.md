@@ -22,16 +22,16 @@ flowchart LR
 |---|---|
 | `lib.rs` | Public re-exports and `for_skill()` AuthZ scope mapping |
 | `backend.rs` | `AgentBackendKind` (parsing + defaults), `AgentBackendConfig` builder, `AuthStyle`, `SkillRoute`, `RegistryConfig` |
-| `backends/lindle.rs` | Lindle `AgentsHttp` default route catalog (`default_agent_routes`) |
+| `backends/lindle.rs` | Lindle default route catalog (`default_agent_routes`) |
 | `backends/mas.rs` | MAS FastAPI `MasHttp` default route catalog (`mas_routes`) |
-| `agent_catalog.rs` | Additive reconciliation of persisted `AgentsHttp` / `MasHttp` routes against code catalogs |
+| `agent_catalog.rs` | Additive reconciliation of persisted `Lindle` / `MasHttp` routes against code catalogs |
 
 ## Backend Kinds & Defaults
 
 | `AgentBackendKind` | Default `AuthStyle` | Default Health Path | Priority | Default Routes |
 |---|---|---|---|---|
 | `Mcp` | `McpSecret` | `/mcp/` | `0` | Discovered via `tools/list` |
-| `AgentsHttp` | `BearerAndLindleHeader` | `/health` | `10` | `backends/lindle.rs` (overridable on connect) |
+| `Lindle` | `BearerAndLindleHeader` | `/health` | `10` | `backends/lindle.rs` (overridable on connect) |
 | `MasHttp` | `Bearer` | `/docs` | `20` | `backends/mas.rs` (overridable on connect) |
 | `A2aPeer` | `Bearer` | `/.well-known/agent.json` | `50` | `peer.message` |
 

@@ -1,4 +1,4 @@
-//! Lindle `AgentsHttp` route catalog (`kind = agents_http`).
+//! Lindle route catalog (`kind = lindle` / `agents_http`).
 
 use super::{get, post};
 use crate::backend::SkillRoute;
