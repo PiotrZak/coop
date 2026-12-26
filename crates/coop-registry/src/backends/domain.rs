@@ -1,4 +1,4 @@
-//! Backend factories for `POST /agents/connect` (Lindle AgentsHttp, MCP, MAS, A2A peers).
+//! HTTP / domain route-based backend factories (`AgentsHttp`, `MasHttp`, `A2aPeer`).
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
 
@@ -59,6 +59,19 @@ pub fn default_agent_routes() -> Vec<SkillRoute> {
     .concat()
 }
 
+fn mas_routes() -> Vec<SkillRoute> {
+    [
+        get("/analysis/getAgents", &["agents.read"]),
+        get("/analysis/financeAgent", &["finance.read"]),
+        get("/analysis/dataScientistAgent", &["data.read"]),
+        post("/decision/negotiate-agent/", &["negotiate.execute"]),
+        get("/decision/negotiateAgent", &["negotiate.read"]),
+        post_query("/decision/groupChat", &["group_chat.execute"]),
+        post_query("/decision/vote", &["vote", "vote.execute"]),
+    ]
+    .concat()
+}
+
 fn http_backend_config(
     id: impl Into<String>,
     kind: AgentBackendKind,
@@ -99,51 +112,6 @@ pub fn agents_http_config(
         auth_secret,
         default_agent_routes(),
     )
-}
-
-/// Build an MCP adapter config for `POST /agents/connect`.
-pub fn mcp_config(
-    id: impl Into<String>,
-    base_url: impl Into<String>,
-    auth_secret: impl Into<String>,
-    skills: Vec<String>,
-) -> AgentBackendConfig {
-    mcp_config_with_auth(id, base_url, auth_secret, skills, AuthStyle::McpSecret)
-}
-
-/// MCP config with explicit upstream auth style.
-pub fn mcp_config_with_auth(
-    id: impl Into<String>,
-    base_url: impl Into<String>,
-    auth_secret: impl Into<String>,
-    skills: Vec<String>,
-    auth_style: AuthStyle,
-) -> AgentBackendConfig {
-    AgentBackendConfig {
-        id: id.into(),
-        kind: AgentBackendKind::Mcp,
-        base_url: base_url.into().trim_end_matches('/').into(),
-        auth_secret: auth_secret.into(),
-        auth_style,
-        health_path: "/mcp/".into(),
-        default_tenant_id: "demo-tenant".into(),
-        skills,
-        priority: 0,
-        routes: vec![],
-    }
-}
-
-fn mas_routes() -> Vec<SkillRoute> {
-    [
-        get("/analysis/getAgents", &["agents.read"]),
-        get("/analysis/financeAgent", &["finance.read"]),
-        get("/analysis/dataScientistAgent", &["data.read"]),
-        post("/decision/negotiate-agent/", &["negotiate.execute"]),
-        get("/decision/negotiateAgent", &["negotiate.read"]),
-        post_query("/decision/groupChat", &["group_chat.execute"]),
-        post_query("/decision/vote", &["vote", "vote.execute"]),
-    ]
-    .concat()
 }
 
 /// Build a `mas` adapter config for `POST /agents/connect`.
