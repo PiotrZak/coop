@@ -28,7 +28,6 @@ env:
   REGION: ${{ vars.GCP_REGION || 'europe-central2' }}
   ENVIRONMENT: prod
   # Secret Manager ids (must match Terraform defaults / tfvars)
-  SM_AGENTS: agents-internal-secret
   SM_REDIS: coop-redis-url
   SM_KEK: coop-secrets-kek
   SM_COOP_API: coop-api-key
@@ -102,7 +101,6 @@ jobs:
           secrets: |
             COOP_REDIS_URL=${{ env.SM_REDIS }}:latest
             COOP_SECRETS_KEK=${{ env.SM_KEK }}:latest
-            AGENTS_INTERNAL_SECRET=${{ env.SM_AGENTS }}:latest
             TEMPORAL_API_KEY=${{ env.SM_TEMPORAL }}:latest
 
       - name: Resolve Coop URL for worker
