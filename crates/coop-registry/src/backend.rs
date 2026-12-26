@@ -12,7 +12,7 @@ pub enum AgentBackendKind {
     Lindle,
     Mcp,
     A2aPeer,
-    /// Opaque HTTP skill→route map (`MAS_BASE_URL`, etc.).
+    /// MAS FastAPI HTTP skill→route adapter (registered via `POST /agents/connect`).
     MasHttp,
 }
 
