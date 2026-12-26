@@ -1,41 +1,20 @@
-//! MAS FastAPI skill→route factory (`POST /agents/connect` kind=mas).
+//! MAS FastAPI `MasHttp` route catalog (`kind = mas`).
 
-use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
-use crate::backends::routes::{get, post, post_query};
+use super::{get, post, post_query};
+use crate::backend::SkillRoute;
 
-fn default_routes() -> Vec<SkillRoute> {
-    let mut r = Vec::new();
-    r.extend(get("/analysis/getAgents", &["agents.read"]));
-    r.extend(get("/analysis/financeAgent", &["finance.read"]));
-    r.extend(get("/analysis/dataScientistAgent", &["data.read"]));
-    r.extend(post("/decision/negotiate-agent/", &["negotiate.execute"]));
-    r.extend(get("/decision/negotiateAgent", &["negotiate.read"]));
-    r.extend(post_query("/decision/groupChat", &["group_chat.execute"]));
-    r.extend(post_query("/decision/vote", &["vote", "vote.execute"]));
-    r
-}
-
-/// Build a `mas` adapter config for `POST /agents/connect`.
-pub fn mas_config(
-    id: impl Into<String>,
-    base_url: impl Into<String>,
-    auth_secret: impl Into<String>,
-) -> AgentBackendConfig {
-    let routes = default_routes();
-    let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
-    AgentBackendConfig {
-        id: id.into(),
-        kind: AgentBackendKind::MasHttp,
-        base_url: base_url.into().trim_end_matches('/').into(),
-        auth_secret: auth_secret.into(),
-        auth_style: AuthStyle::Bearer,
-        health_path: "/docs".into(),
-        default_tenant_id: "demo-tenant".into(),
-        skills,
-        priority: 20,
-        required: false,
-        routes,
-    }
+/// Default MAS skill → HTTP route mappings.
+pub fn mas_routes() -> Vec<SkillRoute> {
+    [
+        get("/analysis/getAgents", &["agents.read"]),
+        get("/analysis/financeAgent", &["finance.read"]),
+        get("/analysis/dataScientistAgent", &["data.read"]),
+        post("/decision/negotiate-agent/", &["negotiate.execute"]),
+        get("/decision/negotiateAgent", &["negotiate.read"]),
+        post_query("/decision/groupChat", &["group_chat.execute"]),
+        post_query("/decision/vote", &["vote", "vote.execute"]),
+    ]
+    .concat()
 }
 
 #[cfg(test)]
@@ -43,8 +22,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_has_vote_and_finance() {
-        let r = default_routes();
+    fn mas_default_has_vote_and_finance() {
+        let r = mas_routes();
         assert!(r.iter().any(|x| x.skill == "vote" && x.query_only));
         assert!(r.iter().any(|x| x.skill == "finance.read"));
     }

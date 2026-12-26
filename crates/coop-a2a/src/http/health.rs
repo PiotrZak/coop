@@ -252,7 +252,7 @@ mod tests {
     #[tokio::test]
     async fn ready_lists_mcp_connectors_separately() {
         use crate::adapters::mcp::McpClient;
-        use coop_registry::{mcp_config, AuthStyle};
+        use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle};
         use std::sync::Arc;
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -283,13 +283,14 @@ mod tests {
         ));
         let fleets = Arc::new(RwLock::new(vec![Fleet::new("procurement")]));
         let registry = AgentRegistry::default();
-        let mut cfg = mcp_config(
-            "pipeworx",
+        let cfg = AgentBackendConfig::new(
+            AgentBackendKind::Mcp,
+            Some("pipeworx".into()),
             format!("http://{addr}"),
             "anonymous",
-            vec!["oc_coverage".into()],
-        );
-        cfg.auth_style = AuthStyle::Bearer;
+        )
+        .with_skills(vec!["oc_coverage".into()])
+        .with_auth_style(AuthStyle::Bearer);
         registry.upsert(Arc::new(McpClient::new(cfg)));
         let hub = HubService::new(auth.clone(), registry, fleets.clone());
         let s = AppState {

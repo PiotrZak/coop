@@ -5,7 +5,7 @@ use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle, RegistryCon
 fn agents_http() -> AgentBackendConfig {
     AgentBackendConfig {
         id: "agents-http".into(),
-        kind: AgentBackendKind::AgentsHttp,
+        kind: AgentBackendKind::Lindle,
         base_url: "http://127.0.0.1:8080".into(),
         auth_secret: "hunter2-do-not-leak".into(),
         auth_style: AuthStyle::BearerAndLindleHeader,
@@ -13,7 +13,6 @@ fn agents_http() -> AgentBackendConfig {
         default_tenant_id: "t".into(),
         skills: vec!["task.execute".into(), "task.read".into()],
         priority: 10,
-        required: true,
         routes: vec![],
     }
 }
@@ -29,7 +28,6 @@ fn mcp() -> AgentBackendConfig {
         default_tenant_id: "t".into(),
         skills: vec!["task.read".into()],
         priority: 0,
-        required: false,
         routes: vec![],
     }
 }
@@ -45,7 +43,6 @@ fn peer_a() -> AgentBackendConfig {
         default_tenant_id: "shared".into(),
         skills: vec!["peer.message".into()],
         priority: 50,
-        required: false,
         routes: vec![],
     }
 }
@@ -61,7 +58,6 @@ fn mas_agents() -> AgentBackendConfig {
         default_tenant_id: "demo-tenant".into(),
         skills: vec!["agents.read".into()],
         priority: 20,
-        required: false,
         routes: vec![SkillRoute::new(
             "agents.read",
             "GET",
@@ -89,7 +85,7 @@ fn task_execute_uses_agents_http() {
     orch.push(mcp());
     assert_eq!(
         orch.backend_for_skill("task.execute").unwrap().kind,
-        AgentBackendKind::AgentsHttp
+        AgentBackendKind::Lindle
     );
 }
 

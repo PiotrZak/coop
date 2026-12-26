@@ -9,5 +9,3 @@ description = "Registry BC — skill→route catalogs + runtime registry config"
 anyhow.workspace = true
 coop-domain = { path = "../coop-domain" }
 serde.workspace = true
-serde_json.workspace = true
-tracing.workspace = true

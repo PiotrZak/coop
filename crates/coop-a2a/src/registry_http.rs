@@ -22,7 +22,7 @@ pub fn mcp_bindings_from_registry(registry: &RegistryConfig) -> Vec<McpBinding> 
 
 pub fn build_backend(cfg: &AgentBackendConfig) -> Option<Arc<dyn AgentBackend>> {
     match cfg.kind {
-        AgentBackendKind::AgentsHttp => Some(Arc::new(AgentsHttpClient::new(cfg.clone()))),
+        AgentBackendKind::Lindle => Some(Arc::new(AgentsHttpClient::new(cfg.clone()))),
         AgentBackendKind::Mcp => Some(Arc::new(McpClient::new(cfg.clone()))),
         AgentBackendKind::A2aPeer => Some(Arc::new(A2aPeerClient::new(cfg.clone()))),
         AgentBackendKind::MasHttp => Some(Arc::new(MasHttpClient::new(cfg.clone()))),

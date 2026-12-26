@@ -5,20 +5,16 @@
 
 use crate::backend::{AgentBackendConfig, AgentBackendKind, SkillRoute};
 
-/// Kinds that carry HTTP skill→route maps from a code catalog.
-pub fn uses_http_route_catalog(kind: AgentBackendKind) -> bool {
-    matches!(
-        kind,
-        AgentBackendKind::AgentsHttp | AgentBackendKind::MasHttp
-    )
-}
-
 /// Merge missing catalog routes into `cfg`. Returns `true` when `cfg` changed.
 ///
 /// Open for extension (new catalog skills); closed for modification of existing
 /// custom routes that are not in the catalog.
 pub fn reconcile_agent_routes(cfg: &mut AgentBackendConfig, catalog: &[SkillRoute]) -> bool {
-    if !uses_http_route_catalog(cfg.kind) || catalog.is_empty() {
+    if !matches!(
+        cfg.kind,
+        AgentBackendKind::Lindle | AgentBackendKind::MasHttp
+    ) || catalog.is_empty()
+    {
         return false;
     }
 
@@ -36,7 +32,7 @@ pub fn reconcile_agent_routes(cfg: &mut AgentBackendConfig, catalog: &[SkillRout
     changed
 }
 
-/// Reconcile every AgentsHttp/MasHttp backend against `catalog`; return ids that changed.
+/// Reconcile every Lindle/MasHttp backend against `catalog`; return ids that changed.
 pub fn reconcile_backends(
     backends: &mut [AgentBackendConfig],
     catalog: &[SkillRoute],
@@ -59,7 +55,7 @@ mod tests {
     fn agents_http_stub(skills: Vec<&str>, routes: Vec<SkillRoute>) -> AgentBackendConfig {
         AgentBackendConfig {
             id: "agents-http".into(),
-            kind: AgentBackendKind::AgentsHttp,
+            kind: AgentBackendKind::Lindle,
             base_url: "http://localhost:5002".into(),
             auth_secret: String::new(),
             auth_style: AuthStyle::BearerAndLindleHeader,
@@ -67,7 +63,6 @@ mod tests {
             default_tenant_id: "demo-tenant".into(),
             skills: skills.into_iter().map(str::to_string).collect(),
             priority: 10,
-            required: false,
             routes,
         }
     }
@@ -106,7 +101,6 @@ mod tests {
             default_tenant_id: "demo-tenant".into(),
             skills: vec!["task.read".into()],
             priority: 0,
-            required: false,
             routes: vec![],
         };
         assert!(!reconcile_agent_routes(&mut cfg, &catalog));

@@ -1,105 +1,43 @@
-//! Lindle AgentsHttp + MCP factories.
+//! Lindle route catalog (`kind = lindle` / `agents_http`).
 
-use crate::backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
-use crate::backends::routes::{get, post};
+use super::{get, post};
+use crate::backend::SkillRoute;
 
 /// Live Lindle Agents surface → Coop skills.
 /// Path `{params}` filled from message data (`tenantId` falls back to `default_tenant_id`).
 pub fn default_agent_routes() -> Vec<SkillRoute> {
-    let mut r = Vec::new();
-    r.extend(post("/agents/investigate", &["investigate.execute"]));
-    r.extend(get(
-        "/agents/investigate/{tenantId}/{insightId}/{correlationId}",
-        &["investigate.read"],
-    ));
-    r.extend(post("/agents/correlate", &["correlate.execute"]));
-    r.extend(post("/agents/negotiate", &["lindle.negotiate"]));
-    r.extend(post("/agents/optimize-portfolio", &["portfolio.optimize"]));
-    r.extend(post("/agents/feedback", &["feedback.execute"]));
-    r.extend(get(
-        "/agents/tenant-profile/{tenantId}",
-        &["tenant_profile.read"],
-    ));
-    r.extend(post("/agents/contract/request", &["contract.request"]));
-    r.extend(post("/agents/contract/draft", &["contract.draft"]));
-    r.extend(post("/agents/contract/dpa", &["contract.dpa"]));
-    r.extend(get(
-        "/agents/contract/{tenantId}/{contractId}",
-        &["contract.read"],
-    ));
-    r.extend(post("/agents/prepilot/plan", &["prepilot.plan"]));
-    r.extend(post("/agents/prepilot/ask", &["prepilot.ask"]));
-    r.extend(post(
-        "/agents/prepilot/synthesize",
-        &["prepilot.synthesize"],
-    ));
-    r.extend(post("/agents/onboard", &["onboarding.provision"]));
-    r.extend(get("/agents/onboard/{tenantId}", &["onboarding.status"]));
-    r.extend(get("/agents/runs", &["runs.read"]));
-    // Legacy demo skills
-    r.extend(post("/agents/task.execute", &["task.execute"]));
-    r.extend(post("/agents/task.read", &["task.read"]));
-    r
-}
-
-/// Build an `agents-http` adapter config for `POST /agents/connect`.
-pub fn agents_http_config(
-    id: impl Into<String>,
-    base_url: impl Into<String>,
-    auth_secret: impl Into<String>,
-) -> AgentBackendConfig {
-    let routes = default_agent_routes();
-    let skills: Vec<String> = routes.iter().map(|r| r.skill.clone()).collect();
-    AgentBackendConfig {
-        id: id.into(),
-        kind: AgentBackendKind::AgentsHttp,
-        base_url: base_url.into().trim_end_matches('/').into(),
-        auth_secret: auth_secret.into(),
-        auth_style: AuthStyle::BearerAndLindleHeader,
-        health_path: "/health".into(),
-        default_tenant_id: "demo-tenant".into(),
-        skills,
-        priority: 10,
-        required: false,
-        routes,
-    }
-}
-
-/// Build an MCP adapter config for `POST /agents/connect`.
-///
-/// Use [`AuthStyle::Bearer`] for hosted gateways (e.g. Pipeworx); [`AuthStyle::McpSecret`]
-/// when the upstream also expects `X-MCP-Secret` (Lindle-style).
-pub fn mcp_config(
-    id: impl Into<String>,
-    base_url: impl Into<String>,
-    auth_secret: impl Into<String>,
-    skills: Vec<String>,
-) -> AgentBackendConfig {
-    mcp_config_with_auth(id, base_url, auth_secret, skills, AuthStyle::McpSecret)
-}
-
-/// MCP config with explicit upstream auth style.
-pub fn mcp_config_with_auth(
-    id: impl Into<String>,
-    base_url: impl Into<String>,
-    auth_secret: impl Into<String>,
-    skills: Vec<String>,
-    auth_style: AuthStyle,
-) -> AgentBackendConfig {
-    let base_url = base_url.into().trim_end_matches('/').to_string();
-    AgentBackendConfig {
-        id: id.into(),
-        kind: AgentBackendKind::Mcp,
-        base_url,
-        auth_secret: auth_secret.into(),
-        auth_style,
-        health_path: "/mcp/".into(),
-        default_tenant_id: "demo-tenant".into(),
-        skills,
-        priority: 0,
-        required: false,
-        routes: vec![],
-    }
+    [
+        post("/agents/investigate", &["investigate.execute"]),
+        get(
+            "/agents/investigate/{tenantId}/{insightId}/{correlationId}",
+            &["investigate.read"],
+        ),
+        post("/agents/correlate", &["correlate.execute"]),
+        post("/agents/negotiate", &["lindle.negotiate"]),
+        post("/agents/optimize-portfolio", &["portfolio.optimize"]),
+        post("/agents/feedback", &["feedback.execute"]),
+        get(
+            "/agents/tenant-profile/{tenantId}",
+            &["tenant_profile.read"],
+        ),
+        post("/agents/contract/request", &["contract.request"]),
+        post("/agents/contract/draft", &["contract.draft"]),
+        post("/agents/contract/dpa", &["contract.dpa"]),
+        get(
+            "/agents/contract/{tenantId}/{contractId}",
+            &["contract.read"],
+        ),
+        post("/agents/prepilot/plan", &["prepilot.plan"]),
+        post("/agents/prepilot/ask", &["prepilot.ask"]),
+        post("/agents/prepilot/synthesize", &["prepilot.synthesize"]),
+        post("/agents/onboard", &["onboarding.provision"]),
+        get("/agents/onboard/{tenantId}", &["onboarding.status"]),
+        get("/agents/runs", &["runs.read"]),
+        // Legacy demo skills
+        post("/agents/task.execute", &["task.execute"]),
+        post("/agents/task.read", &["task.read"]),
+    ]
+    .concat()
 }
 
 #[cfg(test)]
