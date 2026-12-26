@@ -1,26 +1,48 @@
 # `coop-registry`
 
-Registry bounded context for Coop: backend adapter configs, skill→route factories, catalog reconciliation, and skill→AuthZ scope mapping.
+Registry bounded context for Coop: backend adapter configurations, skill→HTTP route catalogs, startup route reconciliation, and skill→AuthZ scope mapping.
+
+> [!NOTE]
+> `coop-registry` holds static route catalogs and configuration structs (`AgentBackendConfig`, `SkillRoute`, `RegistryConfig`). Persistence lives in `coop-store`, and domain invariants (`Fleet`, `Scope`) live in `coop-domain`.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Callers["coop-a2a / coop-store"] -->|"AgentBackendConfig, RegistryConfig,\nfor_skill, reconcile_backends"| Lib["lib.rs"]
+    Callers["coop-a2a / coop-store"] -->|"AgentBackendConfig, RegistryConfig,\nfor_skill, reconcile_backends"| Lib["lib.rs\nExports + for_skill()"]
     Lib --> Backend["backend.rs\nAgentBackendConfig, SkillRoute,\nAgentBackendKind, AuthStyle, RegistryConfig"]
-    Lib --> Backends["backends.rs\nLindle AgentsHttp, MCP,\nMAS, A2A peer factories"]
+    Lib --> Backends["backends.rs\nLindle, MCP, MAS, Peer factories"]
     Lib --> Catalog["agent_catalog.rs\nreconcile_agent_routes / reconcile_backends"]
-    Lib --> Domain["coop-domain\nScope, Fleet"]
+    Backend & Lib --> Domain["coop-domain\nScope, Fleet"]
 ```
 
 ## Modules
 
 | File | Responsibility |
 |---|---|
-| `lib.rs` | Public re-exports and `for_skill()` AuthZ scope mapping (`agent.register`, `*.read`, `*.consult`, `peer.message`, `task:execute`) |
+| `lib.rs` | Public re-exports and `for_skill()` AuthZ scope mapping |
 | `backend.rs` | `AgentBackendKind`, `AuthStyle`, `SkillRoute`, `AgentBackendConfig`, and `RegistryConfig` |
-| `backends.rs` | Backend factories (`agents_http_config`, `default_agent_routes`, `mcp_config`, `mcp_config_with_auth`, `mas_config`, `peer_config`) |
+| `backends.rs` | Factories (`agents_http_config`, `default_agent_routes`, `mcp_config`, `mcp_config_with_auth`, `mas_config`, `peer_config`) |
 | `agent_catalog.rs` | Additive reconciliation of persisted `AgentsHttp` / `MasHttp` routes against code catalogs |
+
+## Backend Kinds & Defaults
+
+| `AgentBackendKind` | Factory | `AuthStyle` | Default Health Path | Priority |
+|---|---|---|---|---|
+| `Mcp` | `mcp_config` / `mcp_config_with_auth` | `McpSecret` (or `Bearer`) | `/mcp/` | `0` |
+| `AgentsHttp` | `agents_http_config` | `BearerAndLindleHeader` | `/health` | `10` |
+| `MasHttp` | `mas_config` | `Bearer` | `/docs` | `20` |
+| `A2aPeer` | `peer_config` | `Bearer` | `/.well-known/agent.json` | `50` |
+
+## Skill → AuthZ Scope (`for_skill`)
+
+| Skill Pattern | `coop_domain::Scope` |
+|---|---|
+| `agent.register`, `agents.connect` | `Scope::AgentRegister` (`agent:register`) |
+| `*.read` | `Scope::TaskRead` (`task:read`) |
+| `*.consult` | `Scope::AgentConsult` (`agent:consult`) |
+| `peer.message` | `Scope::ToolInvoke` (`tool:invoke`) |
+| Any other skill | `Scope::TaskExecute` (`task:execute`) |
 
 ## Testing
 

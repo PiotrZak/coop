@@ -25,40 +25,65 @@ fn post_query(path: &str, skills: &[&str]) -> Vec<SkillRoute> {
 /// Live Lindle Agents surface → Coop skills.
 /// Path `{params}` filled from message data (`tenantId` falls back to `default_tenant_id`).
 pub fn default_agent_routes() -> Vec<SkillRoute> {
-    let mut r = Vec::new();
-    r.extend(post("/agents/investigate", &["investigate.execute"]));
-    r.extend(get(
-        "/agents/investigate/{tenantId}/{insightId}/{correlationId}",
-        &["investigate.read"],
-    ));
-    r.extend(post("/agents/correlate", &["correlate.execute"]));
-    r.extend(post("/agents/negotiate", &["lindle.negotiate"]));
-    r.extend(post("/agents/optimize-portfolio", &["portfolio.optimize"]));
-    r.extend(post("/agents/feedback", &["feedback.execute"]));
-    r.extend(get(
-        "/agents/tenant-profile/{tenantId}",
-        &["tenant_profile.read"],
-    ));
-    r.extend(post("/agents/contract/request", &["contract.request"]));
-    r.extend(post("/agents/contract/draft", &["contract.draft"]));
-    r.extend(post("/agents/contract/dpa", &["contract.dpa"]));
-    r.extend(get(
-        "/agents/contract/{tenantId}/{contractId}",
-        &["contract.read"],
-    ));
-    r.extend(post("/agents/prepilot/plan", &["prepilot.plan"]));
-    r.extend(post("/agents/prepilot/ask", &["prepilot.ask"]));
-    r.extend(post(
-        "/agents/prepilot/synthesize",
-        &["prepilot.synthesize"],
-    ));
-    r.extend(post("/agents/onboard", &["onboarding.provision"]));
-    r.extend(get("/agents/onboard/{tenantId}", &["onboarding.status"]));
-    r.extend(get("/agents/runs", &["runs.read"]));
-    // Legacy demo skills
-    r.extend(post("/agents/task.execute", &["task.execute"]));
-    r.extend(post("/agents/task.read", &["task.read"]));
-    r
+    [
+        post("/agents/investigate", &["investigate.execute"]),
+        get(
+            "/agents/investigate/{tenantId}/{insightId}/{correlationId}",
+            &["investigate.read"],
+        ),
+        post("/agents/correlate", &["correlate.execute"]),
+        post("/agents/negotiate", &["lindle.negotiate"]),
+        post("/agents/optimize-portfolio", &["portfolio.optimize"]),
+        post("/agents/feedback", &["feedback.execute"]),
+        get(
+            "/agents/tenant-profile/{tenantId}",
+            &["tenant_profile.read"],
+        ),
+        post("/agents/contract/request", &["contract.request"]),
+        post("/agents/contract/draft", &["contract.draft"]),
+        post("/agents/contract/dpa", &["contract.dpa"]),
+        get(
+            "/agents/contract/{tenantId}/{contractId}",
+            &["contract.read"],
+        ),
+        post("/agents/prepilot/plan", &["prepilot.plan"]),
+        post("/agents/prepilot/ask", &["prepilot.ask"]),
+        post("/agents/prepilot/synthesize", &["prepilot.synthesize"]),
+        post("/agents/onboard", &["onboarding.provision"]),
+        get("/agents/onboard/{tenantId}", &["onboarding.status"]),
+        get("/agents/runs", &["runs.read"]),
+        // Legacy demo skills
+        post("/agents/task.execute", &["task.execute"]),
+        post("/agents/task.read", &["task.read"]),
+    ]
+    .concat()
+}
+
+fn http_backend_config(
+    id: impl Into<String>,
+    kind: AgentBackendKind,
+    base_url: impl Into<String>,
+    auth_secret: impl Into<String>,
+    routes: Vec<SkillRoute>,
+) -> AgentBackendConfig {
+    let (auth_style, health_path, priority) = match kind {
+        AgentBackendKind::AgentsHttp => (AuthStyle::BearerAndLindleHeader, "/health", 10),
+        AgentBackendKind::MasHttp => (AuthStyle::Bearer, "/docs", 20),
+        _ => unreachable!("only AgentsHttp and MasHttp use http_backend_config"),
+    };
+    let skills = routes.iter().map(|r| r.skill.clone()).collect();
+    AgentBackendConfig {
+        id: id.into(),
+        kind,
+        base_url: base_url.into().trim_end_matches('/').into(),
+        auth_secret: auth_secret.into(),
+        auth_style,
+        health_path: health_path.into(),
+        default_tenant_id: "demo-tenant".into(),
+        skills,
+        priority,
+        routes,
+    }
 }
 
 /// Build an `agents-http` adapter config for `POST /agents/connect`.
@@ -67,20 +92,13 @@ pub fn agents_http_config(
     base_url: impl Into<String>,
     auth_secret: impl Into<String>,
 ) -> AgentBackendConfig {
-    let routes = default_agent_routes();
-    let skills = routes.iter().map(|r| r.skill.clone()).collect();
-    AgentBackendConfig {
-        id: id.into(),
-        kind: AgentBackendKind::AgentsHttp,
-        base_url: base_url.into().trim_end_matches('/').into(),
-        auth_secret: auth_secret.into(),
-        auth_style: AuthStyle::BearerAndLindleHeader,
-        health_path: "/health".into(),
-        default_tenant_id: "demo-tenant".into(),
-        skills,
-        priority: 10,
-        routes,
-    }
+    http_backend_config(
+        id,
+        AgentBackendKind::AgentsHttp,
+        base_url,
+        auth_secret,
+        default_agent_routes(),
+    )
 }
 
 /// Build an MCP adapter config for `POST /agents/connect`.
@@ -116,15 +134,16 @@ pub fn mcp_config_with_auth(
 }
 
 fn mas_routes() -> Vec<SkillRoute> {
-    let mut r = Vec::new();
-    r.extend(get("/analysis/getAgents", &["agents.read"]));
-    r.extend(get("/analysis/financeAgent", &["finance.read"]));
-    r.extend(get("/analysis/dataScientistAgent", &["data.read"]));
-    r.extend(post("/decision/negotiate-agent/", &["negotiate.execute"]));
-    r.extend(get("/decision/negotiateAgent", &["negotiate.read"]));
-    r.extend(post_query("/decision/groupChat", &["group_chat.execute"]));
-    r.extend(post_query("/decision/vote", &["vote", "vote.execute"]));
-    r
+    [
+        get("/analysis/getAgents", &["agents.read"]),
+        get("/analysis/financeAgent", &["finance.read"]),
+        get("/analysis/dataScientistAgent", &["data.read"]),
+        post("/decision/negotiate-agent/", &["negotiate.execute"]),
+        get("/decision/negotiateAgent", &["negotiate.read"]),
+        post_query("/decision/groupChat", &["group_chat.execute"]),
+        post_query("/decision/vote", &["vote", "vote.execute"]),
+    ]
+    .concat()
 }
 
 /// Build a `mas` adapter config for `POST /agents/connect`.
@@ -133,20 +152,13 @@ pub fn mas_config(
     base_url: impl Into<String>,
     auth_secret: impl Into<String>,
 ) -> AgentBackendConfig {
-    let routes = mas_routes();
-    let skills = routes.iter().map(|r| r.skill.clone()).collect();
-    AgentBackendConfig {
-        id: id.into(),
-        kind: AgentBackendKind::MasHttp,
-        base_url: base_url.into().trim_end_matches('/').into(),
-        auth_secret: auth_secret.into(),
-        auth_style: AuthStyle::Bearer,
-        health_path: "/docs".into(),
-        default_tenant_id: "demo-tenant".into(),
-        skills,
-        priority: 20,
-        routes,
-    }
+    http_backend_config(
+        id,
+        AgentBackendKind::MasHttp,
+        base_url,
+        auth_secret,
+        mas_routes(),
+    )
 }
 
 /// Build an A2A peer adapter config for `POST /agents/connect`.
