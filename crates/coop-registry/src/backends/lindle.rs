@@ -1,7 +1,7 @@
-//! Lindle `AgentsHttp` backend factory (`POST /agents/connect` kind=`agents_http`).
+//! Lindle `AgentsHttp` route catalog (`kind = agents_http`).
 
-use super::{get, http_backend_config, post};
-use crate::backend::{AgentBackendConfig, AgentBackendKind, SkillRoute};
+use super::{get, post};
+use crate::backend::SkillRoute;
 
 /// Live Lindle Agents surface → Coop skills.
 /// Path `{params}` filled from message data (`tenantId` falls back to `default_tenant_id`).
@@ -38,21 +38,6 @@ pub fn default_agent_routes() -> Vec<SkillRoute> {
         post("/agents/task.read", &["task.read"]),
     ]
     .concat()
-}
-
-/// Build an `agents-http` adapter config for `POST /agents/connect`.
-pub fn agents_http_config(
-    id: impl Into<String>,
-    base_url: impl Into<String>,
-    auth_secret: impl Into<String>,
-) -> AgentBackendConfig {
-    http_backend_config(
-        id,
-        AgentBackendKind::AgentsHttp,
-        base_url,
-        auth_secret,
-        default_agent_routes(),
-    )
 }
 
 #[cfg(test)]

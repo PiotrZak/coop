@@ -302,6 +302,7 @@ mod tests {
             for_agent: None,
             auth_style: None,
             default_tenant_id: None,
+            ..Default::default()
         };
         let res = connect_agent(State(state()), headers, Json(body))
             .await
@@ -324,6 +325,7 @@ mod tests {
             for_agent: None,
             auth_style: None,
             default_tenant_id: None,
+            ..Default::default()
         };
         let res = connect_agent(State(state()), headers, Json(body))
             .await
@@ -362,6 +364,7 @@ mod tests {
                 for_agent: None,
                 auth_style: None,
                 default_tenant_id: None,
+                ..Default::default()
             }),
         )
         .await
@@ -620,6 +623,7 @@ mod tests {
                     for_agent: None,
                     auth_style: auth_style.map(str::to_string),
                     default_tenant_id: None,
+                    ..Default::default()
                 }),
             )
             .await
@@ -716,6 +720,7 @@ mod tests {
                     for_agent: None,
                     auth_style: Some("bearer".into()),
                     default_tenant_id: None,
+                    ..Default::default()
                 }),
             )
             .await
@@ -780,6 +785,7 @@ mod tests {
                     for_agent: None,
                     auth_style: Some("bearer".into()),
                     default_tenant_id: None,
+                    ..Default::default()
                 }),
             )
             .await

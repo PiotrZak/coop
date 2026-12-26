@@ -1,5 +1,6 @@
-//! Shared backend config and runtime registry state.
+//! Shared backend config, kind defaults, and runtime registry state.
 
+use crate::backends;
 use anyhow::Result;
 use coop_domain::Fleet;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,70 @@ pub enum AgentBackendKind {
     A2aPeer,
     /// Opaque HTTP skill→route map (`MAS_BASE_URL`, etc.).
     MasHttp,
+}
+
+impl AgentBackendKind {
+    pub fn parse(raw: &str) -> std::result::Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "agents_http" | "agents-http" => Ok(Self::AgentsHttp),
+            "mas" | "mas_http" | "mas-http" => Ok(Self::MasHttp),
+            "a2a_peer" | "peer" => Ok(Self::A2aPeer),
+            "mcp" => Ok(Self::Mcp),
+            other => Err(format!(
+                "unsupported kind `{other}` (use agents_http, mas, a2a_peer, or mcp)"
+            )),
+        }
+    }
+
+    pub fn default_id(self) -> &'static str {
+        match self {
+            Self::AgentsHttp => "agents-http",
+            Self::MasHttp => "mas",
+            Self::A2aPeer => "peer",
+            Self::Mcp => "mcp",
+        }
+    }
+
+    pub fn default_auth_style(self) -> AuthStyle {
+        match self {
+            Self::AgentsHttp => AuthStyle::BearerAndLindleHeader,
+            Self::Mcp => AuthStyle::McpSecret,
+            Self::MasHttp | Self::A2aPeer => AuthStyle::Bearer,
+        }
+    }
+
+    pub fn default_health_path(self) -> &'static str {
+        match self {
+            Self::AgentsHttp => "/health",
+            Self::MasHttp => "/docs",
+            Self::Mcp => "/mcp/",
+            Self::A2aPeer => "/.well-known/agent.json",
+        }
+    }
+
+    pub fn default_tenant_id(self) -> &'static str {
+        match self {
+            Self::A2aPeer => "shared",
+            _ => "demo-tenant",
+        }
+    }
+
+    pub fn default_priority(self) -> u32 {
+        match self {
+            Self::Mcp => 0,
+            Self::AgentsHttp => 10,
+            Self::MasHttp => 20,
+            Self::A2aPeer => 50,
+        }
+    }
+
+    pub fn default_routes(self) -> Vec<SkillRoute> {
+        match self {
+            Self::AgentsHttp => backends::default_agent_routes(),
+            Self::MasHttp => backends::mas_routes(),
+            Self::Mcp | Self::A2aPeer => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +145,65 @@ impl std::fmt::Debug for AgentBackendConfig {
 }
 
 impl AgentBackendConfig {
+    /// Construct a backend config with per-kind defaults and default route catalog.
+    pub fn new(
+        kind: AgentBackendKind,
+        id: Option<String>,
+        base_url: impl Into<String>,
+        auth_secret: impl Into<String>,
+    ) -> Self {
+        let routes = kind.default_routes();
+        let skills = if !routes.is_empty() {
+            routes.iter().map(|r| r.skill.clone()).collect()
+        } else if kind == AgentBackendKind::A2aPeer {
+            vec!["peer.message".into()]
+        } else {
+            Vec::new()
+        };
+        Self {
+            id: id.unwrap_or_else(|| kind.default_id().into()),
+            kind,
+            base_url: base_url.into().trim_end_matches('/').into(),
+            auth_secret: auth_secret.into(),
+            auth_style: kind.default_auth_style(),
+            health_path: kind.default_health_path().into(),
+            default_tenant_id: kind.default_tenant_id().into(),
+            skills,
+            priority: kind.default_priority(),
+            routes,
+        }
+    }
+
+    pub fn with_routes(mut self, routes: Vec<SkillRoute>) -> Self {
+        if !routes.is_empty() {
+            self.skills = routes.iter().map(|r| r.skill.clone()).collect();
+        }
+        self.routes = routes;
+        self
+    }
+
+    pub fn with_skills(mut self, skills: Vec<String>) -> Self {
+        if !skills.is_empty() {
+            self.skills = skills;
+        }
+        self
+    }
+
+    pub fn with_auth_style(mut self, auth_style: AuthStyle) -> Self {
+        self.auth_style = auth_style;
+        self
+    }
+
+    pub fn with_default_tenant_id(mut self, tenant_id: impl Into<String>) -> Self {
+        self.default_tenant_id = tenant_id.into();
+        self
+    }
+
+    pub fn with_health_path(mut self, health_path: impl Into<String>) -> Self {
+        self.health_path = health_path.into();
+        self
+    }
+
     pub fn supports(&self, skill: &str) -> bool {
         self.skills.iter().any(|s| s == skill)
     }

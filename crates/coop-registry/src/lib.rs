@@ -9,10 +9,7 @@ mod backends;
 
 pub use agent_catalog::{reconcile_agent_routes, reconcile_backends};
 pub use backend::{AgentBackendConfig, AgentBackendKind, AuthStyle, RegistryConfig, SkillRoute};
-pub use backends::{
-    agents_http_config, default_agent_routes, mas_config, mcp_config, mcp_config_with_auth,
-    peer_config,
-};
+pub use backends::{default_agent_routes, mas_routes};
 
 use anyhow::{bail, Result};
 use coop_domain::Scope;

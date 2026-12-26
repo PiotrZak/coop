@@ -1,9 +1,10 @@
-//! MAS FastAPI `MasHttp` backend factory (`POST /agents/connect` kind=`mas`).
+//! MAS FastAPI `MasHttp` route catalog (`kind = mas`).
 
-use super::{get, http_backend_config, post, post_query};
-use crate::backend::{AgentBackendConfig, AgentBackendKind, SkillRoute};
+use super::{get, post, post_query};
+use crate::backend::SkillRoute;
 
-fn mas_routes() -> Vec<SkillRoute> {
+/// Default MAS skill → HTTP route mappings.
+pub fn mas_routes() -> Vec<SkillRoute> {
     [
         get("/analysis/getAgents", &["agents.read"]),
         get("/analysis/financeAgent", &["finance.read"]),
@@ -14,21 +15,6 @@ fn mas_routes() -> Vec<SkillRoute> {
         post_query("/decision/vote", &["vote", "vote.execute"]),
     ]
     .concat()
-}
-
-/// Build a `mas` adapter config for `POST /agents/connect`.
-pub fn mas_config(
-    id: impl Into<String>,
-    base_url: impl Into<String>,
-    auth_secret: impl Into<String>,
-) -> AgentBackendConfig {
-    http_backend_config(
-        id,
-        AgentBackendKind::MasHttp,
-        base_url,
-        auth_secret,
-        mas_routes(),
-    )
 }
 
 #[cfg(test)]
