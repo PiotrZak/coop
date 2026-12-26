@@ -163,30 +163,17 @@ impl McpClient {
         schema
     }
 
-    fn mcp_url(base: &str) -> String {
-        // Some hosts 307 `/mcp` → `http://…/mcp/`; keep HTTPS + trailing slash.
-        let base = base.trim_end_matches('/');
-        if base.ends_with("/mcp") {
-            format!("{base}/")
-        } else {
-            format!("{base}/mcp/")
-        }
-    }
-
     async fn post_mcp(&self, body: &Value, tenant: &str) -> Result<Value> {
-        let url = Self::mcp_url(&self.base.cfg.base_url);
-
-        let resp = self
+        let url = self.base.cfg.base_url.trim();
+        let req = self
             .base
-            .authed(self.base.http.post(&url))
+            .authed(self.base.http.post(url))
             .timeout(std::time::Duration::from_secs(30))
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
             .header("X-Tenant-ID", tenant)
-            .json(body)
-            .send()
-            .await
-            .with_context(|| format!("POST {url}"))?;
+            .json(body);
+        let resp = req.send().await.with_context(|| format!("POST {url}"))?;
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
@@ -276,5 +263,135 @@ impl AgentBackend for McpClient {
             *self.tools.lock().await = Some(listed);
             Ok(Some(names))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::McpClient;
+    use axum::{
+        extract::State,
+        http::{HeaderMap, StatusCode},
+        routing::post,
+        Json, Router,
+    };
+    use coop_registry::{mcp_config_with_auth, AuthStyle};
+    use serde_json::{json, Value};
+    use std::sync::{Arc, Mutex};
+
+    /// What the mock host saw: request paths, and the `X-Tenant-ID` of each request.
+    #[derive(Default)]
+    struct Seen {
+        paths: Vec<String>,
+        tenants: Vec<Option<String>>,
+    }
+
+    async fn host(serve: &'static [&'static str]) -> (String, Arc<Mutex<Seen>>) {
+        async fn handle(
+            State(seen): State<Arc<Mutex<Seen>>>,
+            uri: axum::http::Uri,
+            headers: HeaderMap,
+            Json(body): Json<Value>,
+        ) -> (StatusCode, Json<Value>) {
+            let mut s = seen.lock().unwrap();
+            s.paths.push(uri.path().to_string());
+            s.tenants.push(
+                headers
+                    .get("x-tenant-id")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string),
+            );
+            let id = body.get("id").cloned().unwrap_or(json!(1));
+            (
+                StatusCode::OK,
+                Json(json!({"jsonrpc":"2.0","id":id,"result":{"ok":true}})),
+            )
+        }
+        async fn missing(State(seen): State<Arc<Mutex<Seen>>>, uri: axum::http::Uri) -> StatusCode {
+            seen.lock().unwrap().paths.push(uri.path().to_string());
+            StatusCode::NOT_FOUND
+        }
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let mut app = Router::new();
+        for path in serve {
+            app = app.route(path, post(handle));
+        }
+        let app = app.fallback(missing).with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), seen)
+    }
+
+    fn client(base: String, skills: &[&str]) -> McpClient {
+        McpClient::new(mcp_config_with_auth(
+            "t",
+            base,
+            "",
+            skills.iter().map(|s| s.to_string()).collect(),
+            AuthStyle::Bearer,
+        ))
+    }
+
+    fn call() -> serde_json::Value {
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{}}})
+    }
+
+    #[tokio::test]
+    async fn posts_to_registered_slash_path() {
+        let (base, seen) = host(&["/mcp/"]).await;
+        let c = client(format!("{base}/mcp/"), &["list-all-suppliers"]);
+        c.post_mcp(&call(), "acme").await.unwrap();
+        assert_eq!(seen.lock().unwrap().paths, ["/mcp/"]);
+    }
+
+    #[tokio::test]
+    async fn posts_to_registered_plain_mcp_path() {
+        let (base, seen) = host(&["/mcp"]).await;
+        let c = client(format!("{base}/mcp"), &["web_search_exa"]);
+        c.post_mcp(&call(), "acme").await.unwrap();
+        assert_eq!(seen.lock().unwrap().paths, ["/mcp"]);
+    }
+
+    #[tokio::test]
+    async fn posts_to_root_and_custom_paths() {
+        let (base, seen) = host(&["/", "/custom", "/custom/"]).await;
+        for (suffix, expected) in [
+            ("", "/"),
+            ("/", "/"),
+            ("/custom", "/custom"),
+            ("/custom/", "/custom/"),
+        ] {
+            let c = client(format!("{base}{suffix}"), &["oc_coverage"]);
+            c.post_mcp(&call(), "acme").await.unwrap();
+            assert_eq!(seen.lock().unwrap().paths.last().unwrap(), expected);
+        }
+        assert_eq!(seen.lock().unwrap().paths.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn missing_route_does_not_retry_the_other_form() {
+        let (base, seen) = host(&["/mcp"]).await;
+        let c = client(format!("{base}/mcp/"), &["list-all-suppliers"]);
+        let err = c.post_mcp(&call(), "acme").await.unwrap_err().to_string();
+        assert!(err.contains("404"), "{err}");
+        assert_eq!(seen.lock().unwrap().paths, ["/mcp/"]);
+    }
+
+    #[tokio::test]
+    async fn tenant_header_goes_to_all_mcps() {
+        let (base, seen) = host(&["/"]).await;
+        client(base.clone(), &["list-all-suppliers"])
+            .post_mcp(&call(), "acme")
+            .await
+            .unwrap();
+        client(base, &["web_search_exa", "web_fetch_exa"])
+            .post_mcp(&call(), "acme")
+            .await
+            .unwrap();
+        assert_eq!(
+            seen.lock().unwrap().tenants,
+            [Some("acme".to_string()), Some("acme".to_string())]
+        );
     }
 }

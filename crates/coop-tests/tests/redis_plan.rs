@@ -1,7 +1,8 @@
 //! PLAN_REDIS schema-2 integration — skips when Redis URL unset.
 
 use coop_domain::{Fleet, FleetAgent, Principal, Role};
-use coop_store::{bootstrap, keys, StoredResult, StoredRun};
+use coop_registry::mcp_config;
+use coop_store::{bootstrap, keys, migrate_to_schema_2, StoredResult, StoredRun};
 use redis::AsyncCommands;
 
 fn redis_url() -> Option<String> {
@@ -37,6 +38,25 @@ async fn fleet_edges_grants_results_runs_schema() {
     let mut fleet = Fleet::new(&fleet_id);
     fleet.upsert_member(FleetAgent::system(&agent_id));
     store.put_fleet(&fleet).await.expect("put fleet");
+
+    let mcp = mcp_config(
+        format!("plan-mcp-{}", nanos()),
+        "https://mcp.exa.ai/mcp",
+        "",
+        vec!["web_search_exa".into()],
+    );
+    store
+        .agents()
+        .put_agent(&mcp, true)
+        .await
+        .expect("put mcp agent");
+    let loaded_mcp = store
+        .agents()
+        .get_agent(&mcp.id)
+        .await
+        .expect("get mcp agent")
+        .expect("mcp agent");
+    assert_eq!(loaded_mcp.base_url, "https://mcp.exa.ai/mcp");
 
     let loaded = store
         .get_fleet(&fleet_id)

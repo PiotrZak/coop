@@ -185,7 +185,7 @@ curl -sS -X POST http://127.0.0.1:7090/agents/connect \
 | Backend id | Role | Upstream |
 |------------|------|----------|
 | `mcp-lindle` | **Source** — tenant Neo4j graph (`X-Tenant-ID`) | `{AGENTS_SERVICE_URL}/mcp` |
-| `pipeworx` | **Sink** — live OCDS public procurement | `https://gateway.pipeworx.io/open-contracting` |
+| `pipeworx` | **Sink** — live OCDS public procurement | `https://gateway.pipeworx.io/open-contracting/mcp/` |
 | `mcp-enterprise-proc` | Sink — policy / RFQ / budget (bridged) | `kendrickjr/procurement-mcp-server` |
 | `mcp-zavora-proc` | Sink — S2P sandbox (bridged) | `zavora-ai/mcp-procurement` |
 | `mcp-zavora-supplier` | Sink — SRM sandbox (bridged) | `zavora-ai/mcp-supplier` |

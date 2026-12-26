@@ -153,7 +153,9 @@ mod tests {
         assert!(h[4].foreach.is_some());
         assert_eq!(h[4].target_agent, "pipeworx");
         assert_eq!(h[5].id, "1.discover");
-        assert_eq!(h[5].skill, "clutch.read");
+        assert_eq!(h[5].target_agent, "exa");
+        assert_eq!(h[5].skill, "web_search_exa");
+        assert!(!h[5].write, "web search is read-only");
         assert_eq!(h.last().unwrap().id, "6.audit.runs");
     }
 

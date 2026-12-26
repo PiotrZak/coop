@@ -55,6 +55,10 @@ fn skill_convention() {
     assert_eq!(for_skill("peer.message").unwrap(), Scope::ToolInvoke);
     assert_eq!(for_skill("task.execute").unwrap(), Scope::TaskExecute);
     assert_eq!(for_skill("agent.register").unwrap(), Scope::AgentRegister);
+    assert_eq!(for_skill("web_search_exa").unwrap(), Scope::TaskExecute);
+    assert_eq!(for_skill("web_fetch_exa").unwrap(), Scope::TaskExecute);
+    // Upstream dropped the procurement MCP read-skill shortcut; those tools need task:execute.
+    assert_eq!(for_skill("oc_coverage").unwrap(), Scope::TaskExecute);
 }
 
 #[test]
