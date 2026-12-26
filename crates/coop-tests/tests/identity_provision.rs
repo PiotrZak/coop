@@ -39,8 +39,8 @@ async fn mint_authn_revoke_roundtrip() {
     std::env::remove_var("COOP_REQUIRE_REDIS");
 
     let boot = bootstrap().await.expect("bootstrap redis");
-    let store = boot.store.expect("expected redis store");
-    let auth_store = store.auth();
+    let store = boot.store;
+    let auth_store = store.as_ref();
     let agent_id = format!("prov-test-{}", nanos());
     let principal = Principal {
         agent_id: agent_id.clone(),
@@ -64,7 +64,7 @@ async fn mint_authn_revoke_roundtrip() {
     assert_eq!(minted.hash, hash_api_key(&minted.plaintext));
     assert!(minted.identity_revision >= 2);
 
-    let lookup: Arc<dyn SharedSecretLookup> = Arc::new(auth_store.clone());
+    let lookup: Arc<dyn SharedSecretLookup> = store.clone();
     let identity = IdentityAuth::with_lookups(lookup, None, None);
     let (p, _) = identity
         .authenticate(&bearer(&minted.plaintext))

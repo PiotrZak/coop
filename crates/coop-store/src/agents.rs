@@ -1,50 +1,24 @@
 //! Agent registry persistence (adapters, routes, encrypted outbound secrets).
 //!
-//! Skills live under the agent: `coop:agent:{id}:skills` (SET). Global
-//! `coop:index:skill:*` keys are legacy and removed on write/migrate.
+//! Skills live under the agent: `coop:agent:{id}:skills` (SET).
 
-use crate::connectivity::RedisConn;
 use crate::crypto::{decrypt, encrypt};
 use crate::keys;
+use crate::store::CoopStore;
 use anyhow::{anyhow, bail, Context, Result};
 use coop_registry::{AgentBackendConfig, AgentBackendKind, AuthStyle, SkillRoute};
-use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 
-/// Redis-backed agent adapter registry (SRP: agents only).
-#[derive(Clone)]
-pub struct AgentStore {
-    conn: ConnectionManager,
-    kek: Option<[u8; 32]>,
-}
-
-impl AgentStore {
-    pub fn new(conn: &RedisConn, kek: Option<[u8; 32]>) -> Self {
-        Self {
-            conn: conn.manager(),
-            kek,
-        }
-    }
-
-    fn manager(&self) -> ConnectionManager {
-        self.conn.clone()
-    }
-
+impl CoopStore {
     pub async fn put_agent(&self, cfg: &AgentBackendConfig, enabled: bool) -> Result<()> {
         let mut conn = self.manager();
         let key = keys::agent(&cfg.id);
         let skills_key = keys::agent_skills(&cfg.id);
 
-        // Drop legacy skills_json + rebuild nested skills SET.
-        let _: () = conn.hdel(&key, "skills_json").await.unwrap_or(());
         let _: () = conn.del(&skills_key).await?;
         if !cfg.skills.is_empty() {
             let _: () = conn.sadd(&skills_key, &cfg.skills).await?;
         }
-
-        // Best-effort: remove this agent from any legacy global skill indexes.
-        self.clear_legacy_skill_indexes(&cfg.id, &cfg.skills)
-            .await?;
 
         redis::pipe()
             .hset(&key, "id", &cfg.id)
@@ -74,63 +48,11 @@ impl AgentStore {
         Ok(())
     }
 
-    /// Delete legacy `coop:index:skill:*` membership for this agent (and empty indexes).
-    async fn clear_legacy_skill_indexes(&self, agent_id: &str, skills: &[String]) -> Result<()> {
-        let mut conn = self.manager();
-        for skill in skills {
-            #[allow(deprecated)]
-            let idx = keys::index_skill(skill);
-            let _: () = conn.zrem(&idx, agent_id).await.unwrap_or(());
-            let n: isize = conn.zcard(&idx).await.unwrap_or(0);
-            if n == 0 {
-                let _: () = conn.del(&idx).await.unwrap_or(());
-            }
-        }
-        Ok(())
-    }
-
-    /// One-shot: move `skills_json` → `:skills` SET and delete leftover `coop:index:skill:*`.
-    pub async fn migrate_skills_under_agents(&self) -> Result<usize> {
-        let mut conn = self.manager();
-        let ids: Vec<String> = conn.smembers(keys::index_agents()).await?;
-        let mut migrated = 0usize;
-        for id in &ids {
-            let key = keys::agent(id);
-            let skills_key = keys::agent_skills(id);
-            let existing: isize = conn.exists(&skills_key).await?;
-            if existing == 0 {
-                if let Some(raw) = conn
-                    .hget::<_, _, Option<String>>(&key, "skills_json")
-                    .await?
-                {
-                    let skills: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
-                    if !skills.is_empty() {
-                        let _: () = conn.sadd(&skills_key, &skills).await?;
-                    }
-                    let _: () = conn.hdel(&key, "skills_json").await?;
-                    self.clear_legacy_skill_indexes(id, &skills).await?;
-                    migrated += 1;
-                }
-            }
-        }
-
-        // Sweep any remaining global skill indexes.
-        let legacy: Vec<String> = redis::cmd("KEYS")
-            .arg("coop:index:skill:*")
-            .query_async(&mut conn)
-            .await
-            .unwrap_or_default();
-        for k in legacy {
-            let _: () = conn.del(&k).await.unwrap_or(());
-        }
-        Ok(migrated)
-    }
-
     pub async fn put_agent_secret(&self, agent_id: &str, plaintext: &str) -> Result<()> {
-        let kek = self.kek.as_ref().ok_or_else(|| {
+        let kek = self.kek().ok_or_else(|| {
             anyhow!("COOP_SECRETS_KEK required to write agent `{agent_id}` secret")
         })?;
-        let blob = encrypt(plaintext, kek)?;
+        let blob = encrypt(plaintext, &kek)?;
         let mut conn = self.manager();
         let _: () = conn
             .set(keys::agent_secret(agent_id), blob)
@@ -182,69 +104,110 @@ impl AgentStore {
         let Some(blob) = blob else {
             return Ok(None);
         };
-        let kek = self.kek.as_ref().ok_or_else(|| {
+        let kek = self.kek().ok_or_else(|| {
             anyhow!("COOP_SECRETS_KEK required to decrypt agent `{agent_id}` secret")
         })?;
-        Ok(Some(decrypt(&blob, kek)?))
-    }
-
-    async fn load_skills(
-        &self,
-        id: &str,
-        map: &std::collections::HashMap<String, String>,
-    ) -> Result<Vec<String>> {
-        let mut conn = self.manager();
-        let skills_key = keys::agent_skills(id);
-        let mut skills: Vec<String> = conn.smembers(&skills_key).await.unwrap_or_default();
-        if skills.is_empty() {
-            // Legacy dual-read: HASH skills_json
-            if let Some(raw) = map.get("skills_json") {
-                skills = serde_json::from_str(raw).context("skills_json")?;
-            }
-        }
-        skills.sort();
-        Ok(skills)
+        Ok(Some(decrypt(&blob, &kek)?))
     }
 
     pub async fn get_agent(&self, id: &str) -> Result<Option<AgentBackendConfig>> {
         let mut conn = self.manager();
         let map: std::collections::HashMap<String, String> =
             conn.hgetall(keys::agent(id)).await.context("get agent")?;
-        if map.is_empty() {
+        if !is_active_agent(id, &map) {
             return Ok(None);
         }
-        if map.get("enabled").map(|s| s.as_str()) == Some("0") {
-            return Ok(None);
-        }
-        if map.get("kind").map(|s| s.as_str()) == Some("local_orchestrator") {
-            tracing::info!(agent_id = %id, "skipping retired local_orchestrator agent in Redis");
-            return Ok(None);
-        }
-
         let routes_map: std::collections::HashMap<String, String> =
             conn.hgetall(keys::agent_routes(id)).await?;
-        let mut routes = Vec::new();
-        for (_skill, json) in routes_map {
-            routes.push(serde_json::from_str(&json).context("skill route json")?);
-        }
-
-        let skills = self.load_skills(id, &map).await?;
-        let secret = self.get_agent_secret(id).await?.unwrap_or_default();
-        Ok(Some(agent_from_hash(&map, routes, skills, secret)?))
+        let skills: Vec<String> = conn
+            .smembers(keys::agent_skills(id))
+            .await
+            .unwrap_or_default();
+        let blob: Option<String> = conn.get(keys::agent_secret(id)).await?;
+        Ok(Some(self.build_agent(id, &map, routes_map, skills, blob)?))
     }
 
     pub async fn list_agents(&self) -> Result<Vec<AgentBackendConfig>> {
         let mut conn = self.manager();
         let ids: Vec<String> = conn.smembers(keys::index_agents()).await?;
-        let mut out = Vec::new();
-        for id in ids {
-            if let Some(cfg) = self.get_agent(&id).await? {
-                out.push(cfg);
-            }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut pipe = redis::pipe();
+        for id in &ids {
+            pipe.hgetall(keys::agent(id));
+        }
+        let maps: Vec<std::collections::HashMap<String, String>> =
+            pipe.query_async(&mut conn).await.context("list agents")?;
+        let active: Vec<(String, std::collections::HashMap<String, String>)> = ids
+            .into_iter()
+            .zip(maps)
+            .filter(|(id, map)| is_active_agent(id, map))
+            .collect();
+        if active.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut routes_pipe = redis::pipe();
+        let mut skills_pipe = redis::pipe();
+        let mut secret_pipe = redis::pipe();
+        for (id, _) in &active {
+            routes_pipe.hgetall(keys::agent_routes(id));
+            skills_pipe.smembers(keys::agent_skills(id));
+            secret_pipe.get(keys::agent_secret(id));
+        }
+        let routes_maps: Vec<std::collections::HashMap<String, String>> =
+            routes_pipe.query_async(&mut conn).await?;
+        let skills_lists: Vec<Vec<String>> = skills_pipe.query_async(&mut conn).await?;
+        let secret_blobs: Vec<Option<String>> = secret_pipe.query_async(&mut conn).await?;
+
+        let mut out = Vec::with_capacity(active.len());
+        for (((id, map), routes_map), (skills, blob)) in active
+            .into_iter()
+            .zip(routes_maps)
+            .zip(skills_lists.into_iter().zip(secret_blobs))
+        {
+            out.push(self.build_agent(&id, &map, routes_map, skills, blob)?);
         }
         out.sort_by_key(|b| b.priority);
         Ok(out)
     }
+
+    fn build_agent(
+        &self,
+        id: &str,
+        map: &std::collections::HashMap<String, String>,
+        routes_map: std::collections::HashMap<String, String>,
+        mut skills: Vec<String>,
+        secret_blob: Option<String>,
+    ) -> Result<AgentBackendConfig> {
+        let mut routes = Vec::with_capacity(routes_map.len());
+        for (_skill, json) in routes_map {
+            routes.push(serde_json::from_str(&json).context("skill route json")?);
+        }
+        skills.sort();
+        let secret = match secret_blob {
+            Some(blob) => {
+                let kek = self.kek().ok_or_else(|| {
+                    anyhow!("COOP_SECRETS_KEK required to decrypt agent `{id}` secret")
+                })?;
+                decrypt(&blob, &kek)?
+            }
+            None => String::new(),
+        };
+        agent_from_hash(map, routes, skills, secret)
+    }
+}
+
+fn is_active_agent(id: &str, map: &std::collections::HashMap<String, String>) -> bool {
+    if map.is_empty() || map.get("enabled").map(|s| s.as_str()) == Some("0") {
+        return false;
+    }
+    if map.get("kind").map(|s| s.as_str()) == Some("local_orchestrator") {
+        tracing::info!(agent_id = %id, "skipping retired local_orchestrator agent in Redis");
+        return false;
+    }
+    true
 }
 
 fn agent_from_hash(

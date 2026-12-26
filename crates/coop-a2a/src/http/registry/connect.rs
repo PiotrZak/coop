@@ -41,12 +41,8 @@ pub async fn connect_agent(
             let _guard = s.connect_lock.lock().await;
             if let Some(store) = &s.store {
                 let result = async {
+                    store.put_agent(prepared.backend.config(), true).await?;
                     store
-                        .agents()
-                        .put_agent(prepared.backend.config(), true)
-                        .await?;
-                    store
-                        .agents()
                         .put_mcp_scope(
                             prepared.backend.id(),
                             prepared.fleet_id.as_deref(),
@@ -54,10 +50,10 @@ pub async fn connect_agent(
                         )
                         .await?;
                     if let Some(fleet_id) = &prepared.fleet_id {
-                        let mut fleets = store.fleets().list_fleets().await?;
+                        let mut fleets = store.list_fleets().await?;
                         Fleet::ensure_system_in(&mut fleets, fleet_id, prepared.backend.id());
                         if let Some(fleet) = fleets.iter().find(|f| &f.id == fleet_id) {
-                            store.fleets().put_fleet(fleet).await?;
+                            store.put_fleet(fleet).await?;
                         }
                     }
                     anyhow::Ok(())

@@ -1,30 +1,13 @@
 //! Fleet roster persistence — edge SET + per-member HASH + reverse index.
 
-use crate::audit::{AuditEvent, AuditStore};
-use crate::connectivity::RedisConn;
 use crate::keys;
+use crate::records::AuditEvent;
+use crate::store::CoopStore;
 use anyhow::{anyhow, Context, Result};
 use coop_domain::{Fleet, FleetAgent, FleetRole, FleetStatus, MemberStatus};
-use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
 
-/// Redis-backed fleet roster (SRP: fleets only).
-#[derive(Clone)]
-pub struct FleetStore {
-    conn: ConnectionManager,
-}
-
-impl FleetStore {
-    pub fn new(conn: &RedisConn) -> Self {
-        Self {
-            conn: conn.manager(),
-        }
-    }
-
-    fn manager(&self) -> ConnectionManager {
-        self.conn.clone()
-    }
-
+impl CoopStore {
     pub async fn put_fleet(&self, fleet: &Fleet) -> Result<()> {
         let mut conn = self.manager();
         let key = keys::fleet(&fleet.id);
@@ -37,11 +20,6 @@ impl FleetStore {
             .ok()
             .flatten()
             .and_then(|r| r.parse().ok());
-
-        // Drop legacy blob + rebuild edges from domain snapshot.
-        #[allow(deprecated)]
-        let legacy = keys::fleet_members(&fleet.id);
-        let _: () = conn.del(&legacy).await.unwrap_or(());
 
         let existing_ids: Vec<String> = conn.smembers(&member_ids_key).await.unwrap_or_default();
         for old_id in &existing_ids {
@@ -84,8 +62,8 @@ impl FleetStore {
             .await
             .context("put fleet")?;
 
-        let _ = AuditStore::from_manager(self.conn.clone())
-            .append(&AuditEvent {
+        let _ = self
+            .append_audit(&AuditEvent {
                 actor_id: "hub".into(),
                 action: "fleet.updated".into(),
                 fleet_id: Some(fleet.id.clone()),
@@ -124,11 +102,61 @@ impl FleetStore {
     pub async fn list_fleets(&self) -> Result<Vec<Fleet>> {
         let mut conn = self.manager();
         let ids: Vec<String> = conn.smembers(keys::index_fleets()).await?;
-        let mut out = Vec::new();
-        for id in ids {
-            if let Some(f) = self.get_fleet(&id).await? {
-                out.push(f);
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut fleet_pipe = redis::pipe();
+        let mut members_pipe = redis::pipe();
+        for id in &ids {
+            fleet_pipe.hgetall(keys::fleet(id));
+            members_pipe.smembers(keys::fleet_member_ids(id));
+        }
+        let maps: Vec<std::collections::HashMap<String, String>> = fleet_pipe
+            .query_async(&mut conn)
+            .await
+            .context("list fleets")?;
+        let member_id_lists: Vec<Vec<String>> = members_pipe
+            .query_async(&mut conn)
+            .await
+            .context("list fleet member ids")?;
+
+        let active: Vec<(
+            String,
+            std::collections::HashMap<String, String>,
+            Vec<String>,
+        )> = ids
+            .into_iter()
+            .zip(maps.into_iter().zip(member_id_lists))
+            .filter(|(_, (map, _))| !map.is_empty())
+            .map(|(id, (map, member_ids))| (id, map, member_ids))
+            .collect();
+
+        let total_members: usize = active.iter().map(|(_, _, mids)| mids.len()).sum();
+        let mut member_maps = if total_members > 0 {
+            let mut pipe = redis::pipe();
+            for (fleet_id, _, mids) in &active {
+                for agent_id in mids {
+                    pipe.hgetall(keys::fleet_member(fleet_id, agent_id));
+                }
             }
+            pipe.query_async::<Vec<std::collections::HashMap<String, String>>>(&mut conn)
+                .await?
+                .into_iter()
+        } else {
+            Vec::new().into_iter()
+        };
+
+        let mut out = Vec::with_capacity(active.len());
+        for (_id, map, mids) in active {
+            let mut agents = Vec::with_capacity(mids.len());
+            for agent_id in mids {
+                if let Some(mmap) = member_maps.next() {
+                    if !mmap.is_empty() {
+                        agents.push(member_from_hash(&agent_id, &mmap));
+                    }
+                }
+            }
+            out.push(fleet_from_hash(&map, agents)?);
         }
         Ok(out)
     }
@@ -139,44 +167,21 @@ impl FleetStore {
             .smembers(keys::fleet_member_ids(fleet_id))
             .await
             .unwrap_or_default();
-        if !ids.is_empty() {
-            let mut agents = Vec::with_capacity(ids.len());
-            for agent_id in ids {
-                let map: std::collections::HashMap<String, String> = conn
-                    .hgetall(keys::fleet_member(fleet_id, &agent_id))
-                    .await?;
-                if map.is_empty() {
-                    continue;
-                }
-                agents.push(member_from_hash(&agent_id, &map));
-            }
-            return Ok(agents);
+        if ids.is_empty() {
+            return Ok(Vec::new());
         }
-
-        // Dual-read legacy HASH blob once (pre-schema-2).
-        #[allow(deprecated)]
-        let legacy_key = keys::fleet_members(fleet_id);
-        let legacy: std::collections::HashMap<String, String> = conn.hgetall(legacy_key).await?;
-        let mut agents = Vec::new();
-        for (agent_id, json) in legacy {
-            let v: serde_json::Value = serde_json::from_str(&json).context("fleet member json")?;
-            let tenant = v
-                .get("tenant")
-                .and_then(|t| t.as_str())
-                .unwrap_or("shared")
-                .to_string();
-            let status = match v.get("status").and_then(|s| s.as_str()).unwrap_or("active") {
-                "suspended" => MemberStatus::Suspended,
-                _ => MemberStatus::Active,
-            };
-            agents.push(FleetAgent {
-                id: agent_id,
-                tenant,
-                role: FleetRole::System,
-                status,
-            });
+        let mut pipe = redis::pipe();
+        for agent_id in &ids {
+            pipe.hgetall(keys::fleet_member(fleet_id, agent_id));
         }
-        Ok(agents)
+        let maps: Vec<std::collections::HashMap<String, String>> =
+            pipe.query_async(&mut conn).await?;
+        Ok(ids
+            .into_iter()
+            .zip(maps)
+            .filter(|(_, map)| !map.is_empty())
+            .map(|(agent_id, map)| member_from_hash(&agent_id, &map))
+            .collect())
     }
 }
 

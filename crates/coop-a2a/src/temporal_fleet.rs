@@ -314,7 +314,7 @@ fn persist_run_start(
         updated_at,
     };
     tokio::spawn(async move {
-        if let Err(e) = store.runs().put(&run).await {
+        if let Err(e) = store.put_run(&run).await {
             tracing::debug!(error = %e, "run persist skipped");
         }
     });

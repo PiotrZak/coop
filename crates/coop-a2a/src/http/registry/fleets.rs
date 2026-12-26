@@ -390,7 +390,7 @@ fn require_if_match(headers: &HeaderMap, current: u64) -> Result<(), axum::respo
 
 async fn load_fleets(s: &AppState) -> Result<Vec<Fleet>, axum::response::Response> {
     if let Some(store) = &s.store {
-        store.fleets().list_fleets().await.map_err(|e| {
+        store.list_fleets().await.map_err(|e| {
             json_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 format!("stale_authorization_state: {e}"),
@@ -403,7 +403,7 @@ async fn load_fleets(s: &AppState) -> Result<Vec<Fleet>, axum::response::Respons
 
 async fn load_fleet(s: &AppState, id: &str) -> Result<Option<Fleet>, axum::response::Response> {
     if let Some(store) = &s.store {
-        store.fleets().get_fleet(id).await.map_err(|e| {
+        store.get_fleet(id).await.map_err(|e| {
             json_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 format!("stale_authorization_state: {e}"),
@@ -421,7 +421,7 @@ async fn load_fleet(s: &AppState, id: &str) -> Result<Option<Fleet>, axum::respo
 
 async fn persist_fleet(s: &AppState, fleet: &Fleet) -> Result<(), axum::response::Response> {
     if let Some(store) = &s.store {
-        if let Err(e) = store.fleets().put_fleet(fleet).await {
+        if let Err(e) = store.put_fleet(fleet).await {
             return Err(json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("persist_failed: {e}"),

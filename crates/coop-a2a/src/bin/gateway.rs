@@ -114,24 +114,18 @@ async fn main() -> Result<()> {
     let agents = connect_backends(&boot.registry).await?;
     let auth = Arc::new(boot.auth);
     let mut mcp = mcp_bindings_from_registry(&boot.registry);
-    if let Some(store) = &boot.store {
-        for binding in &mut mcp {
-            (binding.fleet_id, binding.for_agent) =
-                store.agents().get_mcp_scope(&binding.id).await?;
-        }
+    for binding in &mut mcp {
+        (binding.fleet_id, binding.for_agent) = boot.store.get_mcp_scope(&binding.id).await?;
     }
     let fleets = Arc::new(RwLock::new(boot.registry.fleets.clone()));
-    let mut hub = HubService::new(auth.clone(), agents, fleets.clone());
-    if let Some(store) = &boot.store {
-        hub = hub.with_store(store.clone());
-    }
+    let hub = HubService::new(auth.clone(), agents, fleets.clone()).with_store(boot.store.clone());
     let state = AppState {
         public_url: format!("http://{}", args.addr),
         hub,
         auth,
         fleets,
         mcp: Arc::new(RwLock::new(mcp)),
-        store: boot.store,
+        store: Some(boot.store),
         connect_lock: Arc::new(tokio::sync::Mutex::new(())),
         temporal: TemporalConfig::from_env(),
     };
