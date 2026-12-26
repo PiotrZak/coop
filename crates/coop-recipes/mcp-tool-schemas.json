@@ -220,7 +220,7 @@
     },
     "pipeworx": {
       "transport": "http",
-      "url": "https://gateway.pipeworx.io/open-contracting",
+      "url": "https://gateway.pipeworx.io/open-contracting/mcp/",
       "source": "live tools/list",
       "discovered_tool_count": 8375,
       "tool_count": 4,

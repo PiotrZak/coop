@@ -52,18 +52,25 @@ fn opt(s: Option<String>) -> Option<String> {
 
 impl ConnectRequest {
     fn into_config(self) -> Result<(AgentBackendConfig, Option<String>, Option<String>), String> {
-        let base_url = self.base_url.trim().trim_end_matches('/').to_string();
-        if base_url.is_empty() {
-            return Err("base_url required".into());
-        }
-        let secret = self.auth_secret.trim();
         let kind = self
             .kind
             .as_deref()
             .unwrap_or("agents_http")
             .trim()
             .to_ascii_lowercase();
-        // MCP may be anonymous (e.g. Pipeworx OCDS); other kinds need a secret.
+        let trimmed = self.base_url.trim();
+        // MCP base_url is the complete endpoint; preserve its path and trailing slash.
+        let base_url = if kind == "mcp" {
+            trimmed.to_string()
+        } else {
+            trimmed.trim_end_matches('/').to_string()
+        };
+        if base_url.is_empty() {
+            return Err("base_url required".into());
+        }
+        let secret = self.auth_secret.trim();
+        // MCP may be anonymous (Pipeworx OCDS, Exa keyless search/fetch).
+        // Other kinds need a secret.
         if secret.is_empty() && kind != "mcp" {
             return Err("auth_secret required".into());
         }
@@ -184,4 +191,54 @@ pub fn commit(
     });
 
     Connected { id, mcp: mcp_ad }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_connect_keeps_plain_mcp_path() {
+        let req: ConnectRequest = serde_json::from_value(serde_json::json!({
+            "base_url": "https://mcp.example/mcp",
+            "auth_secret": "",
+            "kind": "mcp"
+        }))
+        .unwrap();
+        let (cfg, _, _) = req.into_config().unwrap();
+        assert_eq!(cfg.base_url, "https://mcp.example/mcp");
+    }
+
+    #[test]
+    fn mcp_connect_keeps_trailing_slash() {
+        let req: ConnectRequest = serde_json::from_value(serde_json::json!({
+            "id": "exa",
+            "base_url": "https://mcp.exa.ai/mcp/",
+            "auth_secret": "",
+            "kind": "mcp"
+        }))
+        .unwrap();
+        let (cfg, _, _) = req.into_config().unwrap();
+        assert_eq!(cfg.base_url, "https://mcp.exa.ai/mcp/");
+    }
+
+    #[test]
+    fn mcp_connect_keeps_root_and_custom_urls() {
+        for url in [
+            "https://mcp.example",
+            "https://mcp.example/",
+            "https://mcp.example/custom",
+            "https://mcp.example/custom/",
+            "https://mcp.example/custom/?key=value",
+        ] {
+            let req: ConnectRequest = serde_json::from_value(serde_json::json!({
+                "base_url": format!("  {url}  "),
+                "auth_secret": "",
+                "kind": "mcp"
+            }))
+            .unwrap();
+            let (cfg, _, _) = req.into_config().unwrap();
+            assert_eq!(cfg.base_url, url);
+        }
+    }
 }

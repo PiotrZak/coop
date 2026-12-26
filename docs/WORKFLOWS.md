@@ -80,12 +80,13 @@ Optional LangGraph **clause interrupt** (`status: needs_clause_review`) feeds th
 
 ## 4. Procurement MCP Backends
 
-Coop's MCP adapter is **Streamable HTTP only**. Connect stdio servers behind an HTTP bridge. On `POST /agents/connect`, Coop calls `tools/list` and saves skills to `coop:agent:{id}:skills`.
+Coop's MCP adapter is **Streamable HTTP only**. Set `base_url` to the complete MCP endpoint; Coop sends requests to that URL exactly as registered. Connect stdio servers behind an HTTP bridge. On `POST /agents/connect`, Coop calls `tools/list` and saves skills to `coop:agent:{id}:skills`.
 
 | Backend id | Role | Upstream | Key skills |
 |------------|------|----------|------------|
 | `mcp-lindle` | **Source** — tenant Neo4j graph (`X-Tenant-ID`) | `{AGENTS_SERVICE_URL}/mcp` | `list-all-suppliers`, `list-all-contracts`, `list-all-invoices`, `supplier-lookup`, `vendor-risk-analysis`, `top-risk-suppliers`, `renewal-impact-analysis`, `supplier-concentration-analysis`, `obligation-status-check`, `contract-dependency-lookup` |
-| `pipeworx` | **Sink** — live OCDS (auth optional) | `https://gateway.pipeworx.io/open-contracting` | `oc_coverage`, `oc_tender_search`, `oc_recent`, `oc_process_history` |
+| `pipeworx` | **Sink** — live OCDS (auth optional) | `https://gateway.pipeworx.io/open-contracting/mcp/` | `oc_coverage`, `oc_tender_search`, `oc_recent`, `oc_process_history` |
+| `exa` | Public web search/fetch. | `https://mcp.exa.ai/mcp` | `web_search_exa`, `web_fetch_exa` |
 | `mcp-enterprise-proc` | Sink — policy/RFQ/budget (bridged) | `kendrickjr/procurement-mcp-server` | `search_policy`, `assess_supplier_risk`, `check_budget_availability`, `generate_rfq`, `spend_by_category` |
 | `mcp-zavora-proc` | Sink — S2P sandbox, 37 tools (bridged) | `zavora-ai/mcp-procurement` | `supplier_list`, `supplier_get`, `rfq_create`, `spend_analysis` |
 | `mcp-zavora-supplier` | Sink — SRM sandbox, 34 tools (bridged) | `zavora-ai/mcp-supplier` | `list_suppliers`, `get_supplier`, `find_item_sources`, `scorecard` |
@@ -96,7 +97,8 @@ Never reuse bare id `mcp` for multiple servers.
 - `docker-compose.procurement-mcp.yml` runs mock Streamable-HTTP fronts ([`scripts/mock_mcp_http.py`](../scripts/mock_mcp_http.py)) on `:7801`–`:7803`. Replace with real stdio→HTTP bridges for live Zavora/Kendrickjr calls.
 - One-shot local flow: `./scripts/up-procurement-mcp.sh` then `./scripts/run-capability-journey-acme.sh`.
 - Manual connect: `./scripts/connect-procurement-mcps.sh` (set `MCP_ENTERPRISE_PROC_URL`, `MCP_ZAVORA_PROC_URL`, `MCP_ZAVORA_SUPPLIER_URL`).
-- CI smokes (in-process mock): `cargo test -p coop-a2a --bin coop-gateway smoke_mcp`. Live Pipeworx: add `live_mcp_open_contracting -- --ignored --nocapture`.
+- CI smokes (in-process mock): `cargo test -p coop-a2a --bin coop-gateway smoke_mcp`. Live Pipeworx and Exa stay `#[ignore]`.
+- `1.discover` needs a caller query: `steps["1.discover"].query` (preferred) or shared `data.query`. Missing `query` fails the hop before Exa is called.
 
 ---
 
@@ -107,7 +109,7 @@ Invoke via `POST /a2a` (`skill: "procurement.sequence"`, `target_agent: "procure
 | `on` event | Question | Hop summary |
 |------------|----------|-------------|
 | `risk.renewal.market_scan` | Risky/renewing suppliers with public tenders? | `1.signal.suppliers` (`list-all-suppliers`) → `1.signal.risk` (`top-risk-suppliers`) → `1.signal.renewals` (`renewal-impact-analysis`) → `2.market.coverage` (`oc_coverage`) → `3.market.tenders` (foreach `oc_tender_search`, cap 10) |
-| `capability.journey` | Full capability path | Same 5 signal/market hops → `1.discover` (`clutch.read`) → `2.analyze.*` (`investigate.execute`, `correlate.execute`, `finance.read`) → `3.decide` (`vote`) → `4.negotiate.*` (`negotiate.execute`, `lindle.negotiate`) → `5.act.contract_request` → `6.audit.runs` |
+| `capability.journey` | Full capability path | Same 5 signal/market hops → `1.discover` (`exa` / `web_search_exa`; caller supplies `query`) → `2.analyze.*` (`investigate.execute`, `correlate.execute`, `finance.read`) → `3.decide` (`vote`) → `4.negotiate.*` (`negotiate.execute`, `lindle.negotiate`) → `5.act.contract_request` → `6.audit.runs` |
 | `tenant.renewal_watch` | Renewals → alternatives → RFQ? | `renewal-impact-analysis` → `list-all-contracts` → `obligation-status-check` → `oc_coverage` → foreach `oc_tender_search` → `search_policy` → `check_budget_availability` → `generate_rfq` (write) → `rfq_create` (write) |
 | `tenant.supplier_risk` | Risky suppliers + market/SRM? | `list-all-suppliers` → `top-risk-suppliers` → foreach `vendor-risk-analysis` → `assess_supplier_risk` → `search_policy` → `scorecard` → `find_item_sources` → foreach `oc_tender_search` |
 | `tenant.concentration` | Single-source & spend elsewhere? | `list-all-suppliers` → `supplier-concentration-analysis` → `top-risk-suppliers` → `oc_coverage` → foreach `oc_tender_search` → `oc_recent` → `spend_by_category` → `spend_analysis` → `find_item_sources` |

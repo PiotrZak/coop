@@ -86,11 +86,10 @@ pub fn mcp_config_with_auth(
     skills: Vec<String>,
     auth_style: AuthStyle,
 ) -> AgentBackendConfig {
-    let base_url = base_url.into().trim_end_matches('/').to_string();
     AgentBackendConfig {
         id: id.into(),
         kind: AgentBackendKind::Mcp,
-        base_url,
+        base_url: base_url.into().trim().to_string(),
         auth_secret: auth_secret.into(),
         auth_style,
         health_path: "/mcp/".into(),

@@ -24,3 +24,24 @@ pub fn for_skill(skill: &str) -> Result<Scope> {
         Scope::TaskExecute
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skills_map_to_expected_scopes() {
+        assert_eq!(for_skill("task.read").unwrap(), Scope::TaskRead);
+        assert_eq!(for_skill("agent.consult").unwrap(), Scope::AgentConsult);
+        assert_eq!(for_skill("peer.message").unwrap(), Scope::ToolInvoke);
+        for skill in [
+            "oc_coverage",
+            "search_policy",
+            "list-all-suppliers",
+            "web_search_exa",
+            "web_fetch_exa",
+        ] {
+            assert_eq!(for_skill(skill).unwrap(), Scope::TaskExecute, "{skill}");
+        }
+    }
+}

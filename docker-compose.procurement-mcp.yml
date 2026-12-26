@@ -5,9 +5,9 @@
 #   docker compose -f docker-compose.yml -f docker-compose.procurement-mcp.yml \
 #     --profile procurement-mcp up -d
 #   # From host→gateway in Docker, use compose DNS in connect script:
-#   export MCP_ENTERPRISE_PROC_URL=http://mcp-enterprise-proc:8080
-#   export MCP_ZAVORA_PROC_URL=http://mcp-zavora-proc:8080
-#   export MCP_ZAVORA_SUPPLIER_URL=http://mcp-zavora-supplier:8080
+#   export MCP_ENTERPRISE_PROC_URL=http://mcp-enterprise-proc:8080/mcp/
+#   export MCP_ZAVORA_PROC_URL=http://mcp-zavora-proc:8080/mcp/
+#   export MCP_ZAVORA_SUPPLIER_URL=http://mcp-zavora-supplier:8080/mcp/
 #   ./scripts/connect-procurement-mcps.sh
 #
 # Default: Python Streamable-HTTP stand-ins (scripts/mock_mcp_http.py) so connect

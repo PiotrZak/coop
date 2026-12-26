@@ -94,9 +94,9 @@ else
 fi
 
 # URLs must be reachable from inside coop-gateway container.
-export MCP_ENTERPRISE_PROC_URL="${MCP_ENTERPRISE_PROC_URL:-http://mcp-enterprise-proc:8080}"
-export MCP_ZAVORA_PROC_URL="${MCP_ZAVORA_PROC_URL:-http://mcp-zavora-proc:8080}"
-export MCP_ZAVORA_SUPPLIER_URL="${MCP_ZAVORA_SUPPLIER_URL:-http://mcp-zavora-supplier:8080}"
+export MCP_ENTERPRISE_PROC_URL="${MCP_ENTERPRISE_PROC_URL:-http://mcp-enterprise-proc:8080/mcp/}"
+export MCP_ZAVORA_PROC_URL="${MCP_ZAVORA_PROC_URL:-http://mcp-zavora-proc:8080/mcp/}"
+export MCP_ZAVORA_SUPPLIER_URL="${MCP_ZAVORA_SUPPLIER_URL:-http://mcp-zavora-supplier:8080/mcp/}"
 export COOP_URL KEY
 export MCP_FOR_AGENT="${MCP_FOR_AGENT:-agents-http}"
 export LINDLE_TENANT_ID="$TENANT"
