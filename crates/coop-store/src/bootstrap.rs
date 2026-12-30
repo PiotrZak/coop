@@ -3,7 +3,7 @@
 use crate::crypto::derive_kek;
 use crate::store::{CoopStore, RedisConn, StoreConfig};
 use anyhow::{Context, Result};
-use coop_identity::IdentityAuth;
+use coop_identity::{IdentityAuth, JwtAuth};
 use coop_registry::{default_agent_routes, reconcile_backends, AgentBackendConfig, RegistryConfig};
 use std::sync::Arc;
 
@@ -52,7 +52,13 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         .map(|raw| derive_kek(raw))
         .transpose()?;
     let store = Arc::new(CoopStore::new(conn, kek).with_result_ttl(store_cfg.result_ttl_secs));
-    let auth = IdentityAuth::with_lookups(store.clone(), None, None);
+    let jwt = jwt_from_env()?;
+    if jwt.is_some() {
+        tracing::info!(
+            "JWT AuthN enabled (COOP_JWT_ISSUER / COOP_JWT_AUDIENCE / COOP_JWT_HS256_SECRET)"
+        );
+    }
+    let auth = IdentityAuth::with_lookups(store.clone(), jwt, None);
 
     let mut backends = store.list_agents().await?;
     if !backends.is_empty() {
@@ -77,6 +83,28 @@ pub async fn bootstrap_with(cfg: AppConfig) -> Result<BootstrappedStore> {
         auth,
         registry,
     })
+}
+
+/// Optional HS256 JWT AuthN from env (grants `Medium` assurance for OAuth2/OIDC tokens).
+/// Requires all three of `COOP_JWT_ISSUER`, `COOP_JWT_AUDIENCE`, `COOP_JWT_HS256_SECRET`.
+fn jwt_from_env() -> Result<Option<JwtAuth>> {
+    let issuer = non_empty_env("COOP_JWT_ISSUER");
+    let audience = non_empty_env("COOP_JWT_AUDIENCE");
+    let secret = non_empty_env("COOP_JWT_HS256_SECRET");
+    match (issuer, audience, secret) {
+        (None, None, None) => Ok(None),
+        (Some(iss), Some(aud), Some(sec)) => Ok(Some(JwtAuth::hs256(iss, aud, sec.as_bytes()))),
+        _ => anyhow::bail!(
+            "partial JWT config: set all of COOP_JWT_ISSUER, COOP_JWT_AUDIENCE, and COOP_JWT_HS256_SECRET"
+        ),
+    }
+}
+
+fn non_empty_env(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// Merge code skill catalog into persisted AgentsHttp entries.
