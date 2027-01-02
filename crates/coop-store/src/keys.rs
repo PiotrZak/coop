@@ -59,6 +59,29 @@ pub fn index_agents() -> &'static str {
     "coop:index:agents"
 }
 
+// ── Graph overlays — `coop:graph:*` / `coop:overlay:*` ─────────────────
+
+pub fn graph(id: &str) -> String {
+    format!("coop:graph:{id}")
+}
+
+pub fn index_graphs() -> &'static str {
+    "coop:index:graphs"
+}
+
+pub fn overlay(agent_id: &str, skill: &str) -> String {
+    format!("coop:overlay:{agent_id}:{skill}")
+}
+
+/// SET of overlay skill ids bound to this agent.
+pub fn agent_overlays(agent_id: &str) -> String {
+    format!("coop:agent:{agent_id}:overlays")
+}
+
+pub fn index_overlays() -> &'static str {
+    "coop:index:overlays"
+}
+
 // ── Registry fleets — `coop:fleet:*` ──────────────────────────────────
 
 pub fn fleet(id: &str) -> String {
@@ -153,6 +176,19 @@ mod tests {
         assert_eq!(
             run_folder("procurement", "nvidia", "nvidia-risk-1"),
             "coop:run:procurement:nvidia:nvidia-risk-1"
+        );
+    }
+
+    #[test]
+    fn overlay_keys_keep_skill_dots() {
+        assert_eq!(graph("g1"), "coop:graph:g1");
+        assert_eq!(
+            overlay("agents-http", "contract.draft"),
+            "coop:overlay:agents-http:contract.draft"
+        );
+        assert_eq!(
+            agent_overlays("agents-http"),
+            "coop:agent:agents-http:overlays"
         );
     }
 }

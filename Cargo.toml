@@ -6,6 +6,7 @@ members = [
     "crates/coop-recipes",
     "crates/coop-identity",
     "crates/coop-store",
+    "crates/coop-graph",
     "crates/coop-a2a",
     "crates/coop-temporal",
     "crates/coop-tests",

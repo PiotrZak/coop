@@ -406,6 +406,7 @@ dependencies = [
  "axum",
  "clap",
  "coop-domain",
+ "coop-graph",
  "coop-identity",
  "coop-registry",
  "coop-store",
@@ -430,6 +431,17 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "coop-graph"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -471,6 +483,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "coop-domain",
+ "coop-graph",
  "coop-identity",
  "coop-registry",
  "hex",
@@ -517,6 +530,7 @@ dependencies = [
  "axum",
  "coop-a2a",
  "coop-domain",
+ "coop-graph",
  "coop-identity",
  "coop-registry",
  "coop-store",

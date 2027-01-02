@@ -3,6 +3,10 @@ use coop_identity::AuthScheme;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+fn is_false(flag: &bool) -> bool {
+    !*flag
+}
+
 /// A2A Agent Card (hub manifest).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentCard {
@@ -22,6 +26,8 @@ pub struct Skill {
     pub name: String,
     pub description: String,
     pub scopes: Vec<Scope>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub overlay: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,22 +147,52 @@ pub fn build_card(
     agents: &crate::agent_backend::AgentRegistry,
     auth: &coop_identity::IdentityAuth,
     mcp: &[McpBinding],
+    overlays: &[coop_graph::OverlayBinding],
+    overlay_runs: impl Fn(&str, &str) -> bool,
 ) -> AgentCard {
+    let catalog = agents.skill_catalog();
+    let mut skills: Vec<Skill> = catalog
+        .iter()
+        .map(|(id, via)| Skill {
+            name: id.clone(),
+            description: format!("via agent `{via}`"),
+            scopes: coop_registry::for_skill(id).into_iter().collect(),
+            id: id.clone(),
+            overlay: false,
+        })
+        .collect();
+    for binding in overlays {
+        if !overlay_runs(&binding.agent, &binding.skill) {
+            continue;
+        }
+        if let Some((_, via)) = catalog.iter().find(|(id, _)| id == &binding.skill) {
+            if via == &binding.agent {
+                if let Some(existing) = skills.iter_mut().find(|skill| skill.id == binding.skill) {
+                    existing.overlay = true;
+                    existing.description = format!("via agent `{}` (overlay)", binding.agent);
+                }
+            }
+            continue;
+        }
+        if skills.iter().any(|skill| skill.id == binding.skill) {
+            continue;
+        }
+        skills.push(Skill {
+            id: binding.skill.clone(),
+            name: binding.skill.clone(),
+            description: format!("via agent `{}` (overlay)", binding.agent),
+            scopes: coop_registry::for_skill(&binding.skill)
+                .into_iter()
+                .collect(),
+            overlay: true,
+        });
+    }
     AgentCard {
         name: "coop-gateway".into(),
         description: "Auth hub — route A2A to registered agent adapters.".into(),
         url: public_url.into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        skills: agents
-            .skill_catalog()
-            .into_iter()
-            .map(|(id, via)| Skill {
-                name: id.clone(),
-                description: format!("via agent `{via}`"),
-                scopes: coop_registry::for_skill(&id).into_iter().collect(),
-                id,
-            })
-            .collect(),
+        skills,
         security: security_for_auth(auth.jwt_enabled(), auth.mtls_enabled()),
         capabilities: AgentCapabilities {
             extensions: mcp.iter().map(McpBinding::to_extension).collect(),

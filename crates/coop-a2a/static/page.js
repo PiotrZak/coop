@@ -50,7 +50,7 @@ export class App {
           doesNotOwn: [
             'Deal / RFQ / contract truth (Lindle)',
             'Durable multi-day waits (Temporal worker)',
-            'LangGraph execution (planned coop-graph crate)',
+            'LangGraph overlay execution (planned coop-graph crate)',
           ],
           endpoints: [
             'GET /.well-known/agent.json',

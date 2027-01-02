@@ -5,6 +5,7 @@ pub mod auth;
 mod bootstrap;
 mod crypto;
 pub mod fleets;
+pub mod graphs;
 pub mod keys;
 pub mod records;
 mod store;

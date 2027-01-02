@@ -1,6 +1,6 @@
 # Coop Gateway API, Agent Registration & Trust Guide
 
-This document describes the HTTP / A2A JSON-RPC API served by `coop-gateway` (`coop-a2a`), how to register backend agents via `POST /agents/connect`, and how Coop's trust, assurance, and RBAC model works.
+This document describes the HTTP / A2A JSON-RPC API served by `coop-gateway` (`coop-a2a`), how to register backend agents via `POST /agents/connect`, and how Coop's trust, assurance, and RBAC model works. Graph and overlay endpoints persist Redis skill overlays; see [LANGGRAPH.md](./LANGGRAPH.md). Hands-on G1 curls: [LANGGRAPH_TEST.md](./LANGGRAPH_TEST.md).
 
 ---
 
@@ -14,6 +14,12 @@ This document describes the HTTP / A2A JSON-RPC API served by `coop-gateway` (`c
 | `GET /whoami` | Any valid credential (`Low+`) | — | Inspect resolved `Principal`, `roles`, `assurance`, and `identity_revision` |
 | `POST /a2a` | Any valid credential (`Low+`) | Derived from `skill` | A2A JSON-RPC 2.0 `message/send` dispatch (one hop) |
 | `POST /agents/connect` | `High` (mTLS; or `COOP_DEV_ASSURANCE_RELAX=1` in dev) | `agent:register` | Health-check, discover (MCP `tools/list`), and register a backend |
+| `PUT /graphs/{id}` | `High` | `agent:register` | Create or replace a graph definition, then compile |
+| `GET /graphs/{id}` | `Low+` | `agent:read` | Read a graph definition |
+| `DELETE /graphs/{id}` | `High` | `agent:register` | Delete a graph if no overlay still binds it |
+| `PUT /agents/{id}/overlays/{skill}` | `High` | `agent:register` | Create or replace a skill overlay binding |
+| `GET /agents/{id}/overlays` | `Low+` | `agent:read` | List overlay bindings for one agent |
+| `DELETE /agents/{id}/overlays/{skill}` | `High` | `agent:register` | Remove a skill overlay binding |
 | `POST /identity/principals` | `High` | `policy:write` | Create a principal (`identity_revision = 1`) |
 | `GET /identity/principals/{id}` | `Low+` | `audit:read` | Read principal + linked credential refs |
 | `PATCH /identity/principals/{id}` | `High` | `policy:write` | Update principal & bump `identity_revision` |

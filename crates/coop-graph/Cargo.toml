@@ -1,0 +1,15 @@
+[package]
+name = "coop-graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "In-hop skill overlay runner — compile Redis graph definitions and execute one hop"
+
+[dependencies]
+async-trait = "0.1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true }

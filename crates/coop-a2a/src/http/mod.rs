@@ -12,8 +12,9 @@ pub use identity::{
     whoami, CreatePrincipalBody, MintApiKeyBody, PatchPrincipalBody,
 };
 pub use registry::{
-    agent_card, connect_agent, create_fleet, delete_fleet_member, get_fleet, list_fleets,
-    patch_fleet, put_fleet_member, CreateFleetBody, PatchFleetBody, UpsertMemberBody,
+    agent_card, connect_agent, create_fleet, delete_fleet_member, delete_graph, delete_overlay,
+    get_fleet, get_graph, list_fleets, list_overlays, patch_fleet, put_fleet_member, put_graph,
+    put_overlay, CreateFleetBody, PatchFleetBody, UpsertMemberBody,
 };
 pub use results::{get_result, get_run};
 pub use routing::a2a_rpc;

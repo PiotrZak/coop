@@ -1,6 +1,7 @@
 //! Routing BC — AuthN -> skill AuthZ -> membership -> dispatch -> audit.
 
 mod membership;
+mod overlay;
 mod results;
 
 use crate::agent_backend::{AgentBackend, AgentRegistry};
@@ -30,6 +31,7 @@ pub struct HubService {
     fleets: Arc<RwLock<Vec<Fleet>>>,
     /// When set, AuthZ refreshes roster from Registry (fail closed on error).
     store: Option<Arc<coop_store::CoopStore>>,
+    graphs: Arc<RwLock<coop_graph::CompiledCatalog>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -98,6 +100,7 @@ impl HubService {
             agents,
             fleets,
             store: None,
+            graphs: Arc::new(RwLock::new(coop_graph::CompiledCatalog::new())),
         }
     }
 
@@ -167,7 +170,7 @@ impl HubService {
         req: JsonRpcRequest,
     ) -> Result<JsonRpcResponse, HubError> {
         self.sync_fleets().await?;
-        let primary = self.resolve_agent(target, skill)?;
+        let primary = self.resolve_effective(target, skill)?;
         let target_id = primary.id().to_string();
         let _authz_req = auth.principal.authorization_request(
             "a2a.message_send",
@@ -214,7 +217,7 @@ impl HubService {
         let explicit = target.is_some();
         let result = observe_root("a2a.message_send", attrs, |sink| async move {
             match self
-                .dispatch_with_fallback(auth, primary, explicit, skill, &req)
+                .dispatch_hop(auth, primary, explicit, skill, &req)
                 .await
             {
                 Ok(mut resp) => {
@@ -334,17 +337,22 @@ impl HubService {
         membership::authorize_fleet_target(&fleets, principal, target_id, assurance)
     }
 
-    fn resolve_agent(
+    async fn dispatch_hop(
         &self,
-        target: Option<&str>,
+        auth: &AuthContext,
+        primary: Arc<dyn AgentBackend>,
+        explicit_target: bool,
         skill: &str,
-    ) -> Result<Arc<dyn AgentBackend>, HubError> {
-        self.agents
-            .resolve(target, skill)
-            .map_err(|message| HubError::BadRequest {
-                code: -32602,
-                message,
-            })
+        req: &JsonRpcRequest,
+    ) -> Result<JsonRpcResponse, HubError> {
+        if self.should_run_overlay(primary.as_ref(), skill) {
+            let stack = std::sync::Mutex::new(Vec::new());
+            return self
+                .run_overlay(auth, primary.as_ref(), skill, req, &stack)
+                .await;
+        }
+        self.dispatch_with_fallback(auth, primary, explicit_target, skill, req)
+            .await
     }
 
     async fn dispatch_with_fallback(

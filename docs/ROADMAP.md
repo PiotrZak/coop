@@ -2,7 +2,7 @@
 
 Single consolidated backlog across six workstreams (suggested seats: **A** = Hub + Temporal · **B** = LangGraph + Procurement · **C** = DevOps + Platform).
 
-Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [LANGGRAPH](./LANGGRAPH.md) · [SECURITY_AND_DATA](./SECURITY_AND_DATA.md) · [WORKFLOWS](./WORKFLOWS.md) · [OPERATIONS](./OPERATIONS.md) · [MARKETING_SHARING](./MARKETING_SHARING.md).
+Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [LANGGRAPH](./LANGGRAPH.md) · [LANGGRAPH_PLAN](./LANGGRAPH_PLAN.md) · [SECURITY_AND_DATA](./SECURITY_AND_DATA.md) · [WORKFLOWS](./WORKFLOWS.md) · [OPERATIONS](./OPERATIONS.md) · [MARKETING_SHARING](./MARKETING_SHARING.md).
 
 ---
 
@@ -28,15 +28,15 @@ Design details live in: [ARCHITECTURE](./ARCHITECTURE.md) · [LANGGRAPH](./LANGG
 - [ ] Implement `CapabilityJourney` as workflow #2
 - [ ] Prod worker cutover to Temporal Cloud (see §5 DevOps)
 
-## 3. LangGraph (*how*, planned `coop-graph`)
+## 3. LangGraph (*how*, `coop-graph` overlays)
 
-Ownership (step 0): G1–G3 run in planned `coop-graph`. Gateway authenticates and dispatches. Lindle/MAS stay backends. Temporal is required for durable HITL waits. Redis stores results/runs, not gate resume.
+Ownership: gateway authenticates and dispatches one skill. Redis stores graph definitions and `agent + skill` overlay bindings. `coop-graph` compiles and runs a bound overlay inside that hop. Lindle/MAS stay backends. Temporal is required for durable HITL waits. Redis is not a gate-resume store. Plan: [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
 
-- [ ] L1: G1 in `coop-graph` behind `contract.draft`/`contract.dpa` (ingest → band → templates → draft → check)
-- [ ] L2: DPA state loads prior MSA; flag mismatches
+- [x] L1: Overlay runner, fill/override dispatch, Agent Card overlay skills, and G1 override on `agents-http` `contract.draft`/`contract.dpa` (native Agents templates + `draft.sections`; Agents fallback when runner is off)
+- [ ] L2: DPA loads prior MSA for the same `contractId` via `contract.read`; flag mismatches
 - [ ] L3: Optional clause interrupt (`needs_clause_review`) feeding Temporal phase gate
-- [ ] L4: G2 (`lindle.negotiate`) + G3 (MAS risk/compliance options)
-- [ ] L5: Confirm `coop-temporal` still owns durable waits, timers, and `GateDecision` phase gates
+- [ ] L4: G2 (`lindle.negotiate`) + G3 (MAS risk/compliance options) as overlays, no auto-attach
+- [ ] L5: Confirm `coop-temporal` still owns durable waits, timers, and `GateDecision` phase gates; overlays stay one hop
 
 ## 4. Procurement (pilot hops & flows)
 

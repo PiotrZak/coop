@@ -14,9 +14,10 @@ flowchart LR
     Store --> Agents["agents.rs\nBackends, routes, KEK secrets"]
     Store --> Fleets["fleets.rs\nFleets & member edges"]
     Store --> Records["records.rs\nAudit stream, results, runs"]
+    Store --> Graphs["graphs.rs\nGraph defs & overlay bindings"]
     Store --> Boot["bootstrap.rs\nEnv wiring & dev seeding"]
-    Auth & Agents & Fleets & Records --> Helpers["keys.rs + crypto.rs"]
-    Helpers --> Redis[("Redis (schema=2)\ncoop:auth:* · coop:agent:* · coop:fleet:*\ncoop:result:* · coop:run:* · coop:audit:events")]
+    Auth & Agents & Fleets & Records & Graphs --> Helpers["keys.rs + crypto.rs"]
+    Helpers --> Redis[("Redis (schema=2)\ncoop:auth:* · coop:agent:* · coop:fleet:*\ncoop:graph:* · coop:overlay:*\ncoop:result:* · coop:run:* · coop:audit:events")]
 ```
 
 ## Modules
@@ -29,6 +30,7 @@ flowchart LR
 | `auth.rs` | Principals, `fleet_grants`, API key & mTLS credentials (`SharedSecretLookup`, `MtlsLookup`) |
 | `agents.rs` | Agent configs, skills, routes, MCP scopes, AES-GCM encrypted secrets (`list_agents` pipelined) |
 | `fleets.rs` | Fleet snapshots, per-member edges, reverse `agent → fleets` index (`list_fleets` pipelined) |
+| `graphs.rs` | Graph definitions, overlay bindings, compile-on-load catalog |
 | `records.rs` | `coop:audit:events` stream, hybrid run folders (`coop:run:{fleet}:{tenant}:{suffix}` + `:steps`), standalone `coop:result:*` Hash + payload keys |
 | `crypto.rs` | `COOP_SECRETS_KEK` derivation, secret encryption/decryption, API key generation & SHA-256 hashing |
 | `keys.rs` | Canonical Redis key builders (`run_folder()` strips duplicate `proc:{fleet}:` prefixes) |
@@ -48,6 +50,11 @@ flowchart LR
 | | `coop:agent:{id}:routes` | `HASH` | `skill → SkillRoute` JSON |
 | | `coop:agent:{id}:secret` | `STRING` | Encrypted `auth_secret` (requires `COOP_SECRETS_KEK`) |
 | | `coop:index:agents` | `SET` | All agent IDs |
+| | `coop:agent:{id}:overlays` | `SET` | Overlay skill ids bound to this agent |
+| **Graphs** | `coop:graph:{id}` | `STRING` | Graph definition JSON |
+| | `coop:index:graphs` | `SET` | All graph IDs |
+| | `coop:overlay:{agent_id}:{skill}` | `STRING` | Overlay binding JSON |
+| | `coop:index:overlays` | `SET` | Overlay Redis keys (`coop:overlay:{agent}:{skill}`) |
 | **Fleets** | `coop:fleet:{id}` | `HASH` | Fleet status, name, revision |
 | | `coop:fleet:{id}:member_ids` | `SET` | Member agent IDs |
 | | `coop:fleet:{id}:member:{agent_id}` | `HASH` | Per-member tenant & status |

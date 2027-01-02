@@ -12,6 +12,7 @@ async-trait = "0.1"
 base64 = "0.22"
 coop-registry = { path = "../coop-registry" }
 coop-domain = { path = "../coop-domain" }
+coop-graph = { path = "../coop-graph" }
 coop-identity = { path = "../coop-identity" }
 hex = "0.4"
 rand = "0.8"

@@ -157,3 +157,75 @@ async fn fleet_edges_grants_results_runs_schema() {
         .unwrap_or(0);
     assert!(stream_len > 0, "audit stream should have events");
 }
+
+#[tokio::test]
+async fn graph_and_overlay_round_trip_compiles() {
+    let Some(url) = redis_url() else {
+        eprintln!("skip graph_and_overlay_round_trip_compiles — no COOP_REDIS_URL/REDIS_URL");
+        return;
+    };
+    std::env::set_var("COOP_REDIS_URL", &url);
+
+    let boot = bootstrap().await.expect("bootstrap redis");
+    let store = boot.store;
+    let suffix = nanos();
+    let graph_id = format!("g.plan.{suffix}");
+    let agent = format!("plan-overlay-{suffix}");
+    let skill = "contract.draft";
+
+    let graph = coop_graph::GraphDef {
+        id: graph_id.clone(),
+        entry: "templates".into(),
+        max_steps: 4,
+        nodes: vec![coop_graph::NodeDef {
+            id: "templates".into(),
+            kind: "port".into(),
+            port: Some("native_draft".into()),
+            set: Default::default(),
+        }],
+        edges: vec![coop_graph::EdgeDef {
+            from: "templates".into(),
+            to: coop_graph::DONE.into(),
+            when: None,
+        }],
+    };
+    store.put_graph(&graph).await.expect("put graph");
+
+    let overlay = coop_graph::OverlayBinding {
+        agent: agent.clone(),
+        skill: skill.into(),
+        graph: graph_id.clone(),
+        mode: coop_graph::OverlayMode::Override,
+        ports: [(
+            "native_draft".into(),
+            coop_graph::PortTarget {
+                agent: agent.clone(),
+                skill: skill.into(),
+                bypass_overlay: true,
+            },
+        )]
+        .into_iter()
+        .collect(),
+    };
+    store.put_overlay(&overlay).await.expect("put overlay");
+
+    let loaded = store
+        .get_overlay(&agent, skill)
+        .await
+        .expect("get overlay")
+        .expect("overlay exists");
+    assert_eq!(loaded.graph, graph_id);
+
+    let catalog = store
+        .load_compiled_catalog()
+        .await
+        .expect("compile catalog");
+    assert!(catalog.graph(&graph_id).is_some());
+    assert!(catalog.overlay(&agent, skill).is_some());
+
+    store
+        .delete_overlay(&agent, skill)
+        .await
+        .expect("delete overlay");
+    store.delete_graph(&graph_id).await.expect("delete graph");
+}

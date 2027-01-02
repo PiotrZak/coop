@@ -43,6 +43,8 @@ When enabled, Coop traces A2A, MCP, and procurement hops. HTTP responses with st
 
 **Deprecated (ignored with warning):** `AGENTS_SERVICE_URL`, `AGENTS_INTERNAL_SECRET`, `MAS_BASE_URL`, `MAS_SECRET`, `COOP_MCP_URL`, `MCP_SERVER_SECRET`, `COOP_PEERS_JSON`, `COOP_FLEETS_JSON`. Register via `POST /agents/connect` instead.
 
+`COOP_GRAPH=0` disables the overlay runner. Override bindings then fall back to a native skill when one exists; fill-only overlay skills fail as unsupported. Live G1 check: [LANGGRAPH_TEST.md](./LANGGRAPH_TEST.md).
+
 ### Connect-first recipes
 
 Requires `agent:register` + High assurance (`gateway-service-key` or Admin; **not** `operator-demo-key`). Kinds: `agents_http` · `mas` · `mcp` · `a2a_peer` / `peer`.

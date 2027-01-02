@@ -8,13 +8,13 @@ Hop recipes SoT: [`crates/coop-recipes/src/lib.rs`](../crates/coop-recipes/src/l
 
 ## 1. Operating Model & Process Map
 
-**Pilot goal:** ~$100k documented "found money" within ~30 days (Zero-Friction: read-only sources, no re-upload, tenant isolation). Coop brokers attributed, gated hops. Planned `coop-graph` owns clause drafting and negotiate reasoning. Lindle owns insights/contracts/persist. MAS remains a vote/negotiate/risk backend. Temporal owns durable waits.
+**Pilot goal:** ~$100k documented "found money" within ~30 days (Zero-Friction: read-only sources, no re-upload, tenant isolation). Coop brokers attributed, gated hops. Planned `coop-graph` runs Redis skill overlays inside one hop. Lindle owns insights/contracts/persist and current MSA/DPA templates. MAS remains a vote/negotiate/risk backend. Temporal owns durable waits.
 
 | Layer | Question | Owner |
 |-------|----------|-------|
 | **What** | Which skills/stages run? | `coop-recipes` |
 | **When** | Multi-day waits, retries, timers, gate audit | **Temporal** (`coop-temporal`) |
-| **How** | Clause drafting, negotiate reasoning | **LangGraph** in planned `coop-graph`, behind existing Coop skills |
+| **How** | In-hop overlay graphs | **`coop-graph`** Redis skill overlays on named agents |
 | **Who** | Roster ACL | Coop **Fleet** |
 | **Trust** | AuthN/Z + routing | Coop gateway |
 
@@ -66,15 +66,15 @@ CLI: `coop-temporal-worker` · `coop-temporal-start --fleet-id … --company …
 
 ---
 
-## 3. LangGraph Integration (planned, `coop-graph`)
+## 3. LangGraph Integration (planned overlays, `coop-graph`)
 
-LangGraph runs in the planned `coop-graph` crate behind existing skill routes. `coop-gateway` authenticates and dispatches; `coop-graph` executes G1–G3 and calls Lindle/MAS as backends (see [LANGGRAPH.md](./LANGGRAPH.md) for the full implementation & `GateDecision` HITL spec):
+Graphs are Redis recipes. An overlay binds a graph to one named agent and one skill. `coop-gateway` authenticates and dispatches; if that binding applies, `coop-graph` runs the graph inside the hop. See [LANGGRAPH.md](./LANGGRAPH.md) and [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
 
-- **G1 — Contract draft:** behind `contract.draft` / `contract.dpa` — `ingest_data_package → resolve_volume_band → select_clause_templates → draft_sections → consistency_check → optional clause_interrupt`. DPA must load prior MSA from Lindle to prevent volume/category drift.
-- **G2 — Negotiate brief:** behind `lindle.negotiate`.
-- **G3 — Risk/compliance options:** behind MAS `negotiate.execute` / `vote`.
+- **G1 — Contract draft:** `agents-http` bindings for public `contract.draft` / `contract.dpa`, mode `override`. G1 calls native Agents template routes with overlay bypass, then adds `draft.sections`, consistency, and optional `clause_interrupt`. DPA loads the prior MSA for the same `contractId` via `contract.read`.
+- **G2 — Negotiate brief:** later overlay behind `lindle.negotiate`.
+- **G3 — Risk/compliance options:** later overlay behind MAS `negotiate.execute` / `vote`, or a fill overlay where MAS is missing.
 
-Optional LangGraph **clause interrupt** (`status: needs_clause_review`) feeds the Temporal **phase gate**. Temporal remains required for durable waits, timers, and `GateDecision`. Templates remain the fallback. Redis stores hop results and run status only.
+Default overlay mode is `fill`: native skill still forwards unless the binding is `override`. Optional **clause interrupt** (`status: needs_clause_review`) is a successful hop payload that feeds the Temporal **phase gate**. Temporal remains required for durable waits, timers, and `GateDecision`. If the overlay runner is off, G1 falls back to current Agents routes. Redis stores graph definitions, overlay bindings, hop results, and run status.
 
 ---
 

@@ -103,7 +103,7 @@ Fleet id "procurement" (name "ProcureIQ")
 
 One Redis DB persists hub state (**not** a product named "Iris", and **not** Redis Iris). Set `COOP_REQUIRE_REDIS=1` in prod.
 
-**Modules:** `config` · `connectivity` · `auth` · `agents` · `fleets` · `results` · `runs` · `audit` · `migrate` · `keys` · `bootstrap`
+**Modules:** `config` · `connectivity` · `auth` · `agents` · `fleets` · `results` · `runs` · `audit` · `migrate` · `keys` · `bootstrap`. Planned overlay work adds graph and overlay records; proposed keys are in [LANGGRAPH_PLAN.md](./LANGGRAPH_PLAN.md).
 
 ### Key layout cheat sheet
 
@@ -131,6 +131,13 @@ coop:agent:{id}:skills                           SET      skill ids (no global s
 coop:agent:{id}:routes                           HASH     skill → route JSON
 coop:agent:{id}:secret                           STRING   encrypted (COOP_SECRETS_KEK)
 coop:index:agents                                SET
+coop:agent:{id}:overlays                         SET      overlay skill ids bound to this agent
+
+# Graphs / overlays
+coop:graph:{id}                                  STRING   graph definition JSON
+coop:index:graphs                                SET      graph ids
+coop:overlay:{agent_id}:{skill}                  STRING   overlay binding JSON
+coop:index:overlays                              SET      overlay Redis keys (`coop:overlay:{agent}:{skill}`)
 
 # Hub artifacts
 coop:result:{task_id}                            HASH     task_id, fleet_id, skill, target_agent, principal_id, agent_id, status, assurance, *_revision, artifact_json, hops_json, created_at

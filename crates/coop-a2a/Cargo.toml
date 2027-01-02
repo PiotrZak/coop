@@ -19,6 +19,7 @@ coop-registry = { path = "../coop-registry" }
 coop-domain = { path = "../coop-domain" }
 coop-identity = { path = "../coop-identity" }
 coop-store = { path = "../coop-store" }
+coop-graph = { path = "../coop-graph" }
 coop-temporal = { path = "../coop-temporal" }
 reqwest.workspace = true
 serde.workspace = true

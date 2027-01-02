@@ -11,8 +11,9 @@ use clap::Parser;
 use coop_a2a::agent_backend::{connect_backends, mcp_bindings_from_registry};
 use coop_a2a::http::{
     a2a_rpc, agent_card, connect_agent, create_fleet, create_principal, delete_fleet_member,
-    get_fleet, get_principal, get_result, get_run, health, list_fleets, mint_api_credential,
-    patch_fleet, patch_principal, put_fleet_member, ready, revoke_api_credential, whoami, AppState,
+    delete_graph, delete_overlay, get_fleet, get_graph, get_principal, get_result, get_run, health,
+    list_fleets, list_overlays, mint_api_credential, patch_fleet, patch_principal,
+    put_fleet_member, put_graph, put_overlay, ready, revoke_api_credential, whoami, AppState,
 };
 use coop_a2a::hub::HubService;
 use coop_a2a::observability::{observe_root_if, SpanAttrs};
@@ -118,7 +119,24 @@ async fn main() -> Result<()> {
         (binding.fleet_id, binding.for_agent) = boot.store.get_mcp_scope(&binding.id).await?;
     }
     let fleets = Arc::new(RwLock::new(boot.registry.fleets.clone()));
-    let hub = HubService::new(auth.clone(), agents, fleets.clone()).with_store(boot.store.clone());
+    let graphs = match boot.store.load_compiled_catalog().await {
+        Ok(catalog) => catalog,
+        Err(e) => {
+            tracing::error!(
+                error = %e,
+                "overlay catalog failed to compile; override skills will use native routes"
+            );
+            coop_graph::CompiledCatalog::new()
+        }
+    };
+    tracing::info!(
+        graphs = graphs.graph_count(),
+        overlays = graphs.overlay_count(),
+        "compiled overlay catalog"
+    );
+    let hub = HubService::new(auth.clone(), agents, fleets.clone())
+        .with_store(boot.store.clone())
+        .with_catalog(graphs);
     let state = AppState {
         public_url: format!("http://{}", args.addr),
         hub,
@@ -163,6 +181,15 @@ async fn main() -> Result<()> {
             get(temporal_fleet::fleet_status),
         )
         .route("/agents/connect", post(connect_agent))
+        .route(
+            "/graphs/{id}",
+            put(put_graph).get(get_graph).delete(delete_graph),
+        )
+        .route("/agents/{id}/overlays", get(list_overlays))
+        .route(
+            "/agents/{id}/overlays/{skill}",
+            put(put_overlay).delete(delete_overlay),
+        )
         .route("/a2a", post(a2a_rpc))
         .route("/results/{task_id}", get(get_result))
         .route("/runs/{workflow_id}", get(get_run))
